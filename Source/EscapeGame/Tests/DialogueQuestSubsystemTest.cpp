@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Dialogue/DialogueDefinition.h"
+#include "Dialogue/QuestDefinition.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -640,6 +641,443 @@ bool FDialogueQuestSubsystemSelectOptionAppliesCloseDialogueEffectTest::RunTest(
 	{
 		TestTrue(TEXT("Visited option should still be recorded before closing"), UpdatedState->VisitedOptionIDs.Contains(OptionID));
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectStartQuestCreatesActiveRuntimeStateTest,
+	"EscapeGame.Dialogue.ApplyEffect.StartQuest.CreatesActiveRuntimeState",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectStartQuestCreatesActiveRuntimeStateTest::RunTest(const FString& Parameters)
+{
+	// Arrange: StartQuest only needs a valid subsystem and a valid QuestID.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	TestNotNull(TEXT("GameInstance can be created"), GameInstance);
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	TestNotNull(TEXT("Subsystem can be created"), Subsystem);
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::StartQuest;
+	Effect.QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+
+	// Act: StartQuest should create or activate the quest runtime record.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: Verify the observable runtime state, not UI or quest content assets.
+	const FQuestRuntimeState* QuestState = Subsystem->QuestRuntimeMap.Find(Effect.QuestID);
+	TestNotNull(TEXT("StartQuest creates a quest runtime state"), QuestState);
+
+	if (QuestState)
+	{
+		TestEqual(TEXT("Runtime state records the QuestID"), QuestState->QuestID, Effect.QuestID);
+		TestEqual(TEXT("StartQuest sets the quest state to Active"), QuestState->QuestState, EQuestState::Active);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectStartQuestDoesNotReactivateTerminalQuestTest,
+	"EscapeGame.Dialogue.ApplyEffect.StartQuest.DoesNotReactivateTerminalQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectStartQuestDoesNotReactivateTerminalQuestTest::RunTest(const FString& Parameters)
+{
+	// Arrange: A completed quest must not return to Active when StartQuest repeats.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	TestNotNull(TEXT("GameInstance can be created"), GameInstance);
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	TestNotNull(TEXT("Subsystem can be created"), Subsystem);
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	FQuestRuntimeState& ExistingState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	ExistingState.QuestID = QuestID;
+	ExistingState.QuestState = EQuestState::Completed;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::StartQuest;
+	Effect.QuestID = QuestID;
+
+	// Act: Repeat the StartQuest effect for an already completed quest.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: The terminal state is preserved rather than reset to Active.
+	const FQuestRuntimeState* UpdatedState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	TestNotNull(TEXT("Completed quest runtime state still exists"), UpdatedState);
+
+	if (UpdatedState)
+	{
+		TestEqual(TEXT("StartQuest does not reactivate a completed quest"), UpdatedState->QuestState, EQuestState::Completed);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemGetAvailableOptionsQuestStateIsShowsMatchingOptionTest,
+	"EscapeGame.Dialogue.GetAvailableOptions.QuestStateIsShowsMatchingOption",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemGetAvailableOptionsQuestStateIsShowsMatchingOptionTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The option requires a quest that is currently Active.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	TestNotNull(TEXT("GameInstance can be created"), GameInstance);
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	TestNotNull(TEXT("Subsystem can be created"), Subsystem);
+
+	const FGameplayTag DialogueID = EscapeGameplayTags::Dialogue_NPC01_QuestTest;
+	const FGameplayTag RootNodeID = EscapeGameplayTags::Dialogue_Node_NPC01_QuestOffer;
+	const FGameplayTag OptionID = EscapeGameplayTags::Dialogue_Option_NPC01_AskProgress;
+	const FGameplayTag NPCID = EscapeGameplayTags::NPC_NPC01;
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+
+	FDialogueCondition QuestStateCondition;
+	QuestStateCondition.ConditionType = EDialogueConditionType::QuestStateIs;
+	QuestStateCondition.QuestID = QuestID;
+	QuestStateCondition.ExpectedQuestState = EQuestState::Active;
+
+	FDialogueOption AskProgressOption;
+	AskProgressOption.OptionID = OptionID;
+	AskProgressOption.OptionText = FText::FromString(TEXT("Ask progress"));
+	AskProgressOption.Conditions.Add(QuestStateCondition);
+
+	FDialogueNode RootNode;
+	RootNode.NodeID = RootNodeID;
+	RootNode.SpeakerID = NPCID;
+	RootNode.SpeakerText = FText::FromString(TEXT("Quest offer"));
+	RootNode.Options.Add(AskProgressOption);
+
+	UDialogueDefinition* Dialogue = NewObject<UDialogueDefinition>();
+	TestNotNull(TEXT("Dialogue asset can be created"), Dialogue);
+	Dialogue->DialogueID = DialogueID;
+	Dialogue->Nodes.Add(RootNode);
+
+	Subsystem->LoadedDialogueDefinitions.Add(DialogueID, Dialogue);
+	Subsystem->bConversationOpen = true;
+	Subsystem->ActiveSession.DialogueID = DialogueID;
+	Subsystem->ActiveSession.CurrentNodeID = RootNodeID;
+	Subsystem->ActiveSession.NPC_ID = NPCID;
+	Subsystem->ActiveSession.bIsActive = true;
+
+	FDialogueRuntimeState& DialogueState = Subsystem->DialogueRuntimeMap.FindOrAdd(DialogueID);
+	DialogueState.DialogueID = DialogueID;
+	DialogueState.CurrentNodeID = RootNodeID;
+	DialogueState.bHasSeenDialogue = true;
+	DialogueState.SeenNodeIDs.Add(RootNodeID);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Active;
+
+	// Act: Filter the current node's options through EvaluateCondition.
+	const TArray<FDialogueOption> AvailableOptions = Subsystem->GetAvailableOptions();
+
+	// Assert: The matching quest-state condition keeps the option available.
+	TestEqual(TEXT("One option is available when quest state matches"), AvailableOptions.Num(), 1);
+
+	if (AvailableOptions.Num() == 1)
+	{
+		TestEqual(TEXT("Available option is AskProgress"), AvailableOptions[0].OptionID, OptionID);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressCompletesSingleRequiredObjectiveTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.CompletesSingleRequiredObjective",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressCompletesSingleRequiredObjectiveTest::RunTest(const FString& Parameters)
+{
+	// Arrange: One required objective reaches its configured target count.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	TestNotNull(TEXT("GameInstance can be created"), GameInstance);
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	TestNotNull(TEXT("Subsystem can be created"), Subsystem);
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	TestNotNull(TEXT("Quest definition can be created"), QuestDefinition);
+	QuestDefinition->QuestID = QuestID;
+
+	FQuestObjectiveDefinition ObjectiveDefinition;
+	ObjectiveDefinition.ObjectiveID = ObjectiveID;
+	ObjectiveDefinition.RequiredCount = 1;
+	ObjectiveDefinition.bOptional = false;
+	QuestDefinition->Objectives.Add(ObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Active;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = ObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Complete the only required objective.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: Objective runtime progress and the quest state both advance.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	TestNotNull(TEXT("Quest runtime state still exists"), UpdatedQuestState);
+
+	if (UpdatedQuestState)
+	{
+		const FObjectiveRuntimeState* ObjectiveState = UpdatedQuestState->ObjectiveStates.Find(ObjectiveID);
+		TestNotNull(TEXT("Objective runtime state is created"), ObjectiveState);
+
+		if (ObjectiveState)
+		{
+			TestEqual(TEXT("Objective current count reaches the target"), ObjectiveState->CurrentCount, 1);
+			TestEqual(TEXT("Objective target count comes from the definition"), ObjectiveState->TargetCount, 1);
+			TestTrue(TEXT("Objective is completed at its target count"), ObjectiveState->bCompleted);
+		}
+
+		TestEqual(
+			TEXT("Quest is ready to turn in after its only required objective completes"),
+			UpdatedQuestState->QuestState,
+			EQuestState::ReadyToTurnIn
+		);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressKeepsQuestActiveUntilAllRequiredObjectivesCompleteTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.KeepsQuestActiveUntilAllRequiredObjectivesComplete",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressKeepsQuestActiveUntilAllRequiredObjectivesCompleteTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The quest has two required objectives, but this effect completes only one.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	TestNotNull(TEXT("GameInstance can be created"), GameInstance);
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	TestNotNull(TEXT("Subsystem can be created"), Subsystem);
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag FirstObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+	const FGameplayTag SecondObjectiveID = EscapeGameplayTags::Quest_Objective_FindGateKey_CollectKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	TestNotNull(TEXT("Quest definition can be created"), QuestDefinition);
+	QuestDefinition->QuestID = QuestID;
+
+	FQuestObjectiveDefinition FirstObjectiveDefinition;
+	FirstObjectiveDefinition.ObjectiveID = FirstObjectiveID;
+	FirstObjectiveDefinition.RequiredCount = 1;
+	FirstObjectiveDefinition.bOptional = false;
+	QuestDefinition->Objectives.Add(FirstObjectiveDefinition);
+
+	FQuestObjectiveDefinition SecondObjectiveDefinition;
+	SecondObjectiveDefinition.ObjectiveID = SecondObjectiveID;
+	SecondObjectiveDefinition.RequiredCount = 1;
+	SecondObjectiveDefinition.bOptional = false;
+	QuestDefinition->Objectives.Add(SecondObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Active;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = FirstObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Complete only the first of two required objectives.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: The completed objective is recorded, but the quest stays Active.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	TestNotNull(TEXT("Quest runtime state still exists"), UpdatedQuestState);
+
+	if (UpdatedQuestState)
+	{
+		const FObjectiveRuntimeState* FirstObjectiveState = UpdatedQuestState->ObjectiveStates.Find(FirstObjectiveID);
+		TestNotNull(TEXT("Completed first objective runtime state exists"), FirstObjectiveState);
+
+		if (FirstObjectiveState)
+		{
+			TestTrue(TEXT("First objective is completed"), FirstObjectiveState->bCompleted);
+		}
+
+		TestEqual(
+			TEXT("Quest remains Active until every required objective completes"),
+			UpdatedQuestState->QuestState,
+			EQuestState::Active
+		);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressCompletesQuestWhenFinalRequiredObjectiveCompletesTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.CompletesQuestWhenFinalRequiredObjectiveCompletes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressCompletesQuestWhenFinalRequiredObjectiveCompletesTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The first required objective is already complete; this effect completes the final one.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag FirstObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+	const FGameplayTag SecondObjectiveID = EscapeGameplayTags::Quest_Objective_FindGateKey_CollectKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	if (!TestNotNull(TEXT("Quest definition can be created"), QuestDefinition))
+	{
+		return false;
+	}
+
+	QuestDefinition->QuestID = QuestID;
+
+	FQuestObjectiveDefinition FirstObjective;
+	FirstObjective.ObjectiveID = FirstObjectiveID;
+	FirstObjective.RequiredCount = 1;
+	FirstObjective.bOptional = false;
+	QuestDefinition->Objectives.Add(FirstObjective);
+
+	FQuestObjectiveDefinition SecondObjective;
+	SecondObjective.ObjectiveID = SecondObjectiveID;
+	SecondObjective.RequiredCount = 1;
+	SecondObjective.bOptional = false;
+	QuestDefinition->Objectives.Add(SecondObjective);
+
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& RuntimeState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	RuntimeState.QuestID = QuestID;
+	RuntimeState.QuestState = EQuestState::Active;
+
+	FObjectiveRuntimeState& FirstRuntimeObjective = RuntimeState.ObjectiveStates.FindOrAdd(FirstObjectiveID);
+	FirstRuntimeObjective.ObjectiveID = FirstObjectiveID;
+	FirstRuntimeObjective.CurrentCount = 1;
+	FirstRuntimeObjective.TargetCount = 1;
+	FirstRuntimeObjective.bCompleted = true;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = SecondObjectiveID;
+	Effect.Count = 1;
+
+	Subsystem->ApplyEffect(Effect);
+
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("Quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	const FObjectiveRuntimeState* SecondRuntimeObjective = UpdatedQuestState->ObjectiveStates.Find(SecondObjectiveID);
+	if (!TestNotNull(TEXT("Second objective runtime state is created"), SecondRuntimeObjective))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Second objective current count reaches target"), SecondRuntimeObjective->CurrentCount, 1);
+	TestEqual(TEXT("Second objective target count is copied from definition"), SecondRuntimeObjective->TargetCount, 1);
+	TestTrue(TEXT("Second objective is completed"), SecondRuntimeObjective->bCompleted);
+	TestEqual(TEXT("Quest becomes ready to turn in when all required objectives are completed"), UpdatedQuestState->QuestState, EQuestState::ReadyToTurnIn);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressCompletedQuestTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.DoesNotProgressCompletedQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressCompletedQuestTest::RunTest(const FString& Parameters)
+{
+	// Arrange: A terminal quest must not accept any further objective progress.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	if (!TestNotNull(TEXT("Quest definition can be created"), QuestDefinition))
+	{
+		return false;
+	}
+
+	QuestDefinition->QuestID = QuestID;
+	FQuestObjectiveDefinition ObjectiveDefinition;
+	ObjectiveDefinition.ObjectiveID = ObjectiveID;
+	ObjectiveDefinition.RequiredCount = 1;
+	ObjectiveDefinition.bOptional = false;
+	QuestDefinition->Objectives.Add(ObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Completed;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = ObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Attempt to advance an objective after the quest is already completed.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: Neither quest state nor objective progress changes.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("Completed quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Completed quest state is preserved"), UpdatedQuestState->QuestState, EQuestState::Completed);
+	TestEqual(TEXT("Completed quest receives no objective runtime state"), UpdatedQuestState->ObjectiveStates.Num(), 0);
 
 	return true;
 }

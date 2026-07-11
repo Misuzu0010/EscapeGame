@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Dialogue/DialogueQuestSubsystem.h"
-
+#include "Dialogue/QuestDefinition.h"
 #include "Dialogue/DialogueDefinition.h"
 #include "Dialogue/DialogueParticipantComponent.h"
 
@@ -75,12 +75,12 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 	State.CurrentNodeID = StartNodeID;
 	State.LastTalkPartnerID = Participant->ParticipantID;
 	State.SeenNodeIDs.Add(StartNodeID);
-	
+
 	ActiveParticipantComponent = Participant;
 
 	OnConversationStarted.Broadcast(ActiveSession);
-	
-	
+
+
 	return true;
 }
 
@@ -98,28 +98,28 @@ bool UDialogueQuestSubsystem::SelectOption(FGameplayTag OptionID)
 		return false;
 	}
 	FDialogueNode CurrentNode = GetCurrentNode();
-	
+
 	if (!CurrentNode.NodeID.IsValid())
 	{
 		UE_LOG(LogTemp, Error, TEXT("SelectOption 失败：CurrentNode.OptionID 无效。"));
-		return false;	
+		return false;
 	}
-	
+
 	const FDialogueOption* SelectedOption = CurrentNode.Options.FindByPredicate(
 	[OptionID](const FDialogueOption& Option)
 	{
 		return Option.OptionID == OptionID;
 	});
-	
+
 	if (!SelectedOption)
 	{
 		UE_LOG(LogTemp, Error, TEXT("SelectOption 失败：无效选项。"));
 		return false;
 	}
-	
+
 	ActiveSession.LastSelectedOptionID = OptionID;
-	
-	
+
+
 	FDialogueRuntimeState& State = DialogueRuntimeMap.FindOrAdd(ActiveSession.DialogueID);
 	State.DialogueID = ActiveSession.DialogueID;
 	State.bHasSeenDialogue = true;
@@ -130,16 +130,16 @@ bool UDialogueQuestSubsystem::SelectOption(FGameplayTag OptionID)
 	for (const auto&Effect: SelectedOption->Effects)
 	{
 		ApplyEffect(Effect);
-		
+
 		if (!IsConversationActive())
 		{
 			return true;
 		}
 	}
-	
-	
-	
-	
+
+
+
+
 	if (SelectedOption->bCloseDialogueAfterSelected)
 	{
 		return EndConversation(EInterruptReason::NormalEnd);
@@ -309,6 +309,26 @@ bool UDialogueQuestSubsystem::EvaluateCondition(const FDialogueCondition& Condit
 			bResult = bHasSeenNode == Condition.ExpectedBoolValue;
 			break;
 		}
+	case EDialogueConditionType::QuestStateIs:
+		{
+
+			const FQuestRuntimeState* QuestState =QuestRuntimeMap.Find(Condition.QuestID);
+
+			if (!QuestState)
+			{
+				UE_LOG(
+					LogTemp,
+					Warning,
+					TEXT("EvaluateCondition QuestStateIs failed: QuestID not found. QuestID=%s"),
+					*Condition.QuestID.ToString()
+				);
+				bResult = false;
+				break;
+			}
+			bResult = QuestState->QuestState == Condition.ExpectedQuestState;
+			break;
+		}
+
 
 	default:
 		UE_LOG(LogTemp, Warning, TEXT("EvaluateCondition 不支持的条件类型：ConditionType=%d。"),
@@ -316,6 +336,8 @@ bool UDialogueQuestSubsystem::EvaluateCondition(const FDialogueCondition& Condit
 		bResult = false;
 		break;
 	}
+
+
 
 	return Condition.bInvert ? !bResult : bResult;
 }
@@ -349,11 +371,124 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 			EndConversation(EInterruptReason::NormalEnd);
 			return;
 		}
+	case EDialogueEffectType::StartQuest:
+		{
+			if (!Effect.QuestID.IsValid())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect StartQuest跳过，当前任务ID无效"));
+				return;
+			}
+			FQuestRuntimeState& RuntimeState = QuestRuntimeMap.FindOrAdd(Effect.QuestID);
+			if (RuntimeState.QuestState == EQuestState::NotStarted)
+			{
+				RuntimeState.QuestID = Effect.QuestID;
+				RuntimeState.QuestState= EQuestState::Active;
+			}
+			//TODO:再一次接触NPC对话的时候 对话会变化
+			return;
+
+
+		}
+	case EDialogueEffectType::AddObjectiveProgress:
+		{
+			if (!Effect.QuestID.IsValid())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，当前任务ID无效"));
+				return;
+			}
+
+			if (!Effect.ObjectiveID.IsValid())
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，当前ObjectiveID无效"));
+				return;
+			}
+
+			if (Effect.Count<=0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，Effect.Count<=0"));
+				return;
+			}
+
+			// 1. 只读取已有任务，不能 FindOrAdd
+			FQuestRuntimeState* QuestState =QuestRuntimeMap.Find(Effect.QuestID);
+			if (!QuestState)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，QuestState核验失败"));
+				return;
+			}
+
+			if (QuestState->QuestState != EQuestState::Active)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress失败。当前任务未激活。"));
+				return;
+			}
+
+			// 2. 读取已加载的静态任务定义
+			const TObjectPtr<UQuestDefinition>* QuestDefinitionPtr = LoadedQuestDefinitions.Find(Effect.QuestID);
+
+			UQuestDefinition* QuestDefinition = QuestDefinitionPtr? QuestDefinitionPtr->Get() : nullptr;
+
+			if (!QuestDefinition)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，QuestDefinition核验失败"));
+				return;
+
+			}
+
+			const FQuestObjectiveDefinition* ObjectiveDefinition= QuestDefinition->
+				Objectives.FindByPredicate([&Effect](const FQuestObjectiveDefinition& Definition)
+				{
+					return Definition.ObjectiveID == Effect.ObjectiveID;
+				});
+			if (!ObjectiveDefinition)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，ObjectiveDefinition核验失败"));
+				return;
+			}
+
+			FObjectiveRuntimeState& ObjectiveRuntimeState = QuestState -> ObjectiveStates.FindOrAdd(Effect.ObjectiveID);
+
+			ObjectiveRuntimeState.ObjectiveID = Effect.ObjectiveID;
+			ObjectiveRuntimeState.TargetCount = ObjectiveDefinition->RequiredCount;
+			ObjectiveRuntimeState.CurrentCount = FMath::Min(
+				ObjectiveRuntimeState.CurrentCount + Effect.Count,
+				ObjectiveRuntimeState.TargetCount);
+
+			ObjectiveRuntimeState.bCompleted = ObjectiveRuntimeState.CurrentCount >= ObjectiveRuntimeState.TargetCount;
+
+			bool bAllRequiredObjectivesCompleted = true;
+
+			for (const FQuestObjectiveDefinition& Definition: QuestDefinition->Objectives)
+			{
+				if (Definition.bOptional)
+				{
+					continue;
+				}
+
+				const FObjectiveRuntimeState* RequireObjectiveState =
+					QuestState->ObjectiveStates.Find(Definition.ObjectiveID);
+
+				if (!RequireObjectiveState || !RequireObjectiveState->bCompleted)
+				{
+					bAllRequiredObjectivesCompleted = false;
+					break;
+				}
+
+			}
+			if (bAllRequiredObjectivesCompleted)
+			{
+				QuestState->QuestState=EQuestState::ReadyToTurnIn;
+			}
+			return;
+
+
+
+		}
 	default:
 		UE_LOG(LogTemp, Warning, TEXT("ApplyEffect 不支持的效果类型：EffectType=%d。"),
 		static_cast<int32>(Effect.EffectType));
 		return;
-		
+
 	}
 }
 UDialogueParticipantComponent* UDialogueQuestSubsystem::GetActiveParticipantComponent() const
