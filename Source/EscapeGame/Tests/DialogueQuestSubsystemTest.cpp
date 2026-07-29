@@ -1081,4 +1081,309 @@ bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressComple
 
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressNotStartedQuestTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.DoesNotProgressNotStartedQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressNotStartedQuestTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The definition is valid, but the quest has not been started.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	if (!TestNotNull(TEXT("Quest definition can be created"), QuestDefinition))
+	{
+		return false;
+	}
+
+	QuestDefinition->QuestID = QuestID;
+	FQuestObjectiveDefinition ObjectiveDefinition;
+	ObjectiveDefinition.ObjectiveID = ObjectiveID;
+	ObjectiveDefinition.RequiredCount = 1;
+	QuestDefinition->Objectives.Add(ObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::NotStarted;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = ObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Attempt to advance an objective before StartQuest activates the quest.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: The state and objective map remain unchanged.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("NotStarted quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("NotStarted quest state is preserved"), UpdatedQuestState->QuestState, EQuestState::NotStarted);
+	TestEqual(TEXT("NotStarted quest receives no objective runtime state"), UpdatedQuestState->ObjectiveStates.Num(), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressReadyToTurnInQuestTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.DoesNotProgressReadyToTurnInQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressReadyToTurnInQuestTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The definition is valid, but the quest is already ready to turn in.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	if (!TestNotNull(TEXT("Quest definition can be created"), QuestDefinition))
+	{
+		return false;
+	}
+
+	QuestDefinition->QuestID = QuestID;
+	FQuestObjectiveDefinition ObjectiveDefinition;
+	ObjectiveDefinition.ObjectiveID = ObjectiveID;
+	ObjectiveDefinition.RequiredCount = 1;
+	QuestDefinition->Objectives.Add(ObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::ReadyToTurnIn;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = ObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Attempt to advance an objective after the quest has left Active.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: The state and objective map remain unchanged.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("ReadyToTurnIn quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("ReadyToTurnIn quest state is preserved"), UpdatedQuestState->QuestState, EQuestState::ReadyToTurnIn);
+	TestEqual(TEXT("ReadyToTurnIn quest receives no objective runtime state"), UpdatedQuestState->ObjectiveStates.Num(), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotCreateObjectiveWithoutQuestDefinitionTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.DoesNotCreateObjectiveWithoutQuestDefinition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotCreateObjectiveWithoutQuestDefinitionTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The quest is Active, but no static definition has been loaded.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Active;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = ObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Attempt to advance the quest without an objective definition source.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: The Active quest remains intact and no objective entry is created.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("Active quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Quest remains Active without a definition"), UpdatedQuestState->QuestState, EQuestState::Active);
+	TestEqual(TEXT("Missing definition creates no objective runtime state"), UpdatedQuestState->ObjectiveStates.Num(), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotCreateObjectiveForUnknownDefinitionTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.DoesNotCreateObjectiveForUnknownDefinition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotCreateObjectiveForUnknownDefinitionTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The quest definition exists but does not contain the requested objective.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag DefinedObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+	const FGameplayTag UnknownObjectiveID = EscapeGameplayTags::Quest_Objective_FindGateKey_CollectKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	if (!TestNotNull(TEXT("Quest definition can be created"), QuestDefinition))
+	{
+		return false;
+	}
+
+	QuestDefinition->QuestID = QuestID;
+	FQuestObjectiveDefinition ObjectiveDefinition;
+	ObjectiveDefinition.ObjectiveID = DefinedObjectiveID;
+	ObjectiveDefinition.RequiredCount = 1;
+	QuestDefinition->Objectives.Add(ObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Active;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = UnknownObjectiveID;
+	Effect.Count = 1;
+
+	// Act: Attempt to progress an ObjectiveID absent from the static definition.
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: The Active quest keeps an empty objective map.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("Active quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Quest remains Active for an unknown objective"), UpdatedQuestState->QuestState, EQuestState::Active);
+	TestEqual(TEXT("Unknown objective creates no objective runtime state"), UpdatedQuestState->ObjectiveStates.Num(), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressNonPositiveCountTest,
+	"EscapeGame.Dialogue.ApplyEffect.AddObjectiveProgress.DoesNotProgressNonPositiveCount",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressNonPositiveCountTest::RunTest(const FString& Parameters)
+{
+	// Arrange: The quest and its objective definition are valid and Active.
+	UGameInstance* GameInstance = NewObject<UGameInstance>();
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+
+	UQuestDefinition* QuestDefinition = NewObject<UQuestDefinition>();
+	if (!TestNotNull(TEXT("Quest definition can be created"), QuestDefinition))
+	{
+		return false;
+	}
+
+	QuestDefinition->QuestID = QuestID;
+	FQuestObjectiveDefinition ObjectiveDefinition;
+	ObjectiveDefinition.ObjectiveID = ObjectiveID;
+	ObjectiveDefinition.RequiredCount = 1;
+	QuestDefinition->Objectives.Add(ObjectiveDefinition);
+	Subsystem->LoadedQuestDefinitions.Add(QuestID, QuestDefinition);
+
+	FQuestRuntimeState& QuestState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	QuestState.QuestID = QuestID;
+	QuestState.QuestState = EQuestState::Active;
+
+	FDialogueEffect Effect;
+	Effect.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	Effect.QuestID = QuestID;
+	Effect.ObjectiveID = ObjectiveID;
+
+	// Act: Zero and negative progress are both invalid input.
+	Effect.Count = 0;
+	Subsystem->ApplyEffect(Effect);
+	Effect.Count = -1;
+	Subsystem->ApplyEffect(Effect);
+
+	// Assert: Neither invalid value creates or changes objective progress.
+	const FQuestRuntimeState* UpdatedQuestState = Subsystem->QuestRuntimeMap.Find(QuestID);
+	if (!TestNotNull(TEXT("Active quest runtime state still exists"), UpdatedQuestState))
+	{
+		return false;
+	}
+
+	TestEqual(TEXT("Quest remains Active after non-positive progress"), UpdatedQuestState->QuestState, EQuestState::Active);
+	TestEqual(TEXT("Non-positive progress creates no objective runtime state"), UpdatedQuestState->ObjectiveStates.Num(), 0);
+
+	return true;
+}
 #endif

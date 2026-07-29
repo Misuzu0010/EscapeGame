@@ -1,6 +1,6 @@
 # Dialogue 文件夹架构梳理
 
-最后更新：2026-07-01
+最后更新：2026-06-24
 
 本文档用于记录当前 `Source/EscapeGame/Dialogue` 文件夹中已经存在的架构，并对齐 `Docs/Plan/Mission_And_dialogue.md` 中的预期发展计划。它不是新功能实现方案，而是对现有代码和目标架构之间关系的学习型梳理，帮助后续按“小切片 + 手动验证 + 纠错复盘”的方式继续推进 Dialogue 系统。
 
@@ -261,20 +261,20 @@ Source/EscapeGame/Dialogue/DialogueQuestSubsystem.cpp
 - `IsConversationActive`
 - `GetCurrentNode`
 - `GetAvailableOptions`
-- `SelectOption`
-- `EvaluateCondition`（最小支持 `GlobalFlagIs` 与 `DialogueNodeSeen`）
 
 尚未真正落地的核心函数：
 
+- `SelectOption`
+- `EvaluateCondition`
 - `ApplyEffect`
 
-当前 `ApplyEffect` 仍然以日志提示形式占位；任务、奖励、存档和完整 UI 刷新仍未接入。
+当前代码中，这三个函数仍然以日志提示形式占位。
 
 ---
 
-## 3. 当前已具备的最小运行闭环
+## 3. 当前最小运行闭环
 
-当前系统已经具备的最小闭环已经从“开始对话 -> 获取当前节点 -> 结束对话”，推进到“开始对话 -> 获取当前节点 -> 筛选可用选项 -> 选择选项 -> 跳转或关闭对话”。
+当前系统已经具备的最小闭环是“开始对话 -> 获取当前节点 -> 结束对话”。
 
 开始对话流程：
 
@@ -330,49 +330,6 @@ ActiveSession.bIsActive = false
 bConversationOpen = false
   ↓
 广播 OnConversationEnded
-```
-
-获取可用选项流程：
-
-```text
-GetAvailableOptions
-  ↓
-检查当前是否有激活对话
-  ↓
-读取当前节点
-  ↓
-遍历 CurrentNode.Options
-  ↓
-对每个 Option 的 Conditions 逐条调用 EvaluateCondition
-  ↓
-全部条件通过的选项加入 AvailableOptions
-  ↓
-返回可显示或可点击的选项
-```
-
-当前 `EvaluateCondition` 已最小支持：
-
-- `GlobalFlagIs`
-- `DialogueNodeSeen`
-
-选择选项流程：
-
-```text
-SelectOption
-  ↓
-检查当前是否有激活对话
-  ↓
-读取当前节点并查找 OptionID
-  ↓
-记录 ActiveSession.LastSelectedOptionID
-  ↓
-记录 DialogueRuntimeMap[DialogueID].VisitedOptionIDs
-  ↓
-如果 bCloseDialogueAfterSelected=true，复用 EndConversation(NormalEnd)
-  ↓
-否则如果 NextNodeID 有效，更新 ActiveSession.CurrentNodeID
-  ↓
-同步更新 DialogueRuntimeMap[DialogueID].CurrentNodeID 与 SeenNodeIDs
 ```
 
 ---
@@ -457,24 +414,20 @@ Source/EscapeGame/Dialogue/EscapeDialogueSaveGame.cpp
 
 ---
 
-## 6. 当前完成状态与未完成部分
-
-当前已经最小落地的核心行为：
-
-1. 选项点击后的跳转：`SelectOption` 已支持查找选项、记录选择、跳到 `NextNodeID`、关闭对话。
-2. 条件筛选：`GetAvailableOptions` 已遍历选项条件，并通过 `EvaluateCondition` 做最小筛选。
-3. 条件判断：`EvaluateCondition` 已支持 `GlobalFlagIs` 与 `DialogueNodeSeen`，其他条件类型默认不通过。
+## 6. 当前未完成部分
 
 当前代码里已经明确存在但尚未落地的核心行为：
 
-1. 效果执行：`ApplyEffect` 当前仍是占位日志。
-2. 任务状态推进。
-3. 存档读写。
-4. 完整 UI 刷新与选项按钮点击。
-5. 中断策略实际执行。
-6. Boss / Encounter 相关触发。
+1. 选项点击后的跳转。
+2. 条件判断。
+3. 效果执行。
+4. 任务状态推进。
+5. 存档读写。
+6. UI 接入。
+7. 中断策略实际执行。
+8. Boss / Encounter 相关触发。
 
-其中最自然的下一步不是直接做完整任务系统，也不是先做存档，而是先补上 `ApplyEffect` 的最小效果执行，让选项能够改变全局旗标或关闭对话。
+其中最自然的下一步不是直接做完整任务系统，也不是先做存档，而是先补上 `SelectOption` 的最小行为。
 
 ---
 
@@ -531,11 +484,11 @@ dialogue_folder_architecture_overview.md：当前源码事实 + 与目标架构�
 | 普通 NPC 包装 | 已存在 | `ADialogueNPC` 已实现 `IInteractableInterface` 并转发到 Subsystem |
 | 开始对话 | 已部分落地 | `StartConversation` 可加载对话资产、创建会话、写入运行时状态并广播事件 |
 | 获取当前节点 | 已部分落地 | `GetCurrentNode` 可从缓存资产中查找当前节点 |
-| 获取选项 | 已最小落地 | `GetAvailableOptions` 已按选项 Conditions 做最小筛选 |
-| 选择选项 | 已最小落地 | `SelectOption` 已支持选项查找、跳转、记录历史与关闭对话 |
-| 条件判断 | 已最小落地 | `EvaluateCondition` 已支持 `GlobalFlagIs` 与 `DialogueNodeSeen`，其他条件默认不通过 |
+| 获取选项 | 初步占位 | `GetAvailableOptions` 当前原样返回节点选项，还没有条件筛选 |
+| 选择选项 | 未落地 | `SelectOption` 当前只输出未落地日志 |
+| 条件判断 | 未落地 | `EvaluateCondition` 当前只输出未落地日志 |
 | 效果执行 | 未落地 | `ApplyEffect` 当前只输出未落地日志 |
-| UI 接入 | 最小 C++ Widget / WBP 已创建，完整刷新链路未落地 | `UDialogueWidget` 和 `WBP_Dialogue` 已能作为基础 UI 类型，后续仍需接选项按钮点击与刷新 |
+| UI 接入 | 当前 Dialogue 文件夹内未见实现 | 计划中应在 `Source/EscapeGame/UI/DialogueWidget.h/.cpp` |
 | 存档读写 | 容器已存在，流程未落地 | `UEscapeDialogueSaveGame` 已有字段，但 Subsystem 尚未实现 Save/Load 映射 |
 | Boss / Encounter 接入 | 字段已预留，流程未落地 | `UDialogueParticipantComponent` 有相关字段，实际触发链还未实现 |
 
@@ -622,7 +575,7 @@ UDialogueQuestSubsystem::StartConversation(Player, DialogueParticipantComp)
 AI 进入战斗状态
 ```
 
-当前源码已经完成了这条完整链路的前半段，并补上了选项跳转与条件筛选：
+当前源码只完成了这条完整链路的前半段：
 
 ```text
 交互入口
@@ -633,9 +586,7 @@ StartConversation
   ↓
 GetCurrentNode / GetAvailableOptions
   ↓
-SelectOption
-  ↓
-跳转节点 / EndConversation
+EndConversation
 ```
 
 ---
@@ -645,48 +596,48 @@ SelectOption
 建议下一个小切片：
 
 ```text
-ApplyEffect 最小效果执行
+SelectOption 最小跳转闭环
 ```
 
 目标：
 
 ```text
-点击一个带 Effects 的选项
+点击一个选项
   ↓
-SelectOption 找到选项并记录选择历史
+记录 LastSelectedOptionID
   ↓
-逐条执行 Option.Effects
+记录 VisitedOptionIDs
   ↓
-如果 EffectType == SetGlobalFlag，写入 GlobalFlagMap
+如果有 NextNodeID，切换 CurrentNodeID
   ↓
-如果 EffectType == CloseDialogue，复用 EndConversation(NormalEnd)
+如果 bCloseDialogueAfterSelected，EndConversation
 ```
 
 本切片暂时不处理：
 
+- 条件筛选。
 - 任务状态变化。
 - 物品奖励。
+- 全局旗标修改。
 - 自动存档。
 - UI 动画。
-- 延迟效果。
-- 节点 OnEnterEffects。
 
 学习目标：
 
-- 理解 `FDialogueEffect` 是数据化的“动作请求”，真正执行由 Subsystem 负责。
-- 区分“读状态的条件判断”和“写状态的效果执行”。
-- 练习只让本切片修改 `GlobalFlagMap` 和会话关闭状态。
-- 避免一上来把任务、奖励、存档、Boss 触发全部混在一起。
+- 理解 `ActiveSession` 和 `DialogueRuntimeMap` 的分工。
+- 理解“当前会话状态”和“长期对话进度”的区别。
+- 练习在 Subsystem 中做小步状态推进。
+- 避免一上来把任务、奖励、条件、存档全部混在一起。
 
 最小验证思路：
 
 ```text
-1. 直接构造一个 SetGlobalFlag 的 FDialogueEffect。
-2. 调用 ApplyEffect。
-3. 检查 GlobalFlagMap[FlagID].bValue 是否符合 Effect.BoolValue。
-4. 再构造一个 CloseDialogue 的 FDialogueEffect。
-5. 在激活对话状态下调用 ApplyEffect。
-6. 检查 IsConversationActive() 是否变为 false，InterruptReason 是否为 NormalEnd。
+1. 准备一份 DialogueDefinition，包含当前节点和一个带 NextNodeID 的选项。
+2. 调用 StartConversation。
+3. 调用 GetCurrentNode，确认起始节点正确。
+4. 调用 SelectOption。
+5. 再调用 GetCurrentNode，确认 CurrentNodeID 已跳到 NextNodeID。
+6. 检查 DialogueRuntimeMap 中是否记录了 VisitedOptionIDs。
 ```
 
 ---
@@ -695,8 +646,8 @@ SelectOption 找到选项并记录选择历史
 
 为了对齐计划，又避免一次性把任务、存档、UI、Boss 全部混在一起，建议按下面顺序推进：
 
-1. `SelectOption` 最小跳转闭环。（已完成）
-2. `GetAvailableOptions` 加入最小条件筛选，只支持 `GlobalFlagIs` 和 `DialogueNodeSeen`。（已完成）
+1. `SelectOption` 最小跳转闭环。
+2. `GetAvailableOptions` 加入最小条件筛选，只支持 `GlobalFlagIs` 和 `DialogueNodeSeen`。
 3. `ApplyEffect` 加入最小效果执行，只支持 `CloseDialogue` 和 `SetGlobalFlag`。
 4. 接入一个最小 `UDialogueWidget`，只显示说话者、文本、选项按钮。
 5. 加入 `StartQuest`，让对话能启动一个任务。
@@ -715,4 +666,4 @@ SelectOption 找到选项并记录选择历史
 
 ## 13. 一句话总结
 
-当前 Dialogue 文件夹已经搭好了“数据模型 + 对话资产 + 参与者组件 + NPC 交互入口 + Subsystem 会话管理 + 条件筛选 + 选项跳转 + 存档容器”的骨架，并且整体方向与 `Mission_And_dialogue.md` 的目标架构一致。但计划文档中的部分“当前状态”可能落后于源码，后续应以源码事实和开发日志为准，以计划文档作为目标路线图。下一步应优先补齐 `ApplyEffect` 的最小效果执行，而不是直接推进完整任务、奖励和存档系统。
+当前 Dialogue 文件夹已经搭好了“数据模型 + 对话资产 + 参与者组件 + NPC 交互入口 + Subsystem 会话管理 + 存档容器”的骨架，并且整体方向与 `Mission_And_dialogue.md` 的目标架构一致。但计划文档中的部分“当前状态”已经过期，后续应以源码事实为准，以计划文档作为目标路线图。下一步应优先补齐 `SelectOption` 的最小跳转闭环，而不是直接推进完整条件、任务、奖励和存档系统。

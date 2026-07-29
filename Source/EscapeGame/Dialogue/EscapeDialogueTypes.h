@@ -6,6 +6,8 @@
 #include "GameplayTagContainer.h"
 #include "EscapeDialogueTypes.generated.h"
 
+class UQuestDefinition;
+
 UENUM(BlueprintType)
 enum class EDialogueNodeType : uint8
 {
@@ -265,6 +267,9 @@ struct ESCAPEGAME_API FDialogueEffect
 	// true：执行完这个效果马上写存档。适合不可反悔的选择、发奖励、Boss 战前对白已播放等关键状态。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
 	bool bCommitSaveImmediately = false;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	TSoftObjectPtr<UQuestDefinition> QuestDefinition;
 };
 
 // 玩家能点的一条对话选项。
@@ -389,6 +394,45 @@ struct ESCAPEGAME_API FQuestObjectiveDefinition
 	// true：这个目标不影响主任务完成，但可用于额外奖励或分支。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
 	bool bOptional = false;
+};
+
+USTRUCT(BlueprintType)
+struct FQuestObjectiveDisplayData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	FText ObjectiveDisplayText;
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	int32 CurrentCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	int32 RequiredCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	bool bCompleted = false;
+};
+
+USTRUCT(BlueprintType)
+struct FQuestDisplayData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	FText QuestTitle;
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	FText QuestDisplayDescription;
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	EQuestState QuestState = EQuestState::NotStarted;
+
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	TArray<FQuestObjectiveDisplayData> Objectives;
+	
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	FGameplayTag QuestID;
 };
 
 // 任务完成后能给玩家的奖励配置。

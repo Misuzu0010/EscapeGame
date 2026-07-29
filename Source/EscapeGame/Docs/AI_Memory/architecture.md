@@ -1,9 +1,50 @@
 # EscapeGame 项目架构记忆文档
 
-自动更新于：2026-06-27 11:31  
+自动更新于：2026-07-14  
 下次更新时请修改此处时间戳。
 
-分析范围：本次增量读取了 `Source/EscapeGame/Dialogue`、`Source/EscapeGame/Core/EscapeGameplayTags.*`、`Source/EscapeGame/Tests/DialogueQuestSubsystemTest.cpp`、`Docs/Plan/dialogue_folder_architecture_overview.md` 与 `Docs/Plan/dialogue_select_option_execution_plan.md`。旧的战斗、背包、交互、TA 与武器导入记忆继续保留；本次重点补入 Dialogue / Quest 系统骨架、Native GameplayTag、SelectOption 当前暂停点，以及新的开发日志目录约定。
+分析范围：旧记忆保留战斗、背包、交互、TA 与 Dialogue 初期骨架；2026-07-14 增量核对了 `Dialogue/EscapeDialogueTypes.h`、`Dialogue/DialogueQuestSubsystem.h/.cpp`、`Dialogue/QuestDefinition.h` 与 `UI/`。本次重点更新 Quest 规则层、显示快照读取边界与 UI 前置状态。
+
+## 0. 2026-07-14 Quest 数据层当前状态
+
+本节优先级高于后文 3.10 中保留的早期历史描述。
+
+```text
+规则层：
+  ApplyEffect(StartQuest)
+    - 校验有效 QuestID。
+    - 可选加载 FDialogueEffect::QuestDefinition 软引用。
+    - 软引用已配置时，要求加载成功且定义 QuestID 与 Effect.QuestID 一致，随后写入 LoadedQuestDefinitions。
+    - 任务从 NotStarted 进入 Active 时写入 TrackedGameplayTag，并广播 OnQuestRuntimeChanged(QuestID)。
+
+  ApplyEffect(AddObjectiveProgress)
+    - 只允许已有且为 Active 的任务推进。
+    - 拒绝无任务定义、无目标定义、Effect.Count <= 0、ObjectiveDefinition.RequiredCount <= 0。
+    - RequiredCount 校验在 ObjectiveStates.FindOrAdd 前，非法定义不会创建目标运行时状态。
+    - 只在目标 CurrentCount 或 QuestState 实际改变后广播 OnQuestRuntimeChanged(QuestID)。
+
+Quest 显示读取边界：
+  FQuestObjectiveDisplayData
+    - 目标文字、当前数、目标数、完成标记。
+  FQuestDisplayData
+    - QuestID、标题、描述、QuestState、目标显示数组。
+  BuildQuestDisplayData(QuestID, OutData)
+    - Subsystem 私有组装函数；合并 UQuestDefinition 静态文本与 FQuestRuntimeState 进度。
+    - 运行时尚未创建的目标显示为 0 / RequiredCount、未完成。
+  GetTrackedQuestDisplayData(OutData)
+    - HUD 的只读入口，使用 TrackedGameplayTag。
+  GetQuestDisplayDataList()
+    - 未来详细任务面板的只读入口，遍历 QuestRuntimeMap 并跳过无法组装的数据。
+
+刷新事件：
+  FOnQuestRuntimeChanged / OnQuestRuntimeChanged
+    - 只携带 QuestID，不携带显示快照。
+    - UI 收到事件后重新调用只读查询函数，不直接读取 QuestRuntimeMap。
+
+当前边界：
+  - Quest 目标行 Widget、Quest 任务栏 Widget、UGameHUDWidget 接入、Editor Widget Blueprint 与 PIE 验证尚未开始。
+  - 2026-07-14 的规则与查询层修改尚未重新编译或运行 Automation Test；当前状态仅完成静态代码核对。
+```
 
 ## 1. 项目概览
 
@@ -763,7 +804,7 @@ UWeaponImportToolLibrary::ImportWeaponFromObjFolder
 ```
 
 ```text
-Docs/Useful_Exp/weapon_importer_euw_setup.md
+Docs/Reference/Guides/weapon_importer_euw_setup.md
   记录 EUW_WeaponImporter 的手动蓝图搭建方式、输入字段、按钮逻辑、Sashimi 示例路径、WeaponSocket / TraceStart / TraceEnd 配置和注意事项。
 ```
 
@@ -1385,17 +1426,22 @@ Source/EscapeGame/
       architecture.md
       code_review_bugs.md
       collaboration_rules.md
-    Debug_Lessons/
     DevelopmentLogs/
       README.md
       YYYY-MM-DD.md
-    Plan/
-      dialogue_folder_architecture_overview.md
-      dialogue_select_option_execution_plan.md
-    Useful_Exp/
-      combat_runtime_state_patterns.md
-      threading_snapshot_and_wind_patterns.md
-      weapon_importer_euw_setup.md
+    Architecture/
+      Dialogue/
+        dialogue_system_overview.md
+    Plans/
+      Archive/Dialogue/
+        dialogue_select_option_execution_plan.md
+      Combat/
+      Dialogue/
+    Reference/
+      Api/
+      Debugging/
+      Guides/
+      Patterns/
 ```
 
 ```text
@@ -1627,7 +1673,7 @@ WeaponImportToolLibrary.cpp
 
 15. 做武器 OBJ 导入时，优先复用 `UWeaponImportToolLibrary::ImportWeaponFromObjFolder` 和 `/Game/EditorTools/EUW_WeaponImporter`；导入后必须检查武器 Static Mesh 的 `TraceStart` / `TraceEnd` Socket，并把生成的 `DA_Weapon_*` 配到角色 `DefaultWeaponDefinition`。
 
-16. 继续 Dialogue 系统时，先读 `Docs/Plan/dialogue_folder_architecture_overview.md` 和 `Docs/Plan/dialogue_select_option_execution_plan.md`，再看 `UDialogueQuestSubsystem`；当前学习切片暂停在 `SelectOption` 最小跳转闭环。
+16. 继续 Dialogue 系统时，先读 `Docs/Architecture/Dialogue/dialogue_system_overview.md`、`Docs/Reference/Api/dialogue_quest_api_quick_reference.md` 与 `Docs/Reference/Api/ue_automation_test_quick_reference.md`，再看 `UDialogueQuestSubsystem`；当前学习切片进入 `StartQuest` 最小 Effect。
 
 17. 修改 `SelectOption` 时只处理“找选项、记录选择、跳节点、关闭对话”，不要顺手接入 `EvaluateCondition`、`ApplyEffect`、任务、奖励、存档或 UI。
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "QuestDefinition.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Dialogue/EscapeDialogueTypes.h"
 #include "DialogueQuestSubsystem.generated.h"
@@ -14,6 +15,8 @@ class UEscapeDialogueSaveGame;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueConversationStarted, const FConversationSession&, Session);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueConversationEnded, EInterruptReason, Reason);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuestRuntimeChanged,const FGameplayTag,QuestID);
+
 
 // 对话与任务运行时管理器。
 // 它负责开始/结束对话、保存当前会话、管理任务进度、全局旗标和存档对象。
@@ -21,6 +24,11 @@ UCLASS()
 class ESCAPEGAME_API UDialogueQuestSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
+private:
+	bool BuildQuestDisplayData(
+		const FGameplayTag& QuestID,
+		FQuestDisplayData& OutDisplayData
+	) const;
 
 public:
 	// 当前正在进行的对话会话。
@@ -72,7 +80,7 @@ public:
 	// true：当前有对话 UI 或对话流程处于打开状态。
 	UPROPERTY(Transient)
 	bool bConversationOpen = false;
-
+	
 	// 对话成功开始时广播。Controller 用它来创建并显示对话 UI。
 	UPROPERTY(BlueprintAssignable, Category="Dialogue")
 	FOnDialogueConversationStarted OnConversationStarted;
@@ -80,6 +88,9 @@ public:
 	// 对话结束时广播。Controller 用它来关闭 UI 并恢复输入模式。
 	UPROPERTY(BlueprintAssignable, Category="Dialogue")
 	FOnDialogueConversationEnded OnConversationEnded;
+	
+	UPROPERTY(BlueprintAssignable, Category="Dialogue")
+	FOnQuestRuntimeChanged OnQuestRuntimeChanged;
 
 	// 等待发放的奖励队列。
 	// 用于处理延迟奖励、对白结束后奖励、结算界面确认后奖励。
@@ -89,6 +100,10 @@ public:
 	//对话组件
 	UPROPERTY(Transient)
 	TObjectPtr<UDialogueParticipantComponent> ActiveParticipantComponent;
+	
+	//当前追踪的QuestID
+	UPROPERTY(Transient)
+	FGameplayTag TrackedGameplayTag;
 	
 	// 尝试开始一段对话。
 	// Instigator 是发起者，通常是玩家；Participant 是被交互对象上的对话组件。
@@ -124,6 +139,13 @@ public:
 	// 这个函数会修改任务、旗标或会话状态，不能标记为 BlueprintPure。
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	void ApplyEffect(const FDialogueEffect& Effect);
+	
+	//获得追踪中的DisplayData
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	bool GetTrackedQuestDisplayData(FQuestDisplayData& OutDisplayData) const;
+	//获得已有的任务列表
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	TArray<FQuestDisplayData> GetQuestDisplayDataList() const;
 	
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	UDialogueParticipantComponent* GetActiveParticipantComponent() const;

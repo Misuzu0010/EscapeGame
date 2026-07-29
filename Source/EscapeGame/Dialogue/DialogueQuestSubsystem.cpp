@@ -1,6 +1,8 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Dialogue/DialogueQuestSubsystem.h"
+
+#include "VectorVMRuntime.h"
 #include "Dialogue/QuestDefinition.h"
 #include "Dialogue/DialogueDefinition.h"
 #include "Dialogue/DialogueParticipantComponent.h"
@@ -378,12 +380,38 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect StartQuest跳过，当前任务ID无效"));
 				return;
 			}
+			
+			if (!Effect.QuestDefinition.IsNull())
+			{
+				UQuestDefinition* LoadedDefinition= Effect.QuestDefinition.LoadSynchronous();
+				if (!IsValid(LoadedDefinition))
+				{
+					UE_LOG(LogTemp, Warning, TEXT("StartQuest skipped: QuestDefinition failed to load."));
+					return;
+				}
+				
+				if (LoadedDefinition->QuestID != Effect.QuestID)
+				{
+					UE_LOG(LogTemp, Warning, TEXT("StartQuest skipped: QuestDefinition QuestID does not match Effect.QuestID."));
+					return;
+				}
+				
+				LoadedQuestDefinitions.Add(Effect.QuestID,LoadedDefinition);
+			}
 			FQuestRuntimeState& RuntimeState = QuestRuntimeMap.FindOrAdd(Effect.QuestID);
 			if (RuntimeState.QuestState == EQuestState::NotStarted)
 			{
 				RuntimeState.QuestID = Effect.QuestID;
 				RuntimeState.QuestState= EQuestState::Active;
+				TrackedGameplayTag = Effect.QuestID;
+				if (OnQuestRuntimeChanged.IsBound())
+				{
+					OnQuestRuntimeChanged.Broadcast(Effect.QuestID);
+				}
+				
 			}
+			
+			
 			//TODO:再一次接触NPC对话的时候 对话会变化
 			return;
 
@@ -434,6 +462,8 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 				return;
 
 			}
+			
+			
 
 			const FQuestObjectiveDefinition* ObjectiveDefinition= QuestDefinition->
 				Objectives.FindByPredicate([&Effect](const FQuestObjectiveDefinition& Definition)
@@ -445,8 +475,18 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，ObjectiveDefinition核验失败"));
 				return;
 			}
-
+			if (ObjectiveDefinition->RequiredCount<=0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect AddObjectiveProgress跳过，ObjectiveDefinition中，需要的数量非法"));
+				return;
+			}
+			
 			FObjectiveRuntimeState& ObjectiveRuntimeState = QuestState -> ObjectiveStates.FindOrAdd(Effect.ObjectiveID);
+			const int32 OldCurrentCount = ObjectiveRuntimeState.CurrentCount;
+			const EQuestState OldQuestState = QuestState->QuestState;
+
+			// 完成进度与 ReadyToTurnIn 聚合后：
+
 
 			ObjectiveRuntimeState.ObjectiveID = Effect.ObjectiveID;
 			ObjectiveRuntimeState.TargetCount = ObjectiveDefinition->RequiredCount;
@@ -479,19 +519,113 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 			{
 				QuestState->QuestState=EQuestState::ReadyToTurnIn;
 			}
+			const bool bQuestStateChanged =
+				QuestState->QuestState != OldQuestState;
+			const bool bProgressChanged = OldCurrentCount != ObjectiveRuntimeState.CurrentCount;
+			if (bQuestStateChanged || bProgressChanged)
+			{
+				if (OnQuestRuntimeChanged.IsBound())
+				{
+					OnQuestRuntimeChanged.Broadcast(Effect.QuestID);
+				}
+			}
+			
+			
 			return;
-
-
-
 		}
+	
 	default:
 		UE_LOG(LogTemp, Warning, TEXT("ApplyEffect 不支持的效果类型：EffectType=%d。"),
 		static_cast<int32>(Effect.EffectType));
 		return;
-
 	}
+	
+	
+	
+	
 }
 UDialogueParticipantComponent* UDialogueQuestSubsystem::GetActiveParticipantComponent() const
 {
 	return ActiveParticipantComponent;
+}
+
+bool UDialogueQuestSubsystem::BuildQuestDisplayData(const FGameplayTag& QuestID,FQuestDisplayData& DisplayData) const
+{
+	DisplayData = FQuestDisplayData();
+	
+	
+	const FQuestRuntimeState* QuestState = QuestRuntimeMap.Find(QuestID);
+	if (!QuestState)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GetQuestDisplayData失败，无对应的QuestState"));
+		return false;
+	}
+	
+	const TObjectPtr<UQuestDefinition>* FoundQuestDefinition= LoadedQuestDefinitions.Find(QuestID);
+	
+	if (!FoundQuestDefinition || !IsValid(FoundQuestDefinition->Get()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GetQuestDisplayData失败，没有找到QuestDefinition定义"));
+		return false;
+	}
+	
+	UQuestDefinition* QuestDefinition = FoundQuestDefinition->Get();
+	
+	
+	DisplayData.QuestState = QuestState->QuestState;
+	DisplayData.QuestTitle = QuestDefinition->QuestTitle;
+	DisplayData.QuestDisplayDescription = QuestDefinition->QuestDescription;
+	DisplayData.QuestID = QuestID;
+	DisplayData.Objectives.Reset();
+	DisplayData.Objectives.Reserve(QuestDefinition->Objectives.Num());
+
+	for (const FQuestObjectiveDefinition& Definition : QuestDefinition->Objectives)
+	{
+		FQuestObjectiveDisplayData& QuestObjectiveDisplayData =
+			DisplayData.Objectives.Emplace_GetRef();
+
+		QuestObjectiveDisplayData.RequiredCount = Definition.RequiredCount;
+		QuestObjectiveDisplayData.ObjectiveDisplayText = Definition.Description;
+
+		const FObjectiveRuntimeState* RuntimeState =
+			QuestState->ObjectiveStates.Find(Definition.ObjectiveID);
+
+		if (RuntimeState)
+		{
+			QuestObjectiveDisplayData.CurrentCount = RuntimeState->CurrentCount;
+			QuestObjectiveDisplayData.bCompleted = RuntimeState->bCompleted;
+		}
+		
+	}
+	return true;
+	
+}
+
+bool UDialogueQuestSubsystem::GetTrackedQuestDisplayData(FQuestDisplayData& OutDisplayData) const
+{
+	if (!TrackedGameplayTag.IsValid())
+	{
+		return false;
+	}
+	return BuildQuestDisplayData(TrackedGameplayTag,OutDisplayData);
+}
+
+TArray<FQuestDisplayData> UDialogueQuestSubsystem::GetQuestDisplayDataList() const
+{
+	TArray<FQuestDisplayData> DisplayDatas;
+	DisplayDatas.Reserve(QuestRuntimeMap.Num());
+	for (const auto& Obj:QuestRuntimeMap)
+	{
+		
+		FQuestDisplayData DisplayData;
+		
+		if(!BuildQuestDisplayData(Obj.Key,DisplayData))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("构造 %s 的DisplayData失败"),*Obj.Key.ToString());
+			continue;
+		}
+		DisplayDatas.Add(MoveTemp(DisplayData));
+		
+	}
+	return DisplayDatas;
 }

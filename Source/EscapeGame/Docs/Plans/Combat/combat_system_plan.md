@@ -10,15 +10,15 @@
 - [x] 保持轻击、连击、蓄力、重击释放流程不退化。
 - [x] 精准管理 Action Tag 生命周期，避免 `ActiveTags.Reset()` 粗暴清理。
 - [x] 将 Tag 修改入口统一收口，减少直接操作 `ActiveTags.AddTag/RemoveTag`。
-- [ ] 战斗状态与 `UStateMachineComponent` 同步：攻击开始进入 `Attacking`，动作结束恢复 `Idle/Moving`。
+- [x] 战斗状态与 `UStateMachineComponent` 同步：攻击开始进入 `Attacking`，动作结束恢复 `Idle/Moving`。
 - [ ] 明确攻击期间移动、冲刺、蹲伏、跳跃的优先级规则。
 
 ## 2. 完善输入与动作规则
 
-- [ ] 将长按阈值 `0.55f` 改为可配置参数。
-- [ ] 将 Montage Section 名称 `"Attack"` 改为数据配置或常量。
-- [ ] 明确轻击、连击、蓄力、重击、空中攻击、闪避之间的优先级。
-- [ ] 建立统一的 `CanStartCombatAction(ActionTag)` 判断入口。
+- [x] 将长按阈值 `0.55f` 改为可配置参数。
+- [x] 将 Montage Section 名称 `"Attack"` 改为数据配置或常量。
+- [] 明确轻击、连击、蓄力、重击、空中攻击、闪避之间的优先级。
+- [x] 建立统一的 `CanStartCombatAction(ActionTag)` 判断入口。
 - [ ] 做标准化输入缓存：提前输入是否缓存、缓存多久、在哪个 Combo Window 消耗。
 - [ ] 补完整 `Action.Combat.AirAttack` 执行路径。
 - [ ] 补完整 `Input.Action.Dodge` 执行路径。
