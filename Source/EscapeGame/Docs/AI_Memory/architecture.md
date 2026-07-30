@@ -1,9 +1,47 @@
 # EscapeGame 项目架构记忆文档
 
-自动更新于：2026-07-14  
+自动更新于：2026-07-30
 下次更新时请修改此处时间戳。
 
-分析范围：旧记忆保留战斗、背包、交互、TA 与 Dialogue 初期骨架；2026-07-14 增量核对了 `Dialogue/EscapeDialogueTypes.h`、`Dialogue/DialogueQuestSubsystem.h/.cpp`、`Dialogue/QuestDefinition.h` 与 `UI/`。本次重点更新 Quest 规则层、显示快照读取边界与 UI 前置状态。
+分析范围：旧记忆保留战斗、背包、交互、TA 与 Dialogue 初期骨架；2026-07-14 增量核对 Quest 规则层与显示快照边界；2026-07-30 增量记录 Quest Runtime Widget、Quest/Inventory Editor Builder、资源导入器插件迁移与当前验证边界。
+
+## 0.1 2026-07-30 UI 与 Editor 工具当前状态
+
+本节优先级高于本文中关于 Quest UI “尚未开始”的旧描述。
+
+```text
+Quest Runtime UI：
+  UQuestObjectiveRowWidget
+    - 接收 FQuestObjectiveDisplayData，只负责显示目标描述、当前/目标数量和完成状态。
+
+  UQuestTrackerWidget
+    - 从 UDialogueQuestSubsystem 查询当前追踪任务显示快照。
+    - 监听 OnQuestRuntimeChanged，收到 QuestID 后重新查询，不直接读取 QuestRuntimeMap。
+    - 使用 QuestObjectiveRowClass 动态创建目标行；无可显示任务时隐藏。
+
+Quest Tracker Editor Builder：
+  UQuestTrackerWidgetBuilderLibrary
+    - 创建或重建 /Game/UI/Quest/WBP_QuestObjectiveRow 与 WBP_QuestTracker。
+    - 目标行母版为 444x80，背景 444x64；动态目标列表初始为空。
+    - Tracker 内部母版为 496x934，通过 ScaleBox 等比显示为 248x467。
+    - 外框、标题板、主任务卡、目标区、分隔线和 FoldRow 使用独立纹理组件装配。
+    - FoldRow 当前仅为视觉元素，不包含按钮、Quest Journal 或输入逻辑。
+
+Inventory / Attribute Editor Builder：
+  UInventoryWidgetBuilderLibrary
+    - 负责 Inventory、Hotbar、Slot、Equipment Slot 与 Character Attributes Menu 的 Widget Blueprint 装配。
+    - 属于 Editor-only UI 装配胶水；运行时背包和属性规则仍由原有组件与 Widget 类负责。
+
+ResourceImporter：
+  - 项目内 EscapeGameEditor 版本曾完成 PNG/FBX、多选文件、递归文件夹、相对目录映射、命名规则、FBX 碰撞选项和日志展示。
+  - 2026-07-26 已写入 ResourceImporter 项目插件迁移，插件模块为 ResourceImporterEditor，工具资产目标迁移至 /ResourceImporter/EditorTools/EUW_ResourceImporter。
+  - 插件迁移的编译、Automation Test、真实 PNG/FBX 和跨项目复制验收仍需开发者手动确认；旧项目内模块和旧资产暂留作回退。
+
+当前验证边界：
+  - Quest Tracker Reference 重装配的 Builder、Python 入口和合约测试已经写入工作树。
+  - 仅静态核对不能证明最新代码已编译、测试通过或视觉对齐。
+  - WBP_QuestTracker 与 WBP_QuestObjectiveRow 的最新生成、Automation Test、Designer reference 对比和可能的 UI 材质校色仍待人工验收。
+```
 
 ## 0. 2026-07-14 Quest 数据层当前状态
 

@@ -3,9 +3,11 @@
 #include "AssetToolsModule.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
-#include "Components/Overlay.h"
+#include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -16,9 +18,6 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
-#include "Components/CanvasPanelSlot.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/OverlaySlot.h"
 #include "UI/QuestObjectiveRowWidget.h"
 #include "UI/QuestTrackerWidget.h"
 #include "UObject/UnrealType.h"
@@ -27,10 +26,13 @@
 
 namespace QuestTrackerWidgetBuilder
 {
-	constexpr float TrackerWidth = 496.0f;
-	constexpr float TrackerHeight = 934.0f;
-	constexpr float ObjectiveRowWidth = 594.0f;
-	constexpr float ObjectiveRowHeight = 85.0f;
+	constexpr float TrackerDisplayWidth = 248.0f;
+	constexpr float TrackerDisplayHeight = 467.0f;
+	constexpr float TrackerMasterWidth = 496.0f;
+	constexpr float TrackerMasterHeight = 934.0f;
+	constexpr float ObjectiveRowWidth = 444.0f;
+	constexpr float ObjectiveRowHeight = 80.0f;
+	constexpr float ObjectiveBackgroundHeight = 64.0f;
 
 	const TCHAR* TrackerRootTexturePath =
 		TEXT("/Game/UI/Quest/frames/T_tracker_root_frame.T_tracker_root_frame");
@@ -42,6 +44,8 @@ namespace QuestTrackerWidgetBuilder
 		TEXT("/Game/UI/Quest/objective_rows/T_objective_row_normal.T_objective_row_normal");
 	const TCHAR* DividerTexturePath =
 		TEXT("/Game/UI/Quest/dividers/T_celestial_divider.T_celestial_divider");
+	const TCHAR* FoldRowTexturePath =
+		TEXT("/Game/UI/Quest/objective_rows/T_side_quest_fold_row.T_side_quest_fold_row");
 
 	struct FQuestTrackerTextures
 	{
@@ -50,6 +54,7 @@ namespace QuestTrackerWidgetBuilder
 		TObjectPtr<UTexture2D> MainCard;
 		TObjectPtr<UTexture2D> ObjectiveRow;
 		TObjectPtr<UTexture2D> Divider;
+		TObjectPtr<UTexture2D> FoldRow;
 	};
 
 	UTexture2D* LoadRequiredTexture(const TCHAR* ObjectPath, FString& OutError)
@@ -89,7 +94,13 @@ namespace QuestTrackerWidgetBuilder
 		}
 
 		OutTextures.Divider = LoadRequiredTexture(DividerTexturePath, OutError);
-		return OutTextures.Divider != nullptr;
+		if (!OutTextures.Divider)
+		{
+			return false;
+		}
+
+		OutTextures.FoldRow = LoadRequiredTexture(FoldRowTexturePath, OutError);
+		return OutTextures.FoldRow != nullptr;
 	}
 
 	UWidgetBlueprint* LoadOrCreateWidgetBlueprint(
@@ -164,15 +175,6 @@ namespace QuestTrackerWidgetBuilder
 		return Text;
 	}
 
-	void FillOverlaySlot(UOverlaySlot* Slot)
-	{
-		if (Slot)
-		{
-			Slot->SetHorizontalAlignment(HAlign_Fill);
-			Slot->SetVerticalAlignment(VAlign_Fill);
-		}
-	}
-
 	UCanvasPanelSlot* AddToCanvas(
 		UCanvasPanel* Canvas,
 		UWidget* Widget,
@@ -211,39 +213,45 @@ namespace QuestTrackerWidgetBuilder
 		Root->SetHeightOverride(ObjectiveRowHeight);
 		WidgetTree->RootWidget = Root;
 
-		UOverlay* Overlay = WidgetTree->ConstructWidget<UOverlay>(
-			UOverlay::StaticClass(),
-			TEXT("Overlay_ObjectiveRow"));
-		Root->SetContent(Overlay);
-		FillOverlaySlot(Overlay->AddChildToOverlay(MakeImage(
-			WidgetTree,
-			TEXT("Image_ObjectiveBackground"),
-			ObjectiveRowTexture)));
+		UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(
+			UCanvasPanel::StaticClass(),
+			TEXT("CanvasPanel_ObjectiveRow"));
+		Root->SetContent(Canvas);
+
+		AddToCanvas(
+			Canvas,
+			MakeImage(WidgetTree, TEXT("Image_ObjectiveBackground"), ObjectiveRowTexture),
+			FVector2D::ZeroVector,
+			FVector2D(ObjectiveRowWidth, ObjectiveBackgroundHeight),
+			0);
 
 		UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>(
 			UHorizontalBox::StaticClass(),
 			TEXT("HorizontalBox_ObjectiveContent"));
-		UOverlaySlot* ContentSlot = Overlay->AddChildToOverlay(Content);
-		FillOverlaySlot(ContentSlot);
-		ContentSlot->SetPadding(FMargin(38.0f, 17.0f, 42.0f, 15.0f));
+		AddToCanvas(
+			Canvas,
+			Content,
+			FVector2D(34.0f, 8.0f),
+			FVector2D(376.0f, 48.0f),
+			1);
 
 		UTextBlock* Completion = MakeText(
 			WidgetTree,
 			TEXT("Text_ObjectiveCompletion"),
 			TEXT(""),
-			20,
+			18,
 			ETextJustify::Center,
 			false);
 		UHorizontalBoxSlot* CompletionSlot = Content->AddChildToHorizontalBox(Completion);
 		CompletionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-		CompletionSlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+		CompletionSlot->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
 		CompletionSlot->SetVerticalAlignment(VAlign_Center);
 
 		UTextBlock* Description = MakeText(
 			WidgetTree,
 			TEXT("Text_ObjectiveDescription"),
 			TEXT("Objective"),
-			21,
+			18,
 			ETextJustify::Left,
 			false);
 		UHorizontalBoxSlot* DescriptionSlot = Content->AddChildToHorizontalBox(Description);
@@ -254,12 +262,12 @@ namespace QuestTrackerWidgetBuilder
 			WidgetTree,
 			TEXT("Text_ObjectiveProgress"),
 			TEXT("0 / 0"),
-			20,
+			18,
 			ETextJustify::Right,
 			false);
 		UHorizontalBoxSlot* ProgressSlot = Content->AddChildToHorizontalBox(Progress);
 		ProgressSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-		ProgressSlot->SetPadding(FMargin(16.0f, 0.0f, 0.0f, 0.0f));
+		ProgressSlot->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
 		ProgressSlot->SetVerticalAlignment(VAlign_Center);
 		return true;
 	}
@@ -273,7 +281,8 @@ namespace QuestTrackerWidgetBuilder
 			|| !Textures.TrackerRoot
 			|| !Textures.Header
 			|| !Textures.MainCard
-			|| !Textures.Divider)
+			|| !Textures.Divider
+			|| !Textures.FoldRow)
 		{
 			OutError = TEXT("Tracker build received an invalid Blueprint or texture set.");
 			return false;
@@ -283,73 +292,105 @@ namespace QuestTrackerWidgetBuilder
 		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
 		Blueprint->WidgetTree = WidgetTree;
 
-		USizeBox* Root = WidgetTree->ConstructWidget<USizeBox>(
+		USizeBox* DisplayRoot = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
-			TEXT("SizeBox_QuestTracker"));
-		Root->SetWidthOverride(TrackerWidth);
-		Root->SetHeightOverride(TrackerHeight);
-		WidgetTree->RootWidget = Root;
+			TEXT("SizeBox_QuestTrackerDisplay"));
+		DisplayRoot->SetWidthOverride(TrackerDisplayWidth);
+		DisplayRoot->SetHeightOverride(TrackerDisplayHeight);
+		WidgetTree->RootWidget = DisplayRoot;
 
-		UOverlay* Overlay = WidgetTree->ConstructWidget<UOverlay>(
-			UOverlay::StaticClass(),
-			TEXT("Overlay_QuestTracker"));
-		Root->SetContent(Overlay);
-		FillOverlaySlot(Overlay->AddChildToOverlay(MakeImage(
-			WidgetTree,
-			TEXT("Image_TrackerRoot"),
-			Textures.TrackerRoot)));
+		UScaleBox* DisplayScaleBox = WidgetTree->ConstructWidget<UScaleBox>(
+			UScaleBox::StaticClass(),
+			TEXT("ScaleBox_QuestTrackerDisplay"));
+		DisplayScaleBox->SetStretch(EStretch::ScaleToFit);
+		DisplayScaleBox->SetStretchDirection(EStretchDirection::Both);
+		DisplayRoot->SetContent(DisplayScaleBox);
 
-		UCanvasPanel* Content = WidgetTree->ConstructWidget<UCanvasPanel>(
+		USizeBox* MasterRoot = WidgetTree->ConstructWidget<USizeBox>(
+			USizeBox::StaticClass(),
+			TEXT("SizeBox_QuestTrackerMaster"));
+		MasterRoot->SetWidthOverride(TrackerMasterWidth);
+		MasterRoot->SetHeightOverride(TrackerMasterHeight);
+		DisplayScaleBox->AddChild(MasterRoot);
+
+		UCanvasPanel* MasterCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(
 			UCanvasPanel::StaticClass(),
-			TEXT("CanvasPanel_TrackerContent"));
-		FillOverlaySlot(Overlay->AddChildToOverlay(Content));
+			TEXT("CanvasPanel_QuestTrackerMaster"));
+		MasterRoot->SetContent(MasterCanvas);
 
 		AddToCanvas(
-			Content,
-			MakeImage(WidgetTree, TEXT("Image_Header"), Textures.Header),
-			FVector2D(0.0f, 0.0f),
-			FVector2D(TrackerWidth, 190.0f),
+			MasterCanvas,
+			MakeImage(WidgetTree, TEXT("Image_TrackerRoot"), Textures.TrackerRoot),
+			FVector2D::ZeroVector,
+			FVector2D(TrackerMasterWidth, TrackerMasterHeight),
 			0);
+
+		AddToCanvas(
+			MasterCanvas,
+			MakeImage(WidgetTree, TEXT("Image_Header"), Textures.Header),
+			FVector2D(8.0f, 0.0f),
+			FVector2D(480.0f, 210.0f),
+			1);
 
 		UTextBlock* Title = MakeText(
 			WidgetTree,
 			TEXT("Text_QuestTitle"),
 			TEXT("Quest Title"),
-			28,
+			24,
 			ETextJustify::Center,
 			false);
-		AddToCanvas(Content, Title, FVector2D(58.0f, 72.0f), FVector2D(380.0f, 42.0f), 2);
+		AddToCanvas(
+			MasterCanvas,
+			Title,
+			FVector2D(72.0f, 84.0f),
+			FVector2D(352.0f, 30.0f),
+			2);
 
 		UTextBlock* State = MakeText(
 			WidgetTree,
 			TEXT("Text_QuestState"),
 			TEXT("Active"),
-			18,
+			16,
 			ETextJustify::Center,
 			false);
-		AddToCanvas(Content, State, FVector2D(168.0f, 126.0f), FVector2D(160.0f, 30.0f), 2);
+		AddToCanvas(
+			MasterCanvas,
+			State,
+			FVector2D(168.0f, 118.0f),
+			FVector2D(160.0f, 24.0f),
+			2);
 
 		AddToCanvas(
-			Content,
+			MasterCanvas,
 			MakeImage(WidgetTree, TEXT("Image_MainCard"), Textures.MainCard),
-			FVector2D(22.0f, 184.0f),
-			FVector2D(452.0f, 296.0f),
-			0);
+			FVector2D(20.0f, 228.0f),
+			FVector2D(456.0f, 290.0f),
+			1);
 
 		UTextBlock* Description = MakeText(
 			WidgetTree,
 			TEXT("Text_QuestDescription"),
 			TEXT("Quest description"),
-			20,
+			18,
 			ETextJustify::Left,
 			true);
-		AddToCanvas(Content, Description, FVector2D(58.0f, 236.0f), FVector2D(380.0f, 170.0f), 2);
+		AddToCanvas(
+			MasterCanvas,
+			Description,
+			FVector2D(45.0f, 260.0f),
+			FVector2D(406.0f, 220.0f),
+			2);
 
 		UScrollBox* ObjectiveScroll = WidgetTree->ConstructWidget<UScrollBox>(
 			UScrollBox::StaticClass(),
 			TEXT("ScrollBox_Objectives"));
 		ObjectiveScroll->SetScrollBarVisibility(ESlateVisibility::Collapsed);
-		AddToCanvas(Content, ObjectiveScroll, FVector2D(26.0f, 492.0f), FVector2D(444.0f, 278.0f), 1);
+		AddToCanvas(
+			MasterCanvas,
+			ObjectiveScroll,
+			FVector2D(26.0f, 526.0f),
+			FVector2D(444.0f, 240.0f),
+			1);
 
 		UVerticalBox* ObjectiveList = WidgetTree->ConstructWidget<UVerticalBox>(
 			UVerticalBox::StaticClass(),
@@ -358,10 +399,17 @@ namespace QuestTrackerWidgetBuilder
 		ObjectiveScroll->AddChild(ObjectiveList);
 
 		AddToCanvas(
-			Content,
+			MasterCanvas,
 			MakeImage(WidgetTree, TEXT("Image_Divider"), Textures.Divider),
-			FVector2D(38.0f, 786.0f),
-			FVector2D(420.0f, 36.0f),
+			FVector2D(36.0f, 766.0f),
+			FVector2D(424.0f, 34.0f),
+			1);
+
+		AddToCanvas(
+			MasterCanvas,
+			MakeImage(WidgetTree, TEXT("Image_FoldRow"), Textures.FoldRow),
+			FVector2D(27.0f, 814.0f),
+			FVector2D(442.0f, 69.0f),
 			1);
 		return true;
 	}

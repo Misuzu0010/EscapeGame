@@ -21,8 +21,11 @@ def create_widgets():
             "See the Unreal Editor Output Log for the exact asset or compile error."
         )
 
-    unreal.log("Generated /Game/UI/Quest/WBP_QuestObjectiveRow")
-    unreal.log("Generated /Game/UI/Quest/WBP_QuestTracker")
+    unreal.log("Generated /Game/UI/Quest/WBP_QuestObjectiveRow (444x80 master row)")
+    unreal.log(
+        "Generated /Game/UI/Quest/WBP_QuestTracker "
+        "(496x934 master -> 248x467 display)"
+    )
 
 
 if __name__ == "__main__":
