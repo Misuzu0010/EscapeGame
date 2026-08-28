@@ -36,6 +36,10 @@ FText GetQuestStateDisplayText(const EQuestState QuestState)
 
 void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDialogueQuestSubsystem)
 {
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 初始化：Widget=%s，Subsystem=%s。"),
+		*GetNameSafe(this),
+		*GetNameSafe(NewDialogueQuestSubsystem));
+
 	UnbindQuestRuntimeChanged();
 	DialogueQuestSubsystem = NewDialogueQuestSubsystem;
 
@@ -44,6 +48,13 @@ void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDia
 		NewDialogueQuestSubsystem->OnQuestRuntimeChanged.AddDynamic(
 			this,
 			&UQuestTrackerWidget::HandleQuestRuntimeChanged);
+		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 已绑定 OnQuestRuntimeChanged：Widget=%s。"),
+			*GetNameSafe(this));
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestTrackerWidget 初始化时 Subsystem 为空：Widget=%s。"),
+			*GetNameSafe(this));
 	}
 
 	RefreshTrackedQuest();
@@ -51,11 +62,25 @@ void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDia
 
 void UQuestTrackerWidget::RefreshTrackedQuest()
 {
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 开始刷新：Widget=%s，SubsystemValid=%s。"),
+		*GetNameSafe(this),
+		DialogueQuestSubsystem.IsValid() ? TEXT("true") : TEXT("false"));
+
 	FQuestDisplayData QuestDisplayData;
 
-	if (!DialogueQuestSubsystem.IsValid()
-		|| !DialogueQuestSubsystem->GetTrackedQuestDisplayData(QuestDisplayData))
+	if (!DialogueQuestSubsystem.IsValid())
 	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestTrackerWidget 刷新失败：Subsystem 无效，隐藏 Tracker。Widget=%s。"),
+			*GetNameSafe(this));
+		ClearQuestDisplay();
+		SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	if (!DialogueQuestSubsystem->GetTrackedQuestDisplayData(QuestDisplayData))
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 无可显示的追踪任务，隐藏 Tracker：Widget=%s。"),
+			*GetNameSafe(this));
 		ClearQuestDisplay();
 		SetVisibility(ESlateVisibility::Collapsed);
 		return;
@@ -63,21 +88,32 @@ void UQuestTrackerWidget::RefreshTrackedQuest()
 
 	ApplyQuestDisplayData(QuestDisplayData);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 刷新成功：QuestID=%s，Objectives=%d，Visibility=Visible。"),
+		*QuestDisplayData.QuestID.ToString(),
+		QuestDisplayData.Objectives.Num());
 }
 
 void UQuestTrackerWidget::NativeDestruct()
 {
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 销毁：Widget=%s。"), *GetNameSafe(this));
 	UnbindQuestRuntimeChanged();
 	Super::NativeDestruct();
 }
 
 void UQuestTrackerWidget::HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID)
 {
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 收到任务刷新事件：ChangedQuestID=%s。"),
+		*ChangedQuestID.ToString());
 	RefreshTrackedQuest();
 }
 
 void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDisplayData)
 {
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 应用显示数据：QuestID=%s，State=%d，Objectives=%d。"),
+		*QuestDisplayData.QuestID.ToString(),
+		static_cast<int32>(QuestDisplayData.QuestState),
+		QuestDisplayData.Objectives.Num());
+
 	if (Text_QuestTitle)
 	{
 		Text_QuestTitle->SetText(QuestDisplayData.QuestTitle);
@@ -95,7 +131,13 @@ void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDi
 
 	if (!VerticalBox_ObjectiveList)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("QuestTrackerWidget 刷新失败：VerticalBox_ObjectiveList 未绑定。"));
+		UWidget* RuntimeObjectiveList = GetWidgetFromName(TEXT("VerticalBox_ObjectiveList"));
+		UE_LOG(LogTemp, Warning,
+			TEXT("QuestTrackerWidget 刷新失败：VerticalBox_ObjectiveList 未绑定。Widget=%s，Class=%s，RuntimeFind=%s，RuntimeClass=%s。"),
+			*GetNameSafe(this),
+			*GetNameSafe(GetClass()),
+			RuntimeObjectiveList ? TEXT("found") : TEXT("missing"),
+			*GetNameSafe(RuntimeObjectiveList ? RuntimeObjectiveList->GetClass() : nullptr));
 		return;
 	}
 
@@ -119,10 +161,16 @@ void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDi
 		ObjectiveRow->SetObjectiveData(ObjectiveDisplayData);
 		VerticalBox_ObjectiveList->AddChildToVerticalBox(ObjectiveRow);
 	}
+
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 目标行重建完成：QuestID=%s，CreatedRows=%d。"),
+		*QuestDisplayData.QuestID.ToString(),
+		VerticalBox_ObjectiveList->GetChildrenCount());
 }
 
 void UQuestTrackerWidget::ClearQuestDisplay()
 {
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 清空显示：Widget=%s。"), *GetNameSafe(this));
+
 	if (Text_QuestTitle)
 	{
 		Text_QuestTitle->SetText(FText::GetEmpty());
@@ -151,6 +199,8 @@ void UQuestTrackerWidget::UnbindQuestRuntimeChanged()
 		DialogueQuestSubsystem->OnQuestRuntimeChanged.RemoveDynamic(
 			this,
 			&UQuestTrackerWidget::HandleQuestRuntimeChanged);
+		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 已解绑 OnQuestRuntimeChanged：Widget=%s。"),
+			*GetNameSafe(this));
 	}
 
 	DialogueQuestSubsystem.Reset();
