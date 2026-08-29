@@ -12,6 +12,7 @@
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "Inventory/UI/InventoryMenuWidget.h"
 #include "UI/DialogueWidget.h"
+#include "UI/QuestJournalWidget.h"
 
 void AEscapeGamePlayerController::BeginPlay()
 {
@@ -87,6 +88,12 @@ void AEscapeGamePlayerController::ToggleInventoryUI()
 
     UE_LOG(LogTemp, Warning, TEXT("控制器收到开包指令！")); // 第一步检查
 
+	if (DialogueSubsystem && DialogueSubsystem->IsConversationActive())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("背包打开被拒绝：当前正在进行对话。"));
+		return;
+	}
+
     if (!InventoryMenuClass)
     {
         UE_LOG(LogTemp, Error, TEXT("笨蛋！你忘了在蓝图里设置 InventoryMenuClass！"));
@@ -140,6 +147,10 @@ void AEscapeGamePlayerController::ToggleInventoryUI()
     else
     {
         // 如果关着，就打开
+		if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
+		{
+			SetQuestJournalVisibility(false);
+		}
         SetInventoryVisibility(true);
     }
 }
@@ -182,6 +193,82 @@ void AEscapeGamePlayerController::SetInventoryVisibility(bool bVisible)
     }
 }
 
+void AEscapeGamePlayerController::ToggleQuestJournalUI()
+{
+	// 对话拥有最高交互优先级，不能让 Journal 抢走对话 UI 的焦点和输入模式。
+	if (DialogueSubsystem && DialogueSubsystem->IsConversationActive())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 打开被拒绝：当前正在进行对话。"));
+		return;
+	}
+
+	if (!QuestJournalClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("QuestJournal 打开失败：请在 PlayerController 蓝图中配置 QuestJournalClass。"));
+		return;
+	}
+
+	// Lazy Create：未按过 J 时不创建全屏 Widget，也不生成任何动态任务行。
+	if (!QuestJournalWidgetInstance)
+	{
+		QuestJournalWidgetInstance = CreateWidget<UQuestJournalWidget>(this, QuestJournalClass);
+		if (!QuestJournalWidgetInstance)
+		{
+			UE_LOG(LogTemp, Error, TEXT("QuestJournal 打开失败：CreateWidget 返回空，Class=%s。"),
+				*GetNameSafe(QuestJournalClass.Get()));
+			return;
+		}
+
+		// 只 AddToViewport 一次，关闭时使用 Collapsed，保留动态行和 Dirty 委托。
+		QuestJournalWidgetInstance->AddToViewport(20);
+		QuestJournalWidgetInstance->InitializeQuestJournal(DialogueSubsystem);
+		QuestJournalWidgetInstance->HideQuestJournal();
+	}
+
+	// 不能使用 IsInViewport 判断，因为缓存策略要求实例一直留在 Viewport。
+	SetQuestJournalVisibility(!QuestJournalWidgetInstance->IsQuestJournalVisible());
+}
+
+void AEscapeGamePlayerController::SetQuestJournalVisibility(const bool bVisible)
+{
+	if (!QuestJournalWidgetInstance)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 可见性切换失败：实例为空。"));
+		return;
+	}
+
+	if (bVisible)
+	{
+		// Journal 与背包都是全屏交互界面，打开 Journal 前先关闭背包。
+		if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
+		{
+			SetInventoryVisibility(false);
+		}
+
+		// ShowQuestJournal 内部根据 Dirty 决定是否重建；Controller 不参与任务查询。
+		QuestJournalWidgetInstance->ShowQuestJournal();
+
+		FInputModeGameAndUI InputMode;
+		InputMode.SetWidgetToFocus(QuestJournalWidgetInstance->TakeWidget());
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(InputMode);
+		bShowMouseCursor = true;
+		SetIgnoreMoveInput(true);
+		SetIgnoreLookInput(true);
+	}
+	else
+	{
+		// 关闭只切换 Collapsed，不 RemoveFromParent，确保关闭期间仍能接收任务变化事件。
+		QuestJournalWidgetInstance->HideQuestJournal();
+
+		FInputModeGameOnly InputMode;
+		SetInputMode(InputMode);
+		bShowMouseCursor = false;
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+	}
+}
+
 void AEscapeGamePlayerController::HandleDialogueConversationStarted(const FConversationSession& Session)
 {
 	if (!Session.bIsActive)
@@ -211,6 +298,15 @@ void AEscapeGamePlayerController::ShowDialogueUI()
 	{
 		UE_LOG(LogTemp, Error, TEXT("对话 UI 打开失败：DialogueSubsystem 为空。"));
 		return;
+	}
+
+	if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
+	{
+		SetQuestJournalVisibility(false);
+	}
+	if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
+	{
+		SetInventoryVisibility(false);
 	}
 
 	if (!DialogueWidgetInstance)

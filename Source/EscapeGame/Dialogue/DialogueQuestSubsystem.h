@@ -16,6 +16,8 @@ class UEscapeDialogueSaveGame;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueConversationStarted, const FConversationSession&, Session);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueConversationEnded, EInterruptReason, Reason);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuestRuntimeChanged,const FGameplayTag,QuestID);
+// 全局追踪任务切换事件；参数只携带新的 QuestID，监听者收到后重新查询显示快照。
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTrackedQuestChanged, FGameplayTag, QuestID);
 
 
 // 对话与任务运行时管理器。
@@ -92,6 +94,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Dialogue")
 	FOnQuestRuntimeChanged OnQuestRuntimeChanged;
 
+	// 全局追踪任务 ID 改变时广播；HUD Tracker 用它重新查询显示快照，不与任务进度事件混用。
+	UPROPERTY(BlueprintAssignable, Category="Quest")
+	FOnTrackedQuestChanged OnTrackedQuestChanged;
+
 	// 等待发放的奖励队列。
 	// 用于处理延迟奖励、对白结束后奖励、结算界面确认后奖励。
 	UPROPERTY(Transient)
@@ -101,7 +107,7 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UDialogueParticipantComponent> ActiveParticipantComponent;
 	
-	//当前追踪的QuestID
+	// 全局 HUD 当前追踪的任务 ID。它与 Journal 临时预览的 SelectedQuestID 相互独立。
 	UPROPERTY(Transient)
 	FGameplayTag TrackedGameplayTag;
 	
@@ -146,6 +152,10 @@ public:
 	//获得已有的任务列表
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	TArray<FQuestDisplayData> GetQuestDisplayDataList() const;
+
+	// 提供只读访问，避免 UI 为恢复选择而直接读取可写字段。
+	UFUNCTION(BlueprintPure, Category="Quest")
+	FGameplayTag GetTrackedQuestID() const { return TrackedGameplayTag; }
 	
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	UDialogueParticipantComponent* GetActiveParticipantComponent() const;

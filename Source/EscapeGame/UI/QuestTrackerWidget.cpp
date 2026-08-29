@@ -2,6 +2,7 @@
 
 #include "UI/QuestTrackerWidget.h"
 
+#include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
@@ -34,12 +35,31 @@ FText GetQuestStateDisplayText(const EQuestState QuestState)
 }
 }
 
+void UQuestTrackerWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	if (Button_TrackQuest)
+	{
+		// 按钮只发出 UI 请求，具体追踪规则由 Journal 和 Subsystem 决定。
+		Button_TrackQuest->OnClicked.AddDynamic(this, &UQuestTrackerWidget::HandleTrackQuestClicked);
+	}
+}
+
 void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDialogueQuestSubsystem)
 {
 	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 初始化：Widget=%s，Subsystem=%s。"),
 		*GetNameSafe(this),
 		*GetNameSafe(NewDialogueQuestSubsystem));
 
+	// HUD 模式由 Subsystem 主动驱动，不允许显示 Journal 专用的追踪命令按钮。
+	bJournalPreviewMode = false;
+	if (Button_TrackQuest)
+	{
+		Button_TrackQuest->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	// 支持重复初始化：切换数据源前先对称解绑旧 Subsystem。
 	UnbindQuestRuntimeChanged();
 	DialogueQuestSubsystem = NewDialogueQuestSubsystem;
 
@@ -48,6 +68,9 @@ void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDia
 		NewDialogueQuestSubsystem->OnQuestRuntimeChanged.AddDynamic(
 			this,
 			&UQuestTrackerWidget::HandleQuestRuntimeChanged);
+		NewDialogueQuestSubsystem->OnTrackedQuestChanged.AddDynamic(
+			this,
+			&UQuestTrackerWidget::HandleTrackedQuestChanged);
 		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 已绑定 OnQuestRuntimeChanged：Widget=%s。"),
 			*GetNameSafe(this));
 	}
@@ -58,6 +81,52 @@ void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDia
 	}
 
 	RefreshTrackedQuest();
+}
+
+void UQuestTrackerWidget::InitializeJournalPreview()
+{
+	// Journal 右栏只显示传入快照，不能订阅或修改全局追踪任务。
+	UnbindQuestRuntimeChanged();
+	bJournalPreviewMode = true;
+
+	if (Button_TrackQuest)
+	{
+		Button_TrackQuest->SetVisibility(ESlateVisibility::Visible);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestTracker Journal 预览初始化不完整：Button_TrackQuest 未绑定。Widget=%s。"),
+			*GetNameSafe(this));
+	}
+
+	ClearDisplayedQuest();
+}
+
+void UQuestTrackerWidget::DisplayQuestData(const FQuestDisplayData& QuestDisplayData)
+{
+	// 防止 HUD Tracker 被外部手动快照覆盖；只有 Journal 内嵌实例允许此入口。
+	if (!bJournalPreviewMode)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestTracker 拒绝手动预览：当前不是 Journal 预览模式。Widget=%s。"),
+			*GetNameSafe(this));
+		return;
+	}
+
+	ApplyQuestDisplayData(QuestDisplayData);
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+}
+
+void UQuestTrackerWidget::ClearDisplayedQuest()
+{
+	ClearQuestDisplay();
+}
+
+void UQuestTrackerWidget::SetTrackRequestEnabled(const bool bEnabled)
+{
+	if (Button_TrackQuest)
+	{
+		Button_TrackQuest->SetIsEnabled(bEnabled);
+	}
 }
 
 void UQuestTrackerWidget::RefreshTrackedQuest()
@@ -77,6 +146,7 @@ void UQuestTrackerWidget::RefreshTrackedQuest()
 		return;
 	}
 
+	// 没有全局追踪任务是正常空状态，清空并隐藏而不是保留上一份过期内容。
 	if (!DialogueQuestSubsystem->GetTrackedQuestDisplayData(QuestDisplayData))
 	{
 		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 无可显示的追踪任务，隐藏 Tracker：Widget=%s。"),
@@ -97,6 +167,10 @@ void UQuestTrackerWidget::NativeDestruct()
 {
 	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 销毁：Widget=%s。"), *GetNameSafe(this));
 	UnbindQuestRuntimeChanged();
+	if (Button_TrackQuest)
+	{
+		Button_TrackQuest->OnClicked.RemoveDynamic(this, &UQuestTrackerWidget::HandleTrackQuestClicked);
+	}
 	Super::NativeDestruct();
 }
 
@@ -105,6 +179,24 @@ void UQuestTrackerWidget::HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID)
 	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 收到任务刷新事件：ChangedQuestID=%s。"),
 		*ChangedQuestID.ToString());
 	RefreshTrackedQuest();
+}
+
+void UQuestTrackerWidget::HandleTrackedQuestChanged(FGameplayTag NewTrackedQuestID)
+{
+	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 收到全局追踪变化：QuestID=%s。"),
+		*NewTrackedQuestID.ToString());
+	RefreshTrackedQuest();
+}
+
+void UQuestTrackerWidget::HandleTrackQuestClicked()
+{
+	if (!bJournalPreviewMode)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("QuestTracker 忽略追踪按钮：HUD 模式不处理 Journal 命令。"));
+		return;
+	}
+
+	OnTrackQuestRequested.Broadcast();
 }
 
 void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDisplayData)
@@ -141,6 +233,7 @@ void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDi
 		return;
 	}
 
+	// 目标数量可能随任务定义不同而变化，因此每次应用快照都完整重建目标行。
 	VerticalBox_ObjectiveList->ClearChildren();
 
 	if (!QuestObjectiveRowClass)
@@ -199,6 +292,9 @@ void UQuestTrackerWidget::UnbindQuestRuntimeChanged()
 		DialogueQuestSubsystem->OnQuestRuntimeChanged.RemoveDynamic(
 			this,
 			&UQuestTrackerWidget::HandleQuestRuntimeChanged);
+		DialogueQuestSubsystem->OnTrackedQuestChanged.RemoveDynamic(
+			this,
+			&UQuestTrackerWidget::HandleTrackedQuestChanged);
 		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 已解绑 OnQuestRuntimeChanged：Widget=%s。"),
 			*GetNameSafe(this));
 	}

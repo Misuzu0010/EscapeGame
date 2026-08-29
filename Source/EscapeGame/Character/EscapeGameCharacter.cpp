@@ -101,7 +101,7 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 {
 	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
-		
+
 		// Jumping
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::DoJumpStart);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
@@ -132,12 +132,42 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		EnhancedInputComponent->BindAction(AttackAction,ETriggerEvent::Started,EscapeCombatComp,&UEscapeCombatComponent::Input_AttackStarted);
 		//EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, EscapeCombatComp, &UEscapeCombatComponent::BeginOrUpdateChargedAttack);
 		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Completed, EscapeCombatComp, &UEscapeCombatComponent::Input_AttackCompleted);
+
+		if (QuestAction)
+		{
+			// Character 只转发输入，Journal 的创建、缓存和输入模式由 PlayerController 管理。
+			EnhancedInputComponent->BindAction(
+				QuestAction,
+				ETriggerEvent::Started,
+				this,
+				&AEscapeGameCharacter::Input_ToggleQuestJournal);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("QuestJournal 输入未绑定：QuestAction 为空。Character=%s。"),
+				*GetNameSafe(this));
+		}
 	    
 	}
 	else
 	{
 		UE_LOG(LogEscapeGame, Error, TEXT("'%s' Failed to find an Enhanced Input component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
+}
+
+void AEscapeGameCharacter::Input_ToggleQuestJournal()
+{
+	AEscapeGamePlayerController* EscapePlayerController =
+		Cast<AEscapeGamePlayerController>(GetController());
+	if (!EscapePlayerController)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 输入转发失败：PlayerController 类型不匹配。Character=%s，Controller=%s。"),
+			*GetNameSafe(this),
+			*GetNameSafe(GetController()));
+		return;
+	}
+
+	EscapePlayerController->ToggleQuestJournalUI();
 }
 
 void AEscapeGameCharacter::BeginPlay()

@@ -12,6 +12,7 @@ class UInputMappingContext;
 class UUserWidget;
 class UDialogueQuestSubsystem;
 class UDialogueWidget;
+class UQuestJournalWidget;
 
 /**
  *  Basic PlayerController class for a third person game
@@ -58,6 +59,14 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UDialogueQuestSubsystem> DialogueSubsystem;
 
+	// 要创建的 Journal WBP 类；应在 PlayerController 蓝图中配置为 WBP_QuestJournal。
+	UPROPERTY(EditDefaultsOnly, Category="UI|Quest")
+	TSubclassOf<UQuestJournalWidget> QuestJournalClass;
+
+	// Journal 唯一运行时实例。UPROPERTY 强引用防止 GC；创建后常驻 Viewport 以保留缓存和委托。
+	UPROPERTY()
+	TObjectPtr<UQuestJournalWidget> QuestJournalWidgetInstance;
+
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 
@@ -75,9 +84,16 @@ protected:
 
 	void ShowDialogueUI();
 	void HideDialogueUI();
+
+	// 只负责 Journal 的 Visible/Collapsed 与输入模式，不查询或修改任务状态。
+	void SetQuestJournalVisibility(bool bVisible);
 public:
 	UFUNCTION()
 	void ToggleInventoryUI();
+
+	// J 键最终调用入口：首次创建并初始化 Journal，后续只切换其逻辑可见状态。
+	UFUNCTION()
+	void ToggleQuestJournalUI();
 
 
 };

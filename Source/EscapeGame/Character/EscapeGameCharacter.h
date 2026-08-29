@@ -43,7 +43,7 @@ class AEscapeGameCharacter : public ACharacter, public IEscapeCombatDamageable, 
 	/** Follow camera */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UCameraComponent* FollowCamera;
-	
+
 protected:
 
 	/*JumpInput Action */
@@ -101,7 +101,10 @@ protected:
 	UPROPERTY(EditAnywhere,Category="Input")
 	UInputAction* PauseAction;
 	
-	
+	// 打开/关闭任务日志的 Enhanced Input Action；Character 只负责把该输入转发给 PlayerController。
+	UPROPERTY(EditAnywhere,Category="Input")
+	UInputAction* QuestAction;
+
 
 public:
 	// ... 其他输入变量 ...
@@ -130,6 +133,9 @@ protected:
 	void Look(const FInputActionValue& Value);
 
 	void Input_UseItem(const FInputActionValue& Value);
+
+	// QuestAction 的输入回调：查找项目 PlayerController 并调用 ToggleQuestJournalUI。
+	void Input_ToggleQuestJournal();
 	
 public:
 
