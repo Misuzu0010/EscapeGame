@@ -629,3 +629,57 @@ TArray<FQuestDisplayData> UDialogueQuestSubsystem::GetQuestDisplayDataList() con
 	}
 	return DisplayDatas;
 }
+
+bool UDialogueQuestSubsystem::SetTrackedQuest(FGameplayTag QuestID)
+{
+	if (!QuestID.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetTrackedQuest 失败：QuestID 无效。"));
+		return false;
+	}
+
+	// 追踪操作只能选择已接取任务，不能使用 FindOrAdd 凭空创建运行时状态。
+	const FQuestRuntimeState* QuestState = QuestRuntimeMap.Find(QuestID);
+	if (!QuestState)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetTrackedQuest 失败：任务运行时状态不存在。QuestID=%s。"),
+			*QuestID.ToString());
+		return false;
+	}
+
+	const bool bCanTrack = QuestState->QuestState == EQuestState::Active
+		|| QuestState->QuestState == EQuestState::ReadyToTurnIn;
+	if (!bCanTrack)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetTrackedQuest 失败：任务状态不允许追踪。QuestID=%s，QuestState=%d。"),
+			*QuestID.ToString(),
+			static_cast<int32>(QuestState->QuestState));
+		return false;
+	}
+
+	// HUD 必须能组装出完整显示快照，缺少 QuestDefinition 的任务不能成为追踪目标。
+	FQuestDisplayData DisplayData;
+	if (!BuildQuestDisplayData(QuestID, DisplayData))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("SetTrackedQuest 失败：无法构造任务显示快照。QuestID=%s。"),
+			*QuestID.ToString());
+		return false;
+	}
+
+	// 重复请求属于合法的幂等操作：返回成功，但不重复写字段或广播刷新事件。
+	if (TrackedGameplayTag == QuestID)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("SetTrackedQuest 未发生变化：该任务已经是当前追踪任务。QuestID=%s。"),
+			*QuestID.ToString());
+		return true;
+	}
+
+	const FGameplayTag PreviousTrackedQuestID = TrackedGameplayTag;
+	TrackedGameplayTag = QuestID;
+	OnTrackedQuestChanged.Broadcast(TrackedGameplayTag);
+
+	UE_LOG(LogTemp, Log, TEXT("SetTrackedQuest 成功：PreviousQuestID=%s，NewQuestID=%s。"),
+		*PreviousTrackedQuestID.ToString(),
+		*TrackedGameplayTag.ToString());
+	return true;
+}

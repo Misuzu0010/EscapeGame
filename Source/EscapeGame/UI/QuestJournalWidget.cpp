@@ -223,12 +223,27 @@ void UQuestJournalWidget::HandleTrackQuestRequested()
 {
 	if (!SelectedQuestID.IsValid() || !FindCachedQuestData(SelectedQuestID))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 无法请求追踪：当前没有有效的 SelectedQuestID。"));
+		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 无法请求追踪：SelectedQuestID 无效或不在当前缓存中。QuestID=%s。"),
+			*SelectedQuestID.ToString());
 		return;
 	}
 
-	// 这里只发出 UI 命令；开发者完成 SetTrackedQuest 后再把规则入口接到该委托。
-	OnTrackQuestRequested.Broadcast(SelectedQuestID);
+	if (!QuestSubsystem.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 无法请求追踪：QuestSubsystem 无效。QuestID=%s。"),
+			*SelectedQuestID.ToString());
+		return;
+	}
+
+	if (!QuestSubsystem->SetTrackedQuest(SelectedQuestID))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("QuestJournal 追踪请求被 Subsystem 拒绝。QuestID=%s。"),
+			*SelectedQuestID.ToString());
+		return;
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("QuestJournal 已切换全局追踪任务。QuestID=%s。"),
+		*SelectedQuestID.ToString());
 }
 
 void UQuestJournalWidget::UnbindQuestSubsystem()
@@ -287,10 +302,6 @@ void UQuestJournalWidget::ApplySelectedQuest(const FGameplayTag QuestID)
 	}
 
 	RefreshSelectedQuestPreview();
-}
-
-void UQuestJournalWidget::SetTrackedQuest(FGameplayTag QuestID)
-{
 }
 
 void UQuestJournalWidget::RefreshSelectedQuestPreview()

@@ -94,14 +94,6 @@ private:
 	UFUNCTION()
 	void HandleTrackQuestRequested();
 
-	/**
-	 * Journal 内部的追踪请求转发入口。
-	 * 最终实现应验证 QuestID 属于当前缓存，并调用 QuestSubsystem 的 SetTrackedQuest；
-	 * 不应在 Journal 中直接写入 TrackedGameplayTag，也不应绕过 Subsystem 的状态校验。
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Quest")
-	void SetTrackedQuest(FGameplayTag QuestID);
-
 	/** 从当前 Subsystem 解绑任务变化事件，并清空弱引用。 */
 	void UnbindQuestSubsystem();
 

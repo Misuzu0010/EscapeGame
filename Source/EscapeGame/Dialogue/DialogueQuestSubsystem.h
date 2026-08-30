@@ -160,6 +160,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	UDialogueParticipantComponent* GetActiveParticipantComponent() const;
 
+	/**
+	 * 请求切换全局 HUD 追踪任务。
+	 * 只允许已存在且处于 Active/ReadyToTurnIn 的可显示任务；成功改变时广播 OnTrackedQuestChanged。
+	 */
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool SetTrackedQuest(FGameplayTag QuestID);
+
 	
 	
 };
