@@ -289,6 +289,10 @@ void UQuestJournalWidget::ApplySelectedQuest(const FGameplayTag QuestID)
 	RefreshSelectedQuestPreview();
 }
 
+void UQuestJournalWidget::SetTrackedQuest(FGameplayTag QuestID)
+{
+}
+
 void UQuestJournalWidget::RefreshSelectedQuestPreview()
 {
 	const FQuestDisplayData* SelectedQuestData = FindCachedQuestData(SelectedQuestID);
