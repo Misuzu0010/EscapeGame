@@ -1397,9 +1397,15 @@ namespace SetTrackedQuestTest
 			return nullptr;
 		}
 
-		return Test.TestNotNull(
+		UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+		if (!Test.TestNotNull(
 			TEXT("Subsystem can be created for SetTrackedQuest"),
-			NewObject<UDialogueQuestSubsystem>(GameInstance));
+			Subsystem))
+		{
+			return nullptr;
+		}
+
+		return Subsystem;
 	}
 
 	UQuestDefinition* AddDefinition(
