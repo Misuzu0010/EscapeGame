@@ -1,29 +1,39 @@
 # Unreal Engine generated files
-Binaries/
-Intermediate/
-Saved/
-DerivedDataCache/
-Build/
-Content/Katana_Animations/
-Docs/
-.cursor/
+/Binaries/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+/Build/
+/Backup/
+
+# Local tool/editor state
+/.cursor/
 
 # Visual Studio files
-.vs/
+/.vs/
 *.sln
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user
 
 # Visual Studio Code
-.vscode/
+/.vscode/
 
 # Rider
-.idea/
+/.idea/
 Plugins/Developer/RiderLink/
 
-# Project plugins are installed locally and should not be committed.
-Plugins/
+# Project plugins are installed locally and should not be committed, except ResourceImporter.
+/Plugins/*
+!/Plugins/ResourceImporter/
+/Plugins/ResourceImporter/*
+!/Plugins/ResourceImporter/ResourceImporter.uplugin
+!/Plugins/ResourceImporter/Source/
+!/Plugins/ResourceImporter/Source/**
+!/Plugins/ResourceImporter/Content/
+!/Plugins/ResourceImporter/Content/**
+/Plugins/ResourceImporter/Binaries/
+/Plugins/ResourceImporter/Intermediate/
 
 # macOS
 .DS_Store

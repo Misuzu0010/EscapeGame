@@ -15,6 +15,6 @@ public class EscapeGameEditorTarget : TargetRules
 		// 头文件包含顺序同步升级到 5.7
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_7;
        
-		ExtraModuleNames.Add("EscapeGame");
+		ExtraModuleNames.AddRange(new string[] { "EscapeGame", "EscapeGameEditor" });
 	}
 }

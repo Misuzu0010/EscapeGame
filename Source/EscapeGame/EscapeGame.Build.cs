@@ -40,7 +40,9 @@ public class EscapeGame : ModuleRules
 				"UnrealEd",
 				"AssetTools",
 				"AssetRegistry",
-				"ContentBrowser"
+				"ContentBrowser",
+				"DesktopPlatform",
+				"UMGEditor"
 			});
 		}
 

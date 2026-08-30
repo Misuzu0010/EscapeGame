@@ -1,0 +1,35 @@
+<h2>全屏背包装配草图</h2>
+<p class="subtitle">以参考图和 <code>T_stella_inventory_menu</code> 为尺度基准；这是布局与职责标注，不是新增贴图。</p>
+
+<div class="mockup">
+  <div class="mockup-header">16:9 viewport · 保持 1466×864 原图比例 · 2–3% 安全边距</div>
+  <div class="mockup-body" style="background:#070d18;padding:18px">
+    <div style="position:relative;aspect-ratio:1.697/1;width:min(100%,1000px);margin:auto;border:3px solid #bd9952;border-radius:10px;background:#efe4c9;color:#1d2231;overflow:hidden">
+      <div style="position:absolute;inset:0;background:linear-gradient(180deg,#0d1d35 0 14%,transparent 14% 100%);opacity:.95"></div>
+      <div style="position:absolute;left:30%;right:30%;top:3%;height:9%;border:2px solid #be9e61;background:#f2e5c5;border-radius:28px;text-align:center;padding-top:10px;font-weight:800">背包</div>
+      <div style="position:absolute;left:2%;top:18%;bottom:6%;width:16%;border:2px solid #b7975d;background:#0b1a31;color:#e9c479;padding:8px;box-sizing:border-box">
+        <strong>静态侧栏视觉</strong><br><small>仅图片；没有分类/排序业务</small>
+      </div>
+      <div style="position:absolute;left:19%;right:24%;top:18%;height:8%;display:flex;gap:8px">
+        <span style="flex:1;background:#203957;border:2px solid #bc995a"></span><span style="flex:1;background:#203957;border:2px solid #bc995a"></span><span style="flex:1;background:#203957;border:2px solid #bc995a"></span><span style="flex:1;background:#203957;border:2px solid #bc995a"></span><span style="flex:1;background:#203957;border:2px solid #bc995a"></span>
+      </div>
+      <div style="position:absolute;left:19%;right:24%;top:28%;bottom:15%;border:2px solid #c2a66f;background:rgba(255,249,232,.65);padding:6%;box-sizing:border-box">
+        <div style="position:absolute;left:8%;right:8%;top:8%;bottom:8%;display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(5,1fr);gap:6px">
+          <span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span>
+          <span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span>
+          <span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span>
+          <span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span>
+          <span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span><span style="border:2px solid #8b9098;background:#111d31"></span>
+        </div>
+        <span style="position:absolute;left:8%;top:1%;font-size:12px;font-weight:800">ItemGrid · UWrapBox · Designer 中始终为空</span>
+      </div>
+      <div style="position:absolute;right:2%;top:28%;bottom:15%;width:19%;border:2px solid #b7975d;background:#0b1a31;color:#e9c479;padding:8px;box-sizing:border-box"><strong>静态详情视觉</strong><br><small>不复制 Items，也不显示物品真相</small></div>
+      <div style="position:absolute;left:19%;right:2%;bottom:3%;height:9%;border:2px solid #b7975d;background:#0b1a31;color:#e9c479;text-align:center;padding-top:10px">静态底部装饰；不接入排序／丢弃／标记行为</div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p><strong>槽位：</strong><code>WBP_InventorySlot</code> 使用 <code>T_slot_frame_04_common</code>；图标置于安全内边距，数量右下且固定对齐。</p>
+  <p><strong>快捷栏：</strong>独立 <code>WBP_InventoryHotbar</code>，只保留 5 个动态显示槽位容器，不作为全屏窗口的一部分，等待根 HUD 后续嵌入。</p>
+</div>
