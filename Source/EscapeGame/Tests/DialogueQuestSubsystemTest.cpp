@@ -1386,4 +1386,227 @@ bool FDialogueQuestSubsystemApplyEffectAddObjectiveProgressDoesNotProgressNonPos
 
 	return true;
 }
+
+namespace SetTrackedQuestTest
+{
+	UDialogueQuestSubsystem* CreateSubsystem(FAutomationTestBase& Test)
+	{
+		UGameInstance* GameInstance = NewObject<UGameInstance>();
+		if (!Test.TestNotNull(TEXT("GameInstance can be created for SetTrackedQuest"), GameInstance))
+		{
+			return nullptr;
+		}
+
+		return Test.TestNotNull(
+			TEXT("Subsystem can be created for SetTrackedQuest"),
+			NewObject<UDialogueQuestSubsystem>(GameInstance));
+	}
+
+	UQuestDefinition* AddDefinition(
+		FAutomationTestBase& Test,
+		UDialogueQuestSubsystem* Subsystem,
+		const FGameplayTag QuestID)
+	{
+		if (!Test.TestNotNull(TEXT("Subsystem is available before creating definition"), Subsystem))
+		{
+			return nullptr;
+		}
+
+		UQuestDefinition* Definition = NewObject<UQuestDefinition>(Subsystem);
+		if (!Test.TestNotNull(TEXT("Quest definition can be created for SetTrackedQuest"), Definition))
+		{
+			return nullptr;
+		}
+
+		Definition->QuestID = QuestID;
+		Definition->QuestTitle = FText::FromString(TEXT("SetTrackedQuest Test Quest"));
+		Definition->QuestDescription = FText::FromString(TEXT("Quest used by SetTrackedQuest automation tests."));
+		Subsystem->LoadedQuestDefinitions.Add(QuestID, Definition);
+		return Definition;
+	}
+
+	void AddRuntimeState(
+		UDialogueQuestSubsystem* Subsystem,
+		const FGameplayTag QuestID,
+		const EQuestState QuestState)
+	{
+		FQuestRuntimeState& RuntimeState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+		RuntimeState.QuestID = QuestID;
+		RuntimeState.QuestState = QuestState;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestActivatesActiveQuestTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.ActivatesActiveQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestActivatesActiveQuestTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	SetTrackedQuestTest::AddDefinition(*this, Subsystem, QuestID);
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, QuestID, EQuestState::Active);
+
+	const bool bResult = Subsystem->SetTrackedQuest(QuestID);
+
+	TestTrue(TEXT("Active quest can become the tracked quest"), bResult);
+	TestEqual(TEXT("Tracked quest ID is updated"), Subsystem->GetTrackedQuestID(), QuestID);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestAcceptsReadyToTurnInQuestTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.AcceptsReadyToTurnInQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestAcceptsReadyToTurnInQuestTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_Main_FindGateKey;
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	SetTrackedQuestTest::AddDefinition(*this, Subsystem, QuestID);
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, QuestID, EQuestState::ReadyToTurnIn);
+
+	TestTrue(TEXT("ReadyToTurnIn quest can become the tracked quest"), Subsystem->SetTrackedQuest(QuestID));
+	TestEqual(TEXT("ReadyToTurnIn quest ID is tracked"), Subsystem->GetTrackedQuestID(), QuestID);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestRejectsInvalidOrMissingQuestTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.RejectsInvalidOrMissingQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestRejectsInvalidOrMissingQuestTest::RunTest(const FString& Parameters)
+{
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	const FGameplayTag InvalidQuestID;
+	const FGameplayTag MissingQuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+
+	TestFalse(TEXT("Invalid QuestID is rejected"), Subsystem->SetTrackedQuest(InvalidQuestID));
+	TestFalse(TEXT("Missing runtime quest is rejected"), Subsystem->SetTrackedQuest(MissingQuestID));
+	TestFalse(TEXT("Invalid request does not create a runtime quest"),
+		Subsystem->QuestRuntimeMap.Contains(InvalidQuestID));
+	TestFalse(TEXT("Missing request does not create a runtime quest"),
+		Subsystem->QuestRuntimeMap.Contains(MissingQuestID));
+	TestFalse(TEXT("No tracked quest is set after rejected requests"),
+		Subsystem->GetTrackedQuestID().IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestRejectsTerminalQuestTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.RejectsTerminalQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestRejectsTerminalQuestTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	SetTrackedQuestTest::AddDefinition(*this, Subsystem, QuestID);
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, QuestID, EQuestState::Completed);
+
+	TestFalse(TEXT("Completed quest cannot become the tracked quest"), Subsystem->SetTrackedQuest(QuestID));
+	TestFalse(TEXT("Terminal quest does not become tracked"), Subsystem->GetTrackedQuestID().IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestRejectsQuestWithoutDefinitionTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.RejectsQuestWithoutDefinition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestRejectsQuestWithoutDefinitionTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, QuestID, EQuestState::Active);
+
+	TestFalse(TEXT("Active quest without a definition is rejected"), Subsystem->SetTrackedQuest(QuestID));
+	TestFalse(TEXT("Quest without a definition does not become tracked"), Subsystem->GetTrackedQuestID().IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestIsIdempotentTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.IsIdempotent",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestIsIdempotentTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	SetTrackedQuestTest::AddDefinition(*this, Subsystem, QuestID);
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, QuestID, EQuestState::Active);
+
+	TestTrue(TEXT("First tracking request succeeds"), Subsystem->SetTrackedQuest(QuestID));
+	TestTrue(TEXT("Repeated tracking request remains successful"), Subsystem->SetTrackedQuest(QuestID));
+	TestEqual(TEXT("Repeated request keeps the same tracked quest"), Subsystem->GetTrackedQuestID(), QuestID);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSetTrackedQuestSwitchesBetweenValidQuestsTest,
+	"EscapeGame.Dialogue.SetTrackedQuest.SwitchesBetweenValidQuests",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSetTrackedQuestSwitchesBetweenValidQuestsTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag FirstQuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag SecondQuestID = EscapeGameplayTags::Quest_Main_FindGateKey;
+	UDialogueQuestSubsystem* Subsystem = SetTrackedQuestTest::CreateSubsystem(*this);
+	if (!Subsystem)
+	{
+		return false;
+	}
+
+	SetTrackedQuestTest::AddDefinition(*this, Subsystem, FirstQuestID);
+	SetTrackedQuestTest::AddDefinition(*this, Subsystem, SecondQuestID);
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, FirstQuestID, EQuestState::Active);
+	SetTrackedQuestTest::AddRuntimeState(Subsystem, SecondQuestID, EQuestState::ReadyToTurnIn);
+
+	TestTrue(TEXT("First valid quest can be tracked"), Subsystem->SetTrackedQuest(FirstQuestID));
+	TestEqual(TEXT("First quest is tracked before switching"), Subsystem->GetTrackedQuestID(), FirstQuestID);
+
+	TestTrue(TEXT("Second valid quest can replace the tracked quest"), Subsystem->SetTrackedQuest(SecondQuestID));
+	TestEqual(TEXT("Tracked quest changes to the second quest"), Subsystem->GetTrackedQuestID(), SecondQuestID);
+	return true;
+}
 #endif
