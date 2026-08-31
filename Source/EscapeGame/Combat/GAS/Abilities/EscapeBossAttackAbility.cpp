@@ -3,6 +3,7 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Combat/GAS/EscapeCombatTraceLibrary.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Interfaces/EscapeCombatDamageable.h"
 #include "AIController.h"
@@ -135,6 +136,34 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 	}
 
 	if (TargetASC->TryHandleIncomingAttack(BossActor))
+	{
+		return;
+	}
+
+	const FVector Start = BossActor->GetActorLocation();
+	const FVector ToTarget = TargetActor->GetActorLocation() - Start;
+	if (ToTarget.IsNearlyZero())
+	{
+		return;
+	}
+
+	TArray<FHitResult> Hits;
+	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(
+		GetWorld(), BossActor, Start, TargetActor->GetActorLocation(), 70.f, Hits))
+	{
+		return;
+	}
+
+	bool bTargetWasHit = false;
+	for (const FHitResult& Hit : Hits)
+	{
+		if (Hit.GetActor() == TargetActor)
+		{
+			bTargetWasHit = true;
+			break;
+		}
+	}
+	if (!bTargetWasHit)
 	{
 		return;
 	}
