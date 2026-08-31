@@ -22,11 +22,26 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Action_ChargedAttack_Release, "Action.ChargedAttack.Release");
     UE_DEFINE_GAMEPLAY_TAG(Action_Combat_Heavy_Charge, "Action.Combat.Heavy.Charge");
     UE_DEFINE_GAMEPLAY_TAG(Action_Combat_AirAttack, "Action.Combat.AirAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_LightCombo, "Ability.Combat.LightCombo");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_PowerAttack, "Ability.Combat.PowerAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Dodge, "Ability.Combat.Dodge");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Parry, "Ability.Combat.Parry");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Execution, "Ability.Combat.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Combo, "Window.Combat.Combo");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeCancel, "Window.Combat.DodgeCancel");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeIFrame, "Window.Combat.DodgeIFrame");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Parry, "Window.Combat.Parry");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_AttackTrace, "Window.Combat.AttackTrace");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Execution, "Window.Combat.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Combat_PowerAttackReady, "Combat.PowerAttackReady");
 
     UE_DEFINE_GAMEPLAY_TAG(State_Movement_Grounded, "State.Movement.Grounded");
     UE_DEFINE_GAMEPLAY_TAG(State_Movement_Airborne, "State.Movement.Airborne");
     UE_DEFINE_GAMEPLAY_TAG(State_Status_Invincible, "State.Status.Invincible");
     UE_DEFINE_GAMEPLAY_TAG(State_Status_HyperArmor, "State.Status.HyperArmor");
+	UE_DEFINE_GAMEPLAY_TAG(State_Status_SuperArmor, "State.Status.SuperArmor");
+	UE_DEFINE_GAMEPLAY_TAG(State_Status_Parrying, "State.Status.Parrying");
+	UE_DEFINE_GAMEPLAY_TAG(State_Status_Executable, "State.Status.Executable");
     UE_DEFINE_GAMEPLAY_TAG(State_Status_Blocking, "State.Status.Blocking");
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Stun, "State.Debuff.Stun");
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Knockdown, "State.Debuff.Knockdown");
@@ -38,6 +53,9 @@ namespace EscapeGameplayTags
 
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Physical, "Data.Damage.Physical");
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fire, "Data.Damage.Fire");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Damage, "Data.SetByCaller.Damage");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureDamage, "Data.SetByCaller.PostureDamage");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_StaminaCost, "Data.SetByCaller.StaminaCost");
     UE_DEFINE_GAMEPLAY_TAG(Data_HitDirection_Front, "Data.HitDirection.Front");
     UE_DEFINE_GAMEPLAY_TAG(Data_HitDirection_Back, "Data.HitDirection.Back");
 

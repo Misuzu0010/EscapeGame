@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AttributeSet.h"
 #include "AbilitySystemComponent.h"
+#include "GameplayEffectExtension.h"
 #include "EscapeAttributeSet.generated.h"
 
 #define ESCAPE_ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
@@ -54,6 +55,7 @@ public:
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, MaxPosture)
 
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 };
 
 #undef ESCAPE_ATTRIBUTE_ACCESSORS
