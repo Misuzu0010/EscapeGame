@@ -57,11 +57,24 @@ void UEscapeCombatComponent::BeginPlay()
         }
     }
     // 可以在这里检查一下有没有漏填 DataAsset，给个警告
-    if (!CharacterAnimData)
+	if (!CharacterAnimData)
     {
         UE_LOG(LogTemp, Error, TEXT("杂鱼主人！你的 %s 忘了在蓝图里配置 CharacterAnimData！动作没法播啦！"), *GetName());
-    }
+	}
 
+}
+
+void UEscapeCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (CachedAnimInstance)
+	{
+		CachedAnimInstance->OnMontageEnded.RemoveDynamic(this, &UEscapeCombatComponent::HandleAttackMontageEnded);
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RuntimeState.InputBufferTimer);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void UEscapeCombatComponent::TryPlayActionByTag(FGameplayTag ActionTag)
