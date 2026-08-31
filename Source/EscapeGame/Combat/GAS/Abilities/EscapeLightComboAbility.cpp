@@ -41,6 +41,7 @@ void UEscapeLightComboAbility::ActivateAbility(
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowEnd);
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatTraceRequested);
 	ASC->OnCombatHitResolved.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatHitResolved);
+	ASC->RegisterActiveLightComboAbility(this);
 
 	if (!StartComboSegment(CurrentSegmentIndex))
 	{
@@ -151,6 +152,7 @@ void UEscapeLightComboAbility::UnbindCombatDelegates()
 		ASC->OnCombatWindowEnd.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowEnd);
 		ASC->OnCombatTraceRequested.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatTraceRequested);
 		ASC->OnCombatHitResolved.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatHitResolved);
+		ASC->UnregisterActiveLightComboAbility(this);
 	}
 }
 

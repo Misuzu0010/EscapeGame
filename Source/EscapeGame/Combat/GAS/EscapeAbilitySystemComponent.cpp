@@ -4,6 +4,7 @@
 #include "Combat/GAS/Abilities/EscapeParryAbility.h"
 #include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Combat/Debug/CombatDebugSubsystem.h"
 
 UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 {
@@ -59,6 +60,13 @@ void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& Window
 	}
 
 	OnCombatWindowBegin.Broadcast(WindowTag);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->RecordCombatEvent(FString::Printf(TEXT("WindowBegin:%s"), *WindowTag.ToString()), GetAvatarActor(), nullptr);
+		}
+	}
 }
 
 void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTag)
@@ -70,6 +78,13 @@ void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTa
 	}
 
 	OnCombatWindowEnd.Broadcast(WindowTag);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->RecordCombatEvent(FString::Printf(TEXT("WindowEnd:%s"), *WindowTag.ToString()), GetAvatarActor(), nullptr);
+		}
+	}
 }
 
 void UEscapeAbilitySystemComponent::NotifyAttackTrace(FName DamageSourceBone)
@@ -86,6 +101,13 @@ void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatH
 	}
 
 	OnCombatHitResolved.Broadcast(HitData);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->RecordCombatEvent(TEXT("HitResolved"), GetAvatarActor(), HitData.TargetActor);
+		}
+	}
 }
 
 void UEscapeAbilitySystemComponent::RegisterActiveParryAbility(UEscapeParryAbility* ParryAbility)

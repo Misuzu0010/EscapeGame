@@ -13,6 +13,7 @@
 #include "DrawDebugHelpers.h"
 #include "AbilitySystemInterface.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/Debug/CombatDebugSubsystem.h"
 
 
 UEscapeCombatComponent::UEscapeCombatComponent()
@@ -404,7 +405,7 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
         BaseDamage,
         BaseDamage * ActionDef->DamageMultiplier);
 
-    if (GetWorld())
+	if (GetWorld() && (!GetWorld()->GetSubsystem<UCombatDebugSubsystem>() || GetWorld()->GetSubsystem<UCombatDebugSubsystem>()->bDrawAttackTrace))
     {
         DrawDebugLine(GetWorld(), TraceStart, TraceEnd, FColor::Cyan, false, 2.0f, 0, 2.0f);
         DrawDebugSphere(GetWorld(), TraceStart, TraceRadius, 12, FColor::Yellow, false, 2.0f, 0, 1.2f);
