@@ -1,0 +1,116 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "CombatDebugSubsystem.generated.h"
+
+/** 最近一次战斗事件的调试快照。 */
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FCombatDebugEvent
+{
+	GENERATED_BODY()
+
+	/** 事件发生时的世界时间。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	float TimeSeconds = 0.f;
+
+	/** 事件名称，例如 Hit、Parry、DodgeIFrame 或 Ability。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	FString EventName;
+
+	/** 事件来源对象名称。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	FString SourceName;
+
+	/** 事件目标对象名称。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	FString TargetName;
+};
+
+/** 性能采样快照；线程/GPU 分项由 UE Stats 或 Insights 提供。 */
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FCombatDebugPerformanceSnapshot
+{
+	GENERATED_BODY()
+
+	/** 当前帧的 FPS。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	float FPS = 0.f;
+
+	/** 当前帧时间，单位为毫秒。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	float FrameTimeMs = 0.f;
+
+	/** 当前世界中的 ASC 数量。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	int32 AbilitySystemComponentCount = 0;
+
+	/** 当前缓存的最近事件数量。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	int32 RecentEventCount = 0;
+};
+
+/**
+ * 战斗调试世界子系统。
+ * 只接收显式事件和定时性能样本，不修改战斗状态，也不执行全场高频 Cast。
+ */
+UCLASS()
+class ESCAPEGAME_API UCombatDebugSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	UCombatDebugSubsystem();
+
+	/** 是否显示世界空间战斗窗口辅助线。 */
+	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	bool bDrawCombatWindows = true;
+
+	/** 是否显示锁定目标辅助线。 */
+	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	bool bDrawTargeting = true;
+
+	/** 是否显示攻击 Trace 辅助线。 */
+	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	bool bDrawAttackTrace = true;
+
+	/** 是否显示性能分层辅助信息。 */
+	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	bool bDrawPerformance = true;
+
+	/** 记录一条战斗事件。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Debug")
+	void RecordCombatEvent(const FString& EventName, AActor* SourceActor, AActor* TargetActor);
+
+	/** 获取最近的战斗事件。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|Debug")
+	TArray<FCombatDebugEvent> GetRecentEvents() const { return RecentEvents; }
+
+	/** 获取最近一次性能采样。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|Debug")
+	FCombatDebugPerformanceSnapshot GetPerformanceSnapshot() const { return PerformanceSnapshot; }
+
+	/** 清空事件历史。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Debug")
+	void ClearEvents();
+
+protected:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+private:
+	void SamplePerformance();
+	void PruneInvalidEvents();
+
+	/** 最近事件最大缓存数量。 */
+	static constexpr int32 MaxRecentEventCount = 32;
+
+	UPROPERTY(Transient)
+	TArray<FCombatDebugEvent> RecentEvents;
+
+	UPROPERTY(Transient)
+	FCombatDebugPerformanceSnapshot PerformanceSnapshot;
+
+	FTimerHandle PerformanceTimerHandle;
+};

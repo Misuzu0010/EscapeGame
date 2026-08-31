@@ -2,6 +2,7 @@
 
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/Benchmark/CombatBenchmarkProfile.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FEscapeGASAttributeSetDefaultsTest,
@@ -45,5 +46,28 @@ bool FEscapeGASCombatEffectValidationTest::RunTest(const FString& Parameters)
 	TestFalse(
 		TEXT("负数输入被安全 Clamp 后仍不应创建空 Effect。"),
 		SourceASC->ApplyCombatEffectToTarget(SourceASC, -1.f, -1.f, -1.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatBenchmarkProfileTierTest,
+	"EscapeGame.CombatBenchmark.ProfileTiers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatBenchmarkProfileTierTest::RunTest(const FString& Parameters)
+{
+	FCombatBenchmarkProfile Profile;
+	Profile.Tier = ECombatBenchmarkTier::Enemies10;
+	TestEqual(TEXT("10 敌人档位应解析为 10。"), Profile.ResolveEnemyCount(), 10);
+
+	Profile.Tier = ECombatBenchmarkTier::Enemies30;
+	TestEqual(TEXT("30 敌人档位应解析为 30。"), Profile.ResolveEnemyCount(), 30);
+
+	Profile.Tier = ECombatBenchmarkTier::Enemies50;
+	TestEqual(TEXT("50 敌人档位应解析为 50。"), Profile.ResolveEnemyCount(), 50);
+
+	Profile.Tier = ECombatBenchmarkTier::Custom;
+	Profile.CustomEnemyCount = -5;
+	TestEqual(TEXT("Custom 数量应至少为 1。"), Profile.ResolveEnemyCount(), 1);
 	return true;
 }
