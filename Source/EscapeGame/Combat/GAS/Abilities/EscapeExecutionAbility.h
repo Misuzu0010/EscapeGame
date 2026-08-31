@@ -53,7 +53,7 @@ private:
 	bool IsExecutionTargetValid(AActor* TargetActor) const;
 
 	/** 从事件中读取目标；未提供目标时拒绝激活。 */
-	AActor* ResolveExecutionTarget(const FGameplayEventData* TriggerEventData) const;
+	AActor* ResolveExecutionTarget(const FGameplayEventData* TriggerEventData);
 
 	void UnbindExecutionState();
 

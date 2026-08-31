@@ -121,9 +121,19 @@ bool UEscapeExecutionAbility::IsExecutionTargetValid(AActor* TargetActor) const
 	return Dot >= CosineLimit;
 }
 
-AActor* UEscapeExecutionAbility::ResolveExecutionTarget(const FGameplayEventData* TriggerEventData) const
+AActor* UEscapeExecutionAbility::ResolveExecutionTarget(const FGameplayEventData* TriggerEventData)
 {
-	return TriggerEventData ? TriggerEventData->Target.Get() : nullptr;
+	if (TriggerEventData && TriggerEventData->Target.IsValid())
+	{
+		return TriggerEventData->Target.Get();
+	}
+
+	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
+	{
+		return ASC->ConsumePendingExecutionTarget();
+	}
+
+	return nullptr;
 }
 
 void UEscapeExecutionAbility::UnbindExecutionState()

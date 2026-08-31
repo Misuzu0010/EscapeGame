@@ -2,6 +2,7 @@
 
 #include "Combat/GAS/EscapeGameplayEffectTypes.h"
 #include "Combat/GAS/Abilities/EscapeParryAbility.h"
+#include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
 #include "Core/EscapeGameplayTags.h"
 
 UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
@@ -113,6 +114,42 @@ bool UEscapeAbilitySystemComponent::TryHandleIncomingAttack(AActor* AttackerActo
 	}
 
 	return ActiveParryAbility->NotifyParrySuccess(AttackerActor);
+}
+
+void UEscapeAbilitySystemComponent::RegisterActiveLightComboAbility(UEscapeLightComboAbility* LightComboAbility)
+{
+	if (IsValid(LightComboAbility))
+	{
+		ActiveLightComboAbility = LightComboAbility;
+	}
+}
+
+void UEscapeAbilitySystemComponent::UnregisterActiveLightComboAbility(UEscapeLightComboAbility* LightComboAbility)
+{
+	if (ActiveLightComboAbility == LightComboAbility)
+	{
+		ActiveLightComboAbility = nullptr;
+	}
+}
+
+void UEscapeAbilitySystemComponent::QueueLightComboInput()
+{
+	if (ActiveLightComboAbility)
+	{
+		ActiveLightComboAbility->QueueLightAttackInput();
+	}
+}
+
+void UEscapeAbilitySystemComponent::SetPendingExecutionTarget(AActor* TargetActor)
+{
+	PendingExecutionTarget = IsValid(TargetActor) ? TargetActor : nullptr;
+}
+
+AActor* UEscapeAbilitySystemComponent::ConsumePendingExecutionTarget()
+{
+	AActor* TargetActor = PendingExecutionTarget;
+	PendingExecutionTarget = nullptr;
+	return TargetActor;
 }
 
 void UEscapeAbilitySystemComponent::InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor)

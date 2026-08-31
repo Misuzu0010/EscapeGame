@@ -92,8 +92,31 @@ public:
 	/** 尝试处理一次进入自身的攻击，返回 true 表示已成功弹反并应跳过原始伤害。 */
 	bool TryHandleIncomingAttack(AActor* AttackerActor);
 
+	/** 注册当前激活的轻攻击 Ability，用于连招中的后续输入缓存。 */
+	void RegisterActiveLightComboAbility(class UEscapeLightComboAbility* LightComboAbility);
+
+	/** 注销指定轻攻击 Ability。 */
+	void UnregisterActiveLightComboAbility(class UEscapeLightComboAbility* LightComboAbility);
+
+	/** 将一次轻攻击输入转发给当前连招 Ability。 */
+	void QueueLightComboInput();
+
+	/** 设置待激活处决 Ability 使用的锁定目标。 */
+	void SetPendingExecutionTarget(AActor* TargetActor);
+
+	/** 读取并消费待激活处决目标，避免目标引用跨输入残留。 */
+	AActor* ConsumePendingExecutionTarget();
+
 private:
 	/** 当前激活的 Parry Ability；同一时间只允许一个弹反窗口。 */
 	UPROPERTY(Transient)
 	TObjectPtr<class UEscapeParryAbility> ActiveParryAbility;
+
+	/** 当前激活的轻攻击 Ability；用于处理连招段之间的输入缓存。 */
+	UPROPERTY(Transient)
+	TObjectPtr<class UEscapeLightComboAbility> ActiveLightComboAbility;
+
+	/** 等待 ExecutionAbility 消费的锁定目标。 */
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> PendingExecutionTarget;
 };
