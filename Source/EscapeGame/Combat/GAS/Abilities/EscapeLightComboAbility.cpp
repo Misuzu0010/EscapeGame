@@ -1,0 +1,198 @@
+#include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
+
+#include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Character/Animation/CharacterAnimData.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Core/EscapeGameplayTags.h"
+
+UEscapeLightComboAbility::UEscapeLightComboAbility()
+{
+	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_LightCombo);
+	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Invincible);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
+}
+
+void UEscapeLightComboAbility::ActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	const FGameplayEventData* TriggerEventData)
+{
+	if (!ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid() || !CombatData)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("LightCombo 激活失败：ActorInfo、ASC 或 CombatData 无效。"));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	CurrentSegmentIndex = 0;
+	bBufferedLightInput = false;
+	bComboWindowActive = false;
+
+	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
+	if (!ASC)
+	{
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowBegin);
+	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowEnd);
+	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatTraceRequested);
+
+	if (!StartComboSegment(CurrentSegmentIndex))
+	{
+		UnbindCombatDelegates();
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+	}
+}
+
+void UEscapeLightComboAbility::EndAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	UnbindCombatDelegates();
+
+	if (MontageTask)
+	{
+		MontageTask->EndTask();
+		MontageTask = nullptr;
+	}
+
+	CurrentSegmentIndex = 0;
+	bBufferedLightInput = false;
+	bComboWindowActive = false;
+
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UEscapeLightComboAbility::QueueLightAttackInput()
+{
+	if (bComboWindowActive)
+	{
+		bBufferedLightInput = true;
+	}
+}
+
+bool UEscapeLightComboAbility::StartComboSegment(int32 SegmentIndex)
+{
+	if (!CombatData || SegmentIndex < 0 || SegmentIndex > 3)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("LightCombo 段播放失败：SegmentIndex=%d 或 CombatData 无效。"), SegmentIndex);
+		return false;
+	}
+
+	const FGameplayTag SegmentTags[] = {
+		EscapeGameplayTags::Action_Combat_Light_1,
+		EscapeGameplayTags::Action_Combat_Light_2,
+		EscapeGameplayTags::Action_Combat_Light_3,
+		EscapeGameplayTags::Action_Combat_Light_4};
+	const FCombatActionDefinition* ActionDefinition = CombatData->CombatActionMap.Find(SegmentTags[SegmentIndex]);
+	if (!ActionDefinition || ActionDefinition->Montage.IsNull())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("LightCombo 段播放失败：缺少动作定义或 Montage，SegmentIndex=%d。"), SegmentIndex);
+		return false;
+	}
+
+	UAnimMontage* Montage = ActionDefinition->Montage.LoadSynchronous();
+	if (!Montage)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("LightCombo 段播放失败：Montage 加载失败，SegmentIndex=%d。"), SegmentIndex);
+		return false;
+	}
+
+	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+		this,
+		NAME_None,
+		Montage,
+		ActionDefinition->PlayRate);
+	if (!MontageTask)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("LightCombo 段播放失败：无法创建 Montage Task，SegmentIndex=%d。"), SegmentIndex);
+		return false;
+	}
+
+	MontageTask->OnCompleted.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageCompleted);
+	MontageTask->OnBlendOut.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageBlendOut);
+	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageInterrupted);
+	MontageTask->OnCancelled.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageCancelled);
+	MontageTask->ReadyForActivation();
+	return true;
+}
+
+void UEscapeLightComboAbility::FinishComboSegment()
+{
+	if (bBufferedLightInput && CurrentSegmentIndex < 3)
+	{
+		bBufferedLightInput = false;
+		++CurrentSegmentIndex;
+		if (StartComboSegment(CurrentSegmentIndex))
+		{
+			return;
+		}
+	}
+
+	if (CurrentActorInfo)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+	}
+}
+
+void UEscapeLightComboAbility::UnbindCombatDelegates()
+{
+	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
+	{
+		ASC->OnCombatWindowBegin.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowBegin);
+		ASC->OnCombatWindowEnd.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowEnd);
+		ASC->OnCombatTraceRequested.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatTraceRequested);
+	}
+}
+
+void UEscapeLightComboAbility::HandleMontageCompleted()
+{
+	FinishComboSegment();
+}
+
+void UEscapeLightComboAbility::HandleMontageBlendOut()
+{
+}
+
+void UEscapeLightComboAbility::HandleMontageInterrupted()
+{
+	if (CurrentActorInfo)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+	}
+}
+
+void UEscapeLightComboAbility::HandleMontageCancelled()
+{
+	if (CurrentActorInfo)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+	}
+}
+
+void UEscapeLightComboAbility::HandleCombatWindowBegin(FGameplayTag WindowTag)
+{
+	bComboWindowActive = WindowTag == EscapeGameplayTags::Window_Combat_Combo;
+}
+
+void UEscapeLightComboAbility::HandleCombatWindowEnd(FGameplayTag WindowTag)
+{
+	if (WindowTag == EscapeGameplayTags::Window_Combat_Combo)
+	{
+		bComboWindowActive = false;
+	}
+}
+
+void UEscapeLightComboAbility::HandleCombatTraceRequested(FName DamageSourceBone)
+{
+	UE_LOG(LogTemp, VeryVerbose, TEXT("LightCombo Trace 请求：SegmentIndex=%d，Bone=%s。"),
+		CurrentSegmentIndex,
+		*DamageSourceBone.ToString());
+}
