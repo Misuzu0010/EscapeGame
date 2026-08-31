@@ -24,6 +24,18 @@
 #include "Engine/World.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Character/Components/WindSimulationComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
+#include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
+#include "Combat/GAS/Abilities/EscapeDodgeAbility.h"
+#include "Combat/GAS/Abilities/EscapeParryAbility.h"
+#include "Combat/GAS/Abilities/EscapeExecutionAbility.h"
+#include "Combat/Targeting/CombatTargetingComponent.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
+#include "Abilities/GameplayAbility.h"
+#include "Abilities/GameplayAbilityTypes.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 
 #include "Character/Components/StateMachineComponent.h"
 
@@ -74,10 +86,19 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	SprintComp = CreateDefaultSubobject<USprintComponent>(TEXT("SprintComp"));
 	// 创建属性组件
 	AttributeComp = CreateDefaultSubobject<UAttributeComponent>(TEXT("AttributeComp"));
+	AbilitySystemComponent = CreateDefaultSubobject<UEscapeAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	AbilityAttributeSet = CreateDefaultSubobject<UEscapeAttributeSet>(TEXT("AbilityAttributeSet"));
+	LightComboAbilityClass = UEscapeLightComboAbility::StaticClass();
+	PowerAttackAbilityClass = UEscapePowerAttackAbility::StaticClass();
+	DodgeAbilityClass = UEscapeDodgeAbility::StaticClass();
+	ParryAbilityClass = UEscapeParryAbility::StaticClass();
+	ExecutionAbilityClass = UEscapeExecutionAbility::StaticClass();
 	// 创建背包组件
 	InventoryComp = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComp"));
 
 	InteractComp = CreateDefaultSubobject<UInteractComponent>(TEXT("InteractComp"));
+	CombatTargetingComp = CreateDefaultSubobject<UCombatTargetingComponent>(TEXT("CombatTargetingComp"));
+	PostureRecoveryComp = CreateDefaultSubobject<UCombatPostureRecoveryComponent>(TEXT("PostureRecoveryComp"));
 	
 	EscapeCombatComp=CreateDefaultSubobject<UEscapeCombatComponent>(TEXT("EscapeCombatComp"));
 	
@@ -129,9 +150,11 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		//使用物品
 		EnhancedInputComponent->BindAction(UseItemAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_UseItem);
 		//连击函数
-		EnhancedInputComponent->BindAction(AttackAction,ETriggerEvent::Started,EscapeCombatComp,&UEscapeCombatComponent::Input_AttackStarted);
-		//EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, EscapeCombatComp, &UEscapeCombatComponent::BeginOrUpdateChargedAttack);
-		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Completed, EscapeCombatComp, &UEscapeCombatComponent::Input_AttackCompleted);
+		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_LightAttack);
+		EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_Dodge);
+		EnhancedInputComponent->BindAction(ParryAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_Parry);
+		EnhancedInputComponent->BindAction(LockOnAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_ToggleLockOn);
+		EnhancedInputComponent->BindAction(ExecutionAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_Execution);
 
 		if (QuestAction)
 		{
@@ -173,6 +196,12 @@ void AEscapeGameCharacter::Input_ToggleQuestJournal()
 void AEscapeGameCharacter::BeginPlay()
 {
     Super::BeginPlay();
+
+	if (AbilitySystemComponent)
+	{
+		AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
+		GrantConfiguredAbilities();
+	}
 
 	if (DefaultWeaponDefinition)
 	{
@@ -240,7 +269,7 @@ void AEscapeGameCharacter::BeginPlay()
             UE_LOG(LogTemp, Warning, TEXT("HUD诊断：CreateWidget 成功，准备 AddToViewport。Widget=%s"), *HUD->GetName());
             HUD->AddToViewport(); //
             UE_LOG(LogTemp, Warning, TEXT("HUD诊断：AddToViewport 已执行，准备 InitializeWidget。"));
-            HUD->InitializeWidget(AttributeComp, SprintComp, InventoryComp); //
+			HUD->InitializeGASWidget(AbilityAttributeSet, SprintComp, InventoryComp);
         }
         else
         {
@@ -257,6 +286,11 @@ void AEscapeGameCharacter::BeginPlay()
     {
         UE_LOG(LogTemp, Error, TEXT("HUD诊断：跳过 HUD 创建。原因可能是非本地控制角色，或 HUDWidgetClass 未配置。"));
     }
+}
+
+UAbilitySystemComponent* AEscapeGameCharacter::GetAbilitySystemComponent() const
+{
+	return AbilitySystemComponent;
 }
 void AEscapeGameCharacter::Move(const FInputActionValue& Value)
 {
@@ -290,6 +324,19 @@ void AEscapeGameCharacter::DoMove(float Right, float Forward)
 {
 	if (GetController() != nullptr)
 	{
+		if (CombatTargetingComp && CombatTargetingComp->IsLocked())
+		{
+			const FVector CameraForward = FRotationMatrix(FRotator(0.f, GetControlRotation().Yaw, 0.f)).GetUnitAxis(EAxis::X);
+			const FVector CameraRight = FRotationMatrix(FRotator(0.f, GetControlRotation().Yaw, 0.f)).GetUnitAxis(EAxis::Y);
+			const FVector WorldInput = CameraForward * Forward + CameraRight * Right;
+			const FVector RelativeInput = CombatTargetingComp->GetTargetRelativeDirection(WorldInput);
+			const FVector TargetForward = (CombatTargetingComp->GetCurrentTarget()->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			const FVector TargetRight = FVector::CrossProduct(FVector::UpVector, TargetForward).GetSafeNormal();
+			AddMovementInput(TargetForward, RelativeInput.X);
+			AddMovementInput(TargetRight, RelativeInput.Y);
+			return;
+		}
+
 		// find out which way is forward
 		const FRotator Rotation = GetController()->GetControlRotation();
 		const FRotator YawRotation(0, Rotation.Yaw, 0);
@@ -412,13 +459,116 @@ void AEscapeGameCharacter::Input_UseItem(const FInputActionValue& Value)
 	}
 }
 
+void AEscapeGameCharacter::Input_LightAttack()
+{
+	if (!AbilitySystemComponent)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("轻攻击输入失败：AbilitySystemComponent 为空。"));
+		return;
+	}
+
+	FGameplayTagContainer PowerAttackTags;
+	PowerAttackTags.AddTag(EscapeGameplayTags::Ability_Combat_PowerAttack);
+	if (AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady) &&
+		AbilitySystemComponent->TryActivateAbilitiesByTag(PowerAttackTags, true))
+	{
+		return;
+	}
+
+	FGameplayTagContainer LightComboTags;
+	LightComboTags.AddTag(EscapeGameplayTags::Ability_Combat_LightCombo);
+	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(LightComboTags, true))
+	{
+		AbilitySystemComponent->QueueLightComboInput();
+	}
+}
+
+void AEscapeGameCharacter::Input_Dodge()
+{
+	if (!AbilitySystemComponent)
+	{
+		return;
+	}
+
+	FGameplayTagContainer AbilityTags;
+	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Dodge);
+	AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true);
+}
+
+void AEscapeGameCharacter::Input_Parry()
+{
+	if (!AbilitySystemComponent)
+	{
+		return;
+	}
+
+	FGameplayTagContainer AbilityTags;
+	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Parry);
+	AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true);
+}
+
+void AEscapeGameCharacter::Input_ToggleLockOn()
+{
+	if (CombatTargetingComp)
+	{
+		CombatTargetingComp->ToggleLock();
+	}
+}
+
+void AEscapeGameCharacter::Input_Execution()
+{
+	if (!AbilitySystemComponent || !CombatTargetingComp)
+	{
+		return;
+	}
+
+	AActor* TargetActor = CombatTargetingComp->GetCurrentTarget();
+	if (!TargetActor)
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("Execution 输入被忽略：当前没有锁定目标。"));
+		return;
+	}
+
+	AbilitySystemComponent->SetPendingExecutionTarget(TargetActor);
+	FGameplayTagContainer AbilityTags;
+	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Execution);
+	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true))
+	{
+		AbilitySystemComponent->SetPendingExecutionTarget(nullptr);
+	}
+}
+
+void AEscapeGameCharacter::GrantConfiguredAbilities()
+{
+	if (!AbilitySystemComponent || !HasAuthority())
+	{
+		return;
+	}
+
+	const TSubclassOf<UGameplayAbility> AbilityClasses[] = {
+		LightComboAbilityClass,
+		PowerAttackAbilityClass,
+		DodgeAbilityClass,
+		ParryAbilityClass,
+		ExecutionAbilityClass};
+
+	for (const TSubclassOf<UGameplayAbility>& AbilityClass : AbilityClasses)
+	{
+		if (AbilityClass)
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
+		}
+	}
+}
+
 FCombatDamageResult AEscapeGameCharacter::ApplyDamage_Implementation(const FCombatDamageContext& DamageContext)
 {
 	FCombatDamageResult result;
-	if (!AttributeComp || !StateMachineComp)
+	if (!AbilitySystemComponent || !AbilityAttributeSet || !StateMachineComp)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("受击失败：AttributeComp=%s, StateMachineComp=%s。"),
-			*GetNameSafe(AttributeComp),
+		UE_LOG(LogTemp, Warning, TEXT("受击失败：GAS AttributeSet=%s, AbilitySystemComponent=%s, StateMachineComp=%s。"),
+			*GetNameSafe(AbilityAttributeSet),
+			*GetNameSafe(AbilitySystemComponent),
 			*GetNameSafe(StateMachineComp));
 		return result;
 	}
@@ -439,10 +589,22 @@ FCombatDamageResult AEscapeGameCharacter::ApplyDamage_Implementation(const FComb
 		return result;
 	}
 
-	// 伤害结果由生命组件的实际扣血量反推，避免护盾/Clamp 等逻辑导致返回值和真实生命不同步。
-	const float OldHealth =  AttributeComp->CurrentHealth;
-	AttributeComp ->ApplyHealthChange(-DamageToApply);
-	const float NewHealth = AttributeComp->CurrentHealth;
+	if (AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Invincible))
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("受击被忽略：角色处于无敌窗口，Instigator=%s。"),
+			*GetNameSafe(DamageContext.InstigatorActor));
+		return result;
+	}
+
+	// 伤害结果由 GAS AttributeSet 的实际扣血量反推，避免 Clamp 导致返回值和真实生命不同步。
+	const float OldHealth = AbilityAttributeSet->GetHealth();
+	if (!AbilitySystemComponent->ApplyCombatEffectToTarget(AbilitySystemComponent, DamageToApply, 0.f, 0.f))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("受击失败：GAS Health Effect 未应用，Instigator=%s。"),
+			*GetNameSafe(DamageContext.InstigatorActor));
+		return result;
+	}
+	const float NewHealth = AbilityAttributeSet->GetHealth();
 	
 	const float ActualDamage = FMath::Max(0.f, OldHealth - NewHealth);
 	
