@@ -195,9 +195,9 @@ void UEscapePowerAttackAbility::HandleCombatTraceRequested(FName DamageSourceBon
 	const FVector Start = Mesh && Mesh->DoesSocketExist(DamageSourceBone)
 		? Mesh->GetSocketLocation(DamageSourceBone)
 		: Character->GetActorLocation();
-	const FVector End = Start + Character->GetActorForwardVector() * 120.f;
+	const FVector End = Start + Character->GetActorForwardVector() * FMath::Max(0.f, TraceDistance);
 	TArray<FHitResult> Hits;
-	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(GetWorld(), Character, Start, End, 70.f, Hits))
+	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(GetWorld(), Character, Start, End, TraceRadius, Hits))
 	{
 		return;
 	}

@@ -30,6 +30,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
 	float PostureDamage = 35.f;
 
+	/** 重击判定距离，单位为 Unreal Units。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0"))
+	float TraceDistance = 120.f;
+
+	/** 重击判定半径，单位为 Unreal Units。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.01"))
+	float TraceRadius = 70.f;
+
 	/** 判断玩家是否拥有一次性 PowerAttackReady 资格。 */
 	virtual bool CanActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
