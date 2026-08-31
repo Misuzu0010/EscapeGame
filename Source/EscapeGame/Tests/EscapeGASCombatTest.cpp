@@ -3,6 +3,7 @@
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/Benchmark/CombatBenchmarkProfile.h"
+#include "Core/EscapeGameplayTags.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FEscapeGASAttributeSetDefaultsTest,
@@ -69,5 +70,35 @@ bool FEscapeCombatBenchmarkProfileTierTest::RunTest(const FString& Parameters)
 	Profile.Tier = ECombatBenchmarkTier::Custom;
 	Profile.CustomEnemyCount = -5;
 	TestEqual(TEXT("Custom 数量应至少为 1。"), Profile.ResolveEnemyCount(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatGameplayTagsContractTest,
+	"EscapeGame.GAS.CombatTags.Contract",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatGameplayTagsContractTest::RunTest(const FString& Parameters)
+{
+	const FGameplayTag Tags[] = {
+		EscapeGameplayTags::Ability_Combat_LightCombo,
+		EscapeGameplayTags::Ability_Combat_PowerAttack,
+		EscapeGameplayTags::Ability_Combat_Dodge,
+		EscapeGameplayTags::Ability_Combat_Parry,
+		EscapeGameplayTags::Ability_Combat_Execution,
+		EscapeGameplayTags::Ability_Combat_BossAttack,
+		EscapeGameplayTags::Window_Combat_DodgeIFrame,
+		EscapeGameplayTags::Window_Combat_DodgeCancel,
+		EscapeGameplayTags::Window_Combat_Parry,
+		EscapeGameplayTags::Window_Combat_AttackTrace,
+		EscapeGameplayTags::Combat_PowerAttackReady,
+		EscapeGameplayTags::State_Status_Executable,
+		EscapeGameplayTags::Boss_Phase_2,
+		EscapeGameplayTags::Boss_Phase_3};
+
+	for (const FGameplayTag& Tag : Tags)
+	{
+		TestTrue(FString::Printf(TEXT("GameplayTag [%s] 必须有效。"), *Tag.ToString()), Tag.IsValid());
+	}
 	return true;
 }
