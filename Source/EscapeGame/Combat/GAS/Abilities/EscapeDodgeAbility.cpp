@@ -58,15 +58,6 @@ void UEscapeDodgeAbility::ActivateAbility(
 		return;
 	}
 
-	if (StaminaCost < 0.f || !ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：耐力消耗非法或应用失败，Cost=%.2f。"), StaminaCost);
-		MontageTask->EndTask();
-		MontageTask = nullptr;
-		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
-		return;
-	}
-
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeDodgeAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeDodgeAbility::HandleCombatWindowEnd);
 
@@ -77,6 +68,16 @@ void UEscapeDodgeAbility::ActivateAbility(
 	if (!MontageTask)
 	{
 		UnbindCombatDelegates();
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	if (StaminaCost < 0.f || !ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：耐力消耗非法或应用失败，Cost=%.2f。"), StaminaCost);
+		UnbindCombatDelegates();
+		MontageTask->EndTask();
+		MontageTask = nullptr;
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
