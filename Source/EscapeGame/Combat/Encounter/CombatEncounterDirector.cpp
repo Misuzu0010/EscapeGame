@@ -1,0 +1,218 @@
+#include "Combat/Encounter/CombatEncounterDirector.h"
+
+#include "AbilitySystemInterface.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
+#include "Core/EscapeGameplayTags.h"
+#include "Engine/World.h"
+
+UCombatEncounterDirector::UCombatEncounterDirector()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UCombatEncounterDirector::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			ProgressTimerHandle,
+			this,
+			&UCombatEncounterDirector::CheckEncounterProgress,
+			0.25f,
+			true);
+	}
+}
+
+void UCombatEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+		World->GetTimerManager().ClearTimer(ProgressTimerHandle);
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void UCombatEncounterDirector::StartEncounter()
+{
+	ResetEncounter();
+	CurrentWaveIndex = INDEX_NONE;
+	bBossPhase3Triggered = false;
+	SetPhase(ECombatEncounterPhase::Phase1_Waves);
+	StartNextWave();
+}
+
+void UCombatEncounterDirector::ResetEncounter()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+	}
+
+	ClearSpawnedActors();
+	BossActor = nullptr;
+	CurrentWaveIndex = INDEX_NONE;
+	bBossPhase3Triggered = false;
+	SetPhase(ECombatEncounterPhase::Completed);
+}
+
+void UCombatEncounterDirector::StartNextWave()
+{
+	if (CurrentPhase != ECombatEncounterPhase::Phase1_Waves)
+	{
+		return;
+	}
+
+	++CurrentWaveIndex;
+	if (!WaveDefinitions.IsValidIndex(CurrentWaveIndex))
+	{
+		SpawnBoss();
+		return;
+	}
+
+	SpawnedWaveActors.Reset();
+	OnWaveChanged.Broadcast(CurrentWaveIndex);
+	SpawnCurrentWave();
+}
+
+void UCombatEncounterDirector::SpawnCurrentWave()
+{
+	if (!GetWorld() || !WaveDefinitions.IsValidIndex(CurrentWaveIndex))
+	{
+		return;
+	}
+
+	const FCombatWaveDefinition& Wave = WaveDefinitions[CurrentWaveIndex];
+	if (!Wave.EnemyClass || Wave.SpawnCount <= 0 || Wave.SpawnTransforms.Num() == 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Encounter 波次配置无效：WaveIndex=%d。"), CurrentWaveIndex);
+		return;
+	}
+
+	for (int32 Index = 0; Index < Wave.SpawnCount; ++Index)
+	{
+		const FTransform& SpawnTransform = Wave.SpawnTransforms[Index % Wave.SpawnTransforms.Num()];
+		FActorSpawnParameters SpawnParameters;
+		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		if (AActor* SpawnedActor = GetWorld()->SpawnActor<AActor>(Wave.EnemyClass, SpawnTransform, SpawnParameters))
+		{
+			SpawnedWaveActors.Add(SpawnedActor);
+		}
+	}
+}
+
+void UCombatEncounterDirector::CheckEncounterProgress()
+{
+	if (CurrentPhase == ECombatEncounterPhase::Phase1_Waves && !HasAliveWaveActors())
+	{
+		StartNextWave();
+		return;
+	}
+
+	if (CurrentPhase == ECombatEncounterPhase::Phase2_Boss && IsValid(BossActor))
+	{
+		const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor);
+		const UEscapeAbilitySystemComponent* ASC = AbilityInterface
+			? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
+			: nullptr;
+		const UEscapeAttributeSet* Attributes = ASC
+			? ASC->GetSet<UEscapeAttributeSet>()
+			: nullptr;
+		if (Attributes && Attributes->GetHealth() <= 0.f)
+		{
+			SetPhase(ECombatEncounterPhase::Completed);
+		}
+		else if (Attributes && Attributes->GetMaxHealth() > 0.f &&
+			Attributes->GetHealth() / Attributes->GetMaxHealth() <= BossPhase3HealthThreshold)
+		{
+			EnterBossPhase3();
+		}
+	}
+	else if (CurrentPhase == ECombatEncounterPhase::Phase3_BossEnraged && !IsValid(BossActor))
+	{
+		SetPhase(ECombatEncounterPhase::Completed);
+	}
+}
+
+void UCombatEncounterDirector::SpawnBoss()
+{
+	if (!GetWorld() || !BossClass)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Encounter Boss 生成失败：BossClass 或 World 无效。"));
+		SetPhase(ECombatEncounterPhase::Completed);
+		return;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	BossActor = GetWorld()->SpawnActor<AActor>(BossClass, BossSpawnTransform, SpawnParameters);
+	if (!BossActor)
+	{
+		SetPhase(ECombatEncounterPhase::Completed);
+		return;
+	}
+
+	SetPhase(ECombatEncounterPhase::Phase2_Boss);
+}
+
+void UCombatEncounterDirector::EnterBossPhase3()
+{
+	if (bBossPhase3Triggered || !IsValid(BossActor))
+	{
+		return;
+	}
+
+	bBossPhase3Triggered = true;
+	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+	{
+		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+		{
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
+		}
+	}
+	SetPhase(ECombatEncounterPhase::Phase3_BossEnraged);
+}
+
+void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
+{
+	if (CurrentPhase == NewPhase)
+	{
+		return;
+	}
+
+	CurrentPhase = NewPhase;
+	OnPhaseChanged.Broadcast(NewPhase);
+}
+
+bool UCombatEncounterDirector::HasAliveWaveActors() const
+{
+	for (const TObjectPtr<AActor>& Actor : SpawnedWaveActors)
+	{
+		if (IsValid(Actor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UCombatEncounterDirector::ClearSpawnedActors()
+{
+	for (TObjectPtr<AActor>& Actor : SpawnedWaveActors)
+	{
+		if (IsValid(Actor))
+		{
+			Actor->Destroy();
+		}
+	}
+	SpawnedWaveActors.Reset();
+
+	if (IsValid(BossActor))
+	{
+		BossActor->Destroy();
+	}
+}
