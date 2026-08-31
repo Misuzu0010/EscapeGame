@@ -8,6 +8,7 @@
 #include "Combat/Debug/CombatDebugSubsystem.h"
 #include "AIController.h"
 #include "BrainComponent.h"
+#include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/World.h"
 
