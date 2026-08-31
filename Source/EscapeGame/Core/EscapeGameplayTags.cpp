@@ -27,6 +27,7 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Dodge, "Ability.Combat.Dodge");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Parry, "Ability.Combat.Parry");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Execution, "Ability.Combat.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_BossAttack, "Ability.Combat.BossAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Combo, "Window.Combat.Combo");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeCancel, "Window.Combat.DodgeCancel");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeIFrame, "Window.Combat.DodgeIFrame");
