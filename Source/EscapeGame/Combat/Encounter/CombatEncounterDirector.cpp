@@ -63,9 +63,17 @@ void UCombatEncounterDirector::ResetEncounter()
 
 	ClearSpawnedActors();
 	BossActor = nullptr;
+	bBossBrainPausedForTransition = false;
 	CurrentWaveIndex = INDEX_NONE;
 	bBossPhase3Triggered = false;
 	SetPhase(ECombatEncounterPhase::Completed);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->UpdateEncounterState(TEXT("Completed"), INDEX_NONE, 0);
+		}
+	}
 }
 
 void UCombatEncounterDirector::StartNextWave()
