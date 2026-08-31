@@ -48,6 +48,33 @@ bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
 	return true;
 }
 
+void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& WindowTag)
+{
+	if (!WindowTag.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("战斗窗口开始被忽略：WindowTag 无效。"));
+		return;
+	}
+
+	OnCombatWindowBegin.Broadcast(WindowTag);
+}
+
+void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTag)
+{
+	if (!WindowTag.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("战斗窗口结束被忽略：WindowTag 无效。"));
+		return;
+	}
+
+	OnCombatWindowEnd.Broadcast(WindowTag);
+}
+
+void UEscapeAbilitySystemComponent::NotifyAttackTrace(FName DamageSourceBone)
+{
+	OnCombatTraceRequested.Broadcast(DamageSourceBone);
+}
+
 void UEscapeAbilitySystemComponent::InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor)
 {
 	if (!IsValid(OwnerActor) || !IsValid(AvatarActor))

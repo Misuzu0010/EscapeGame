@@ -2,7 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystemComponent.h"
+#include "GameplayTagContainer.h"
 #include "EscapeAbilitySystemComponent.generated.h"
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatWindowChanged, FGameplayTag, WindowTag);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatTraceRequested, FName, DamageSourceBone);
 
 /**
  * 项目统一使用的 AbilitySystemComponent。
@@ -28,4 +32,25 @@ public:
 		float Damage,
 		float PostureDamage,
 		float StaminaCost);
+
+	/** 战斗窗口开始事件，Ability 可据此打开连招、闪避或弹反规则。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	FOnEscapeCombatWindowChanged OnCombatWindowBegin;
+
+	/** 战斗窗口结束事件，Ability 可据此关闭对应的时间窗口。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	FOnEscapeCombatWindowChanged OnCombatWindowEnd;
+
+	/** 攻击 Trace 请求事件，具体命中和伤害规则由 Ability 处理。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	FOnEscapeCombatTraceRequested OnCombatTraceRequested;
+
+	/** 由 AnimNotifyState 报告战斗窗口开始。 */
+	void BeginCombatWindow(const FGameplayTag& WindowTag);
+
+	/** 由 AnimNotifyState 报告战斗窗口结束。 */
+	void EndCombatWindow(const FGameplayTag& WindowTag);
+
+	/** 由 AnimNotify 报告一次攻击判定请求。 */
+	void NotifyAttackTrace(FName DamageSourceBone);
 };
