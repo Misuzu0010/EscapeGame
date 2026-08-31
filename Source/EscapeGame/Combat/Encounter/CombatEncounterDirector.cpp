@@ -3,6 +3,7 @@
 #include "AbilitySystemInterface.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Abilities/GameplayAbility.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Engine/World.h"
 
@@ -155,6 +156,13 @@ void UCombatEncounterDirector::SpawnBoss()
 		SetPhase(ECombatEncounterPhase::Completed);
 		return;
 	}
+	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+	{
+		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+		{
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
+		}
+	}
 
 	SetPhase(ECombatEncounterPhase::Phase2_Boss);
 }
@@ -172,8 +180,18 @@ void UCombatEncounterDirector::EnterBossPhase3()
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
 		{
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
+			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_3);
+			for (const TSubclassOf<UGameplayAbility>& AbilityClass : Phase3BossAbilities)
+			{
+				if (AbilityClass)
+				{
+					ASC->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, BossActor));
+				}
+			}
 		}
 	}
+	OnBossPhaseTransition.Broadcast(BossActor);
 	SetPhase(ECombatEncounterPhase::Phase3_BossEnraged);
 }
 

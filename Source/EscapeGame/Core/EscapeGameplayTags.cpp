@@ -56,7 +56,9 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fire, "Data.Damage.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Damage, "Data.SetByCaller.Damage");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureDamage, "Data.SetByCaller.PostureDamage");
-	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_StaminaCost, "Data.SetByCaller.StaminaCost");
+    UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_StaminaCost, "Data.SetByCaller.StaminaCost");
+	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_2, "Boss.Phase.2");
+	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_3, "Boss.Phase.3");
     UE_DEFINE_GAMEPLAY_TAG(Data_HitDirection_Front, "Data.HitDirection.Front");
     UE_DEFINE_GAMEPLAY_TAG(Data_HitDirection_Back, "Data.HitDirection.Back");
 

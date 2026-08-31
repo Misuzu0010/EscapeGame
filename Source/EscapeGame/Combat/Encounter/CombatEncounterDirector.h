@@ -16,6 +16,7 @@ enum class ECombatEncounterPhase : uint8
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEncounterPhaseChanged, ECombatEncounterPhase, NewPhase);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEncounterWaveChanged, int32, WaveIndex);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBossPhaseTransition, AActor*, BossActor);
 
 /**
  * 三阶段战斗遭遇导演。
@@ -45,6 +46,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float BossPhase3HealthThreshold = 0.6f;
 
+	/** Boss 进入阶段三后追加授予的 Ability 集合。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3")
+	TArray<TSubclassOf<class UGameplayAbility>> Phase3BossAbilities;
+
 	/** 当前遭遇阶段变化事件。 */
 	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
 	FOnEncounterPhaseChanged OnPhaseChanged;
@@ -52,6 +57,10 @@ public:
 	/** 当前波次变化事件，索引从 0 开始。 */
 	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
 	FOnEncounterWaveChanged OnWaveChanged;
+
+	/** Boss 阶段切换事件，供 AIController 或行为树切换决策分支。 */
+	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
+	FOnBossPhaseTransition OnBossPhaseTransition;
 
 	/** 开始一次固定三阶段遭遇。 */
 	UFUNCTION(BlueprintCallable, Category = "Encounter")
