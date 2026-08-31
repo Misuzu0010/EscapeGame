@@ -6,6 +6,7 @@
 #include "Core/EscapeGameplayTags.h"
 #include "Combat/EscapeCombatType.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Combat/GAS/EscapeCombatTraceLibrary.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Interfaces/EscapeCombatDamageable.h"
 #include "AbilitySystemInterface.h"
@@ -223,12 +224,9 @@ void UEscapeLightComboAbility::HandleCombatTraceRequested(FName DamageSourceBone
 
 	const FVector TraceStart = Mesh->DoesSocketExist(DamageSourceBone) ? Mesh->GetSocketLocation(DamageSourceBone) : Character->GetActorLocation();
 	const FVector TraceEnd = TraceStart + Character->GetActorForwardVector() * ActionDefinition->TraceDistance;
-	const FCollisionShape Shape = FCollisionShape::MakeSphere(FMath::Max(0.f, ActionDefinition->TraceRadius));
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EscapeLightComboTrace), false, Character);
-	FCollisionObjectQueryParams ObjectParams;
-	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
 	TArray<FHitResult> Hits;
-	if (!GetWorld()->SweepMultiByObjectType(Hits, TraceStart, TraceEnd, FQuat::Identity, ObjectParams, Shape, QueryParams))
+	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(
+		GetWorld(), Character, TraceStart, TraceEnd, ActionDefinition->TraceRadius, Hits))
 	{
 		return;
 	}
@@ -284,6 +282,6 @@ void UEscapeLightComboAbility::HandleCombatHitResolved(FEscapeCombatHitResolvedD
 
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
-		ASC->AddLooseGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+		ASC->GrantPowerAttackReady(PowerAttackReadyDuration);
 	}
 }

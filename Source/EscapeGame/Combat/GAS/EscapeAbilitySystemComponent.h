@@ -42,6 +42,11 @@ class ESCAPEGAME_API UEscapeAbilitySystemComponent : public UAbilitySystemCompon
 public:
 	UEscapeAbilitySystemComponent();
 
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+public:
+
 	/** 初始化 GAS 所需的 OwnerActor 与 AvatarActor 信息。 */
 	void InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor);
 
@@ -101,6 +106,12 @@ public:
 	/** 将一次轻攻击输入转发给当前连招 Ability。 */
 	void QueueLightComboInput();
 
+	/** 授予一次性 PowerAttackReady，并在 DurationSeconds 后自动失效。 */
+	void GrantPowerAttackReady(float DurationSeconds);
+
+	/** 清理当前 PowerAttackReady 资格及其过期计时器。 */
+	void ClearPowerAttackReady();
+
 	/** 设置待激活处决 Ability 使用的锁定目标。 */
 	void SetPendingExecutionTarget(AActor* TargetActor);
 
@@ -119,4 +130,7 @@ private:
 	/** 等待 ExecutionAbility 消费的锁定目标。 */
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> PendingExecutionTarget;
+
+	/** PowerAttackReady 自动失效计时器。 */
+	FTimerHandle PowerAttackReadyTimerHandle;
 };

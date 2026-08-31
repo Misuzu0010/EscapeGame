@@ -87,6 +87,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> MontageTask;
 
+	/** PowerAttackReady 资格持续时间，单位为秒。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (ClampMin = "0.0"))
+	float PowerAttackReadyDuration = 5.f;
+
 	/** 当前段已命中的目标，防止同一动作重复造成伤害。 */
 	TSet<TObjectKey<AActor>> HitActorsThisAction;
 };

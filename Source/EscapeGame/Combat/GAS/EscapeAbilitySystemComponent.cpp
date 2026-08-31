@@ -12,6 +12,15 @@ UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 	SetIsReplicatedByDefault(false);
 }
 
+void UEscapeAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PowerAttackReadyTimerHandle);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
 bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
 	UAbilitySystemComponent* TargetASC,
 	float Damage,
@@ -161,6 +170,33 @@ void UEscapeAbilitySystemComponent::QueueLightComboInput()
 	if (ActiveLightComboAbility)
 	{
 		ActiveLightComboAbility->QueueLightAttackInput();
+	}
+}
+
+void UEscapeAbilitySystemComponent::GrantPowerAttackReady(float DurationSeconds)
+{
+	AddLooseGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PowerAttackReadyTimerHandle);
+		if (DurationSeconds > 0.f)
+		{
+			World->GetTimerManager().SetTimer(
+				PowerAttackReadyTimerHandle,
+				this,
+				&UEscapeAbilitySystemComponent::ClearPowerAttackReady,
+				DurationSeconds,
+				false);
+		}
+	}
+}
+
+void UEscapeAbilitySystemComponent::ClearPowerAttackReady()
+{
+	RemoveLooseGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PowerAttackReadyTimerHandle);
 	}
 }
 

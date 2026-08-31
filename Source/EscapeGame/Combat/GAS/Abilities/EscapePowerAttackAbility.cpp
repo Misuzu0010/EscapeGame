@@ -64,7 +64,7 @@ void UEscapePowerAttackAbility::ActivateAbility(
 		return;
 	}
 
-	ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+	ASC->ClearPowerAttackReady();
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapePowerAttackAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapePowerAttackAbility::HandleCombatWindowEnd);
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapePowerAttackAbility::HandleCombatTraceRequested);
