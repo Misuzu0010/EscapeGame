@@ -7,6 +7,7 @@
 #include "EscapeAttributeSet.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeHealthChanged, float, CurrentHealth, float, MaxHealth);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnEscapeDeathRequested);
 
 #define ESCAPE_ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
 	GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
@@ -29,6 +30,10 @@ public:
 	/** GAS Health 变化事件，供 HUD 和战斗反馈读取。 */
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
 	FOnEscapeHealthChanged OnHealthChanged;
+
+	/** Health 归零事件，角色应在回调中执行死亡和 AI 清理。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
+	FOnEscapeDeathRequested OnDeathRequested;
 
 	/** 当前生命值，归零表示角色进入死亡判定。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
@@ -62,6 +67,10 @@ public:
 
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
+
+private:
+	/** 防止同一条生命在连续负向 Effect 下重复广播死亡事件。 */
+	bool bDeathRequestedBroadcast = false;
 };
 
 #undef ESCAPE_ATTRIBUTE_ACCESSORS

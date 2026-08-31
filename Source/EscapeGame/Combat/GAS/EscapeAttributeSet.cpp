@@ -73,6 +73,16 @@ void UEscapeAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 		Data.EvaluatedData.Attribute == GetMaxHealthAttribute())
 	{
 		OnHealthChanged.Broadcast(GetHealth(), GetMaxHealth());
+		if (GetHealth() > 0.f)
+		{
+			bDeathRequestedBroadcast = false;
+		}
+		else if (Data.EvaluatedData.Attribute == GetHealthAttribute() &&
+			Data.EvaluatedData.Magnitude < 0.f && !bDeathRequestedBroadcast)
+		{
+			bDeathRequestedBroadcast = true;
+			OnDeathRequested.Broadcast();
+		}
 	}
 
 	if (Data.EvaluatedData.Attribute == GetPostureAttribute() && Data.EvaluatedData.Magnitude < 0.f)
