@@ -64,6 +64,9 @@ private:
 	UFUNCTION()
 	void OnStaminaUpdate(float CurrentStamina, float MaxStamina);
 
+	UFUNCTION()
+	void OnGASStaminaUpdate(float CurrentStamina, float MaxStamina);
+
 	TWeakObjectPtr<UAttributeComponent>AttributeCompRef;
 	TWeakObjectPtr<UEscapeAttributeSet> AttributeSetRef;
 	TWeakObjectPtr<USprintComponent> SprintComponentRef;

@@ -98,4 +98,10 @@ void UEscapeAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 			}
 		}
 	}
+
+	if (Data.EvaluatedData.Attribute == GetStaminaAttribute() ||
+		Data.EvaluatedData.Attribute == GetMaxStaminaAttribute())
+	{
+		OnStaminaChanged.Broadcast(GetStamina(), GetMaxStamina());
+	}
 }

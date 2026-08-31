@@ -8,6 +8,7 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeHealthChanged, float, CurrentHealth, float, MaxHealth);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnEscapeDeathRequested);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeStaminaChanged, float, CurrentStamina, float, MaxStamina);
 
 #define ESCAPE_ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
 	GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
@@ -34,6 +35,10 @@ public:
 	/** Health 归零事件，角色应在回调中执行死亡和 AI 清理。 */
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
 	FOnEscapeDeathRequested OnDeathRequested;
+
+	/** GAS Stamina 变化事件，供 Dodge、技能和 HUD 使用。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
+	FOnEscapeStaminaChanged OnStaminaChanged;
 
 	/** 当前生命值，归零表示角色进入死亡判定。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")

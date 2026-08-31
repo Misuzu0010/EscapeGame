@@ -70,7 +70,9 @@ void UGameHUDWidget::InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, U
 	{
 		AttributeSetRef = NewAttributeSet;
 		NewAttributeSet->OnHealthChanged.AddDynamic(this, &UGameHUDWidget::OnGASHealthUpdate);
+		NewAttributeSet->OnStaminaChanged.AddDynamic(this, &UGameHUDWidget::OnGASStaminaUpdate);
 		OnGASHealthUpdate(NewAttributeSet->GetHealth(), NewAttributeSet->GetMaxHealth());
+		OnGASStaminaUpdate(NewAttributeSet->GetStamina(), NewAttributeSet->GetMaxStamina());
 	}
 	else
 	{
@@ -99,6 +101,7 @@ void UGameHUDWidget::NativeDestruct()
 	if (UEscapeAttributeSet* AttributeSet = AttributeSetRef.Get())
 	{
 		AttributeSet->OnHealthChanged.RemoveDynamic(this, &UGameHUDWidget::OnGASHealthUpdate);
+		AttributeSet->OnStaminaChanged.RemoveDynamic(this, &UGameHUDWidget::OnGASStaminaUpdate);
 	}
 	if (USprintComponent* SprintComponent = SprintComponentRef.Get())
 	{
@@ -111,6 +114,11 @@ void UGameHUDWidget::NativeDestruct()
 void UGameHUDWidget::OnGASHealthUpdate(float CurrentHealth, float MaxHealth)
 {
 	OnHealthUpdate(CurrentHealth, MaxHealth);
+}
+
+void UGameHUDWidget::OnGASStaminaUpdate(float CurrentStamina, float MaxStamina)
+{
+	OnStaminaUpdate(CurrentStamina, MaxStamina);
 }
 
 void UGameHUDWidget::OnHealthUpdate(float CurrentHealth, float MaxHealth) 
