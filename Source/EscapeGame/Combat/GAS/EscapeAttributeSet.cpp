@@ -1,5 +1,6 @@
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
 
 UEscapeAttributeSet::UEscapeAttributeSet()
 	: Health(100.f)
@@ -72,5 +73,19 @@ void UEscapeAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 		Data.EvaluatedData.Attribute == GetMaxHealthAttribute())
 	{
 		OnHealthChanged.Broadcast(GetHealth(), GetMaxHealth());
+	}
+
+	if (Data.EvaluatedData.Attribute == GetPostureAttribute() && Data.EvaluatedData.Magnitude < 0.f)
+	{
+		if (UAbilitySystemComponent* OwningASC = GetOwningAbilitySystemComponent())
+		{
+			if (AActor* AvatarActor = OwningASC->GetAvatarActor())
+			{
+				if (UCombatPostureRecoveryComponent* Recovery = AvatarActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+				{
+					Recovery->NotifyPostureDamaged();
+				}
+			}
+		}
 	}
 }
