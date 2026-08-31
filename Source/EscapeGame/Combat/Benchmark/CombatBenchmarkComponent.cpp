@@ -120,7 +120,7 @@ void UCombatBenchmarkComponent::DestroyBenchmarkActors()
 FCombatBenchmarkResult UCombatBenchmarkComponent::BuildResult() const
 {
 	FCombatBenchmarkResult Result;
-	Result.SpawnedEnemyCount = ActiveProfile.ResolveEnemyCount();
+	Result.SpawnedEnemyCount = SpawnedActors.Num();
 	Result.SampleCount = FrameTimeSamplesMs.Num();
 	if (FrameTimeSamplesMs.IsEmpty())
 	{

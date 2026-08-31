@@ -39,6 +39,8 @@ void UEscapeBossAttackAbility::ActivateAbility(
 	}
 
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatTraceRequested);
+	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowBegin);
+	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowEnd);
 	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
 		this, NAME_None, Montage, FMath::Max(0.1f, PlayRate));
 	if (!MontageTask)
@@ -76,6 +78,21 @@ void UEscapeBossAttackAbility::UnbindCombatDelegates()
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
 		ASC->OnCombatTraceRequested.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleCombatTraceRequested);
+		ASC->OnCombatWindowBegin.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowBegin);
+		ASC->OnCombatWindowEnd.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowEnd);
+	}
+}
+
+void UEscapeBossAttackAbility::HandleCombatWindowBegin(FGameplayTag WindowTag)
+{
+	bAttackTraceWindowActive = WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace;
+}
+
+void UEscapeBossAttackAbility::HandleCombatWindowEnd(FGameplayTag WindowTag)
+{
+	if (WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace)
+	{
+		bAttackTraceWindowActive = false;
 	}
 }
 

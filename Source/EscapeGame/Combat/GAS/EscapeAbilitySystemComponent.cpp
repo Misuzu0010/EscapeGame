@@ -56,8 +56,8 @@ bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
 	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_PostureDamage, SafePostureDamage);
 	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_StaminaCost, SafeStaminaCost);
 
-	TargetASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
-	return true;
+	const FActiveGameplayEffectHandle AppliedHandle = TargetASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+	return AppliedHandle.IsValid();
 }
 
 void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& WindowTag)

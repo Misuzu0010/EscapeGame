@@ -50,17 +50,19 @@ void UEscapeDodgeAbility::ActivateAbility(
 		return;
 	}
 
-	if (StaminaCost < 0.f || !ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：耐力消耗非法或应用失败，Cost=%.2f。"), StaminaCost);
-		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
-		return;
-	}
-
 	UAnimMontage* Montage = DodgeMontage.LoadSynchronous();
 	if (!Montage)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：DodgeMontage 加载失败。"));
+		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
+		return;
+	}
+
+	if (StaminaCost < 0.f || !ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：耐力消耗非法或应用失败，Cost=%.2f。"), StaminaCost);
+		MontageTask->EndTask();
+		MontageTask = nullptr;
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}

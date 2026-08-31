@@ -66,6 +66,12 @@ private:
 	UFUNCTION()
 	void HandleCombatTraceRequested(FName DamageSourceBone);
 
+	UFUNCTION()
+	void HandleCombatWindowBegin(FGameplayTag WindowTag);
+
+	UFUNCTION()
+	void HandleCombatWindowEnd(FGameplayTag WindowTag);
+
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> MontageTask;
 

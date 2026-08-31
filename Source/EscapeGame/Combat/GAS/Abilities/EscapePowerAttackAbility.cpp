@@ -40,7 +40,19 @@ bool UEscapePowerAttackAbility::CanActivateAbility(
 
 	const AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
 	const UCombatTargetingComponent* Targeting = Character ? Character->GetCombatTargetingComponent() : nullptr;
-	return Targeting && IsValid(Targeting->GetCurrentTarget());
+	AActor* TargetActor = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!Targeting || !IsValid(TargetActor) || !TargetActor->Implements<UEscapeCombatDamageable>())
+	{
+		return false;
+	}
+
+	const FVector ToTarget = TargetActor->GetActorLocation() - Character->GetActorLocation();
+	if (ToTarget.SizeSquared() > FMath::Square(TraceDistance))
+	{
+		return false;
+	}
+	const float CosineLimit = FMath::Cos(FMath::DegreesToRadians(70.f));
+	return FVector::DotProduct(Character->GetActorForwardVector(), ToTarget.GetSafeNormal()) >= CosineLimit;
 }
 
 void UEscapePowerAttackAbility::ActivateAbility(
