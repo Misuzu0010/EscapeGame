@@ -2,6 +2,7 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Interfaces/EscapeCombatDamageable.h"
 #include "AIController.h"
@@ -133,13 +134,29 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		return;
 	}
 
-	if (OwnerASC->ApplyCombatEffectToTarget(TargetASC, Damage, PostureDamage, 0.f))
+	if (TargetASC->TryHandleIncomingAttack(BossActor))
 	{
+		return;
+	}
+
+	const UEscapeAttributeSet* TargetAttributes = TargetASC->GetSet<UEscapeAttributeSet>();
+	const float OldHealth = TargetAttributes ? TargetAttributes->GetHealth() : 0.f;
+	const float OldPosture = TargetAttributes ? TargetAttributes->GetPosture() : 0.f;
+	if (OwnerASC->ApplyCombatEffectToTarget(TargetASC, Damage, PostureDamage, 0.f) && TargetAttributes)
+	{
+		const float ActualHealthDamage = FMath::Max(0.f, OldHealth - TargetAttributes->GetHealth());
+		const float ActualPostureDamage = FMath::Max(0.f, OldPosture - TargetAttributes->GetPosture());
+		if (ActualHealthDamage <= 0.f && ActualPostureDamage <= 0.f)
+		{
+			return;
+		}
+
 		FEscapeCombatHitResolvedData HitData;
 		HitData.TargetActor = TargetActor;
 		HitData.ActionTag = AbilityTag;
-		HitData.DamageResult.bApplied = true;
-		HitData.DamageResult.ActualDamage = Damage;
+		HitData.DamageResult.bApplied = ActualHealthDamage > 0.f;
+		HitData.DamageResult.ActualDamage = ActualHealthDamage;
+		HitData.DamageResult.bKilled = TargetAttributes->GetHealth() <= 0.f && OldHealth > 0.f;
 		OwnerASC->NotifyCombatHitResolved(HitData);
 	}
 }
