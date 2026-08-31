@@ -2,6 +2,13 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
+#include "Combat/GAS/EscapeCombatTraceLibrary.h"
+#include "Character/EscapeGameCharacter.h"
+#include "Combat/Targeting/CombatTargetingComponent.h"
+#include "Interfaces/EscapeCombatDamageable.h"
+#include "AbilitySystemInterface.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
 
 UEscapePowerAttackAbility::UEscapePowerAttackAbility()
@@ -153,6 +160,70 @@ void UEscapePowerAttackAbility::HandleCombatTraceRequested(FName DamageSourceBon
 		return;
 	}
 
-	UE_LOG(LogTemp, VeryVerbose, TEXT("PowerAttack Trace 请求：Bone=%s，Damage=%.2f，PostureDamage=%.2f。"),
-		*DamageSourceBone.ToString(), Damage, PostureDamage);
+	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	UEscapeAbilitySystemComponent* OwnerASC = GetEscapeAbilitySystemComponent();
+	if (!Character || !OwnerASC)
+	{
+		return;
+	}
+
+	AActor* TargetActor = Character->GetCombatTargetingComponent()
+		? Character->GetCombatTargetingComponent()->GetCurrentTarget()
+		: nullptr;
+	if (!IsValid(TargetActor) || !TargetActor->Implements<UEscapeCombatDamageable>())
+	{
+		return;
+	}
+
+	IAbilitySystemInterface* TargetInterface = Cast<IAbilitySystemInterface>(TargetActor);
+	UEscapeAbilitySystemComponent* TargetASC = TargetInterface
+		? Cast<UEscapeAbilitySystemComponent>(TargetInterface->GetAbilitySystemComponent())
+		: nullptr;
+	if (!TargetASC || TargetASC->TryHandleIncomingAttack(Character))
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Mesh = Character->GetMesh();
+	const FVector Start = Mesh && Mesh->DoesSocketExist(DamageSourceBone)
+		? Mesh->GetSocketLocation(DamageSourceBone)
+		: Character->GetActorLocation();
+	const FVector End = Start + Character->GetActorForwardVector() * 120.f;
+	TArray<FHitResult> Hits;
+	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(GetWorld(), Character, Start, End, 70.f, Hits))
+	{
+		return;
+	}
+
+	for (const FHitResult& Hit : Hits)
+	{
+		if (Hit.GetActor() != TargetActor)
+		{
+			continue;
+		}
+
+		const UEscapeAttributeSet* Before = TargetASC->GetSet<UEscapeAttributeSet>();
+		const float OldHealth = Before ? Before->GetHealth() : 0.f;
+		if (!OwnerASC->ApplyCombatEffectToTarget(TargetASC, Damage, PostureDamage, 0.f))
+		{
+			return;
+		}
+		const UEscapeAttributeSet* After = TargetASC->GetSet<UEscapeAttributeSet>();
+		if (!After)
+		{
+			return;
+		}
+
+		FEscapeCombatHitResolvedData HitData;
+		HitData.TargetActor = TargetActor;
+		HitData.ActionTag = AbilityTag;
+		HitData.DamageResult.ActualDamage = FMath::Max(0.f, OldHealth - After->GetHealth());
+		HitData.DamageResult.bApplied = HitData.DamageResult.ActualDamage > 0.f;
+		HitData.DamageResult.bKilled = After->GetHealth() <= 0.f && OldHealth > 0.f;
+		if (HitData.DamageResult.bApplied)
+		{
+			OwnerASC->NotifyCombatHitResolved(HitData);
+		}
+		return;
+	}
 }
