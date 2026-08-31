@@ -3,10 +3,32 @@
 #include "CoreMinimal.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayTagContainer.h"
+#include "Combat/EscapeCombatType.h"
 #include "EscapeAbilitySystemComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatWindowChanged, FGameplayTag, WindowTag);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatTraceRequested, FName, DamageSourceBone);
+
+/** 旧 Trace 或 GAS Ability 完成一次命中后的统一结果载荷。 */
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FEscapeCombatHitResolvedData
+{
+	GENERATED_BODY()
+
+	/** 实际被命中的目标。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit")
+	TObjectPtr<AActor> TargetActor = nullptr;
+
+	/** 本次命中的动作标签。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit")
+	FGameplayTag ActionTag;
+
+	/** 伤害系统返回的实际结果。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit")
+	FCombatDamageResult DamageResult;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatHitResolved, FEscapeCombatHitResolvedData, HitData);
 
 /**
  * 项目统一使用的 AbilitySystemComponent。
@@ -45,6 +67,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
 	FOnEscapeCombatTraceRequested OnCombatTraceRequested;
 
+	/** 统一命中结果事件，玩家 Ability 可据此更新连招资格和反馈。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	FOnEscapeCombatHitResolved OnCombatHitResolved;
+
 	/** 由 AnimNotifyState 报告战斗窗口开始。 */
 	void BeginCombatWindow(const FGameplayTag& WindowTag);
 
@@ -53,4 +79,7 @@ public:
 
 	/** 由 AnimNotify 报告一次攻击判定请求。 */
 	void NotifyAttackTrace(FName DamageSourceBone);
+
+	/** 由战斗 Trace 或 Ability 报告一次已经完成的命中结果。 */
+	void NotifyCombatHitResolved(const FEscapeCombatHitResolvedData& HitData);
 };

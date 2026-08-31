@@ -40,6 +40,7 @@ void UEscapeLightComboAbility::ActivateAbility(
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowEnd);
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatTraceRequested);
+	ASC->OnCombatHitResolved.AddDynamic(this, &UEscapeLightComboAbility::HandleCombatHitResolved);
 
 	if (!StartComboSegment(CurrentSegmentIndex))
 	{
@@ -149,6 +150,7 @@ void UEscapeLightComboAbility::UnbindCombatDelegates()
 		ASC->OnCombatWindowBegin.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowBegin);
 		ASC->OnCombatWindowEnd.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatWindowEnd);
 		ASC->OnCombatTraceRequested.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatTraceRequested);
+		ASC->OnCombatHitResolved.RemoveDynamic(this, &UEscapeLightComboAbility::HandleCombatHitResolved);
 	}
 }
 
@@ -195,4 +197,17 @@ void UEscapeLightComboAbility::HandleCombatTraceRequested(FName DamageSourceBone
 	UE_LOG(LogTemp, VeryVerbose, TEXT("LightCombo Trace 请求：SegmentIndex=%d，Bone=%s。"),
 		CurrentSegmentIndex,
 		*DamageSourceBone.ToString());
+}
+
+void UEscapeLightComboAbility::HandleCombatHitResolved(FEscapeCombatHitResolvedData HitData)
+{
+	if (CurrentSegmentIndex != 3 || !HitData.DamageResult.bApplied || !IsValid(HitData.TargetActor))
+	{
+		return;
+	}
+
+	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
+	{
+		ASC->AddLooseGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+	}
 }

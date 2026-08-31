@@ -75,6 +75,17 @@ void UEscapeAbilitySystemComponent::NotifyAttackTrace(FName DamageSourceBone)
 	OnCombatTraceRequested.Broadcast(DamageSourceBone);
 }
 
+void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatHitResolvedData& HitData)
+{
+	if (!IsValid(HitData.TargetActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("命中结果广播被忽略：TargetActor 无效。"));
+		return;
+	}
+
+	OnCombatHitResolved.Broadcast(HitData);
+}
+
 void UEscapeAbilitySystemComponent::InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor)
 {
 	if (!IsValid(OwnerActor) || !IsValid(AvatarActor))

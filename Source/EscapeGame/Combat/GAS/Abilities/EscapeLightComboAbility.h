@@ -71,6 +71,9 @@ private:
 	UFUNCTION()
 	void HandleCombatTraceRequested(FName DamageSourceBone);
 
+	UFUNCTION()
+	void HandleCombatHitResolved(FEscapeCombatHitResolvedData HitData);
+
 	/** 当前连击段，范围为 0 到 3。 */
 	int32 CurrentSegmentIndex = 0;
 

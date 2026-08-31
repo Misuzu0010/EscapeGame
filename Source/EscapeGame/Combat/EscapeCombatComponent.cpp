@@ -11,6 +11,8 @@
 #include "Core/EscapeGameplayTags.h"
 #include "Animation/AnimMontage.h"  // 引用 Montage 类
 #include "DrawDebugHelpers.h"
+#include "AbilitySystemInterface.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 
 
 UEscapeCombatComponent::UEscapeCombatComponent()
@@ -1067,6 +1069,18 @@ void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FComb
 
     const FCombatDamageResult DamageResult =
         IEscapeCombatDamageable::Execute_ApplyDamage(HitActor, DamageContext);
+
+	if (IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(OwnerChar))
+	{
+		if (UEscapeAbilitySystemComponent* OwnerASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+		{
+			FEscapeCombatHitResolvedData HitData;
+			HitData.TargetActor = HitActor;
+			HitData.ActionTag = RuntimeState.CurrentActionTag;
+			HitData.DamageResult = DamageResult;
+			OwnerASC->NotifyCombatHitResolved(HitData);
+		}
+	}
 
     if (HitAttribute)
     {
