@@ -82,4 +82,18 @@ public:
 
 	/** 由战斗 Trace 或 Ability 报告一次已经完成的命中结果。 */
 	void NotifyCombatHitResolved(const FEscapeCombatHitResolvedData& HitData);
+
+	/** 注册当前激活的 Parry Ability，目标受击入口通过它尝试拦截攻击。 */
+	void RegisterActiveParryAbility(class UEscapeParryAbility* ParryAbility);
+
+	/** 注销指定 Parry Ability，防止 Ability 结束后残留引用。 */
+	void UnregisterActiveParryAbility(class UEscapeParryAbility* ParryAbility);
+
+	/** 尝试处理一次进入自身的攻击，返回 true 表示已成功弹反并应跳过原始伤害。 */
+	bool TryHandleIncomingAttack(AActor* AttackerActor);
+
+private:
+	/** 当前激活的 Parry Ability；同一时间只允许一个弹反窗口。 */
+	UPROPERTY(Transient)
+	TObjectPtr<class UEscapeParryAbility> ActiveParryAbility;
 };

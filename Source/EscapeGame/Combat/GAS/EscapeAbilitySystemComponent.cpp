@@ -1,6 +1,7 @@
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 
 #include "Combat/GAS/EscapeGameplayEffectTypes.h"
+#include "Combat/GAS/Abilities/EscapeParryAbility.h"
 #include "Core/EscapeGameplayTags.h"
 
 UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
@@ -84,6 +85,34 @@ void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatH
 	}
 
 	OnCombatHitResolved.Broadcast(HitData);
+}
+
+void UEscapeAbilitySystemComponent::RegisterActiveParryAbility(UEscapeParryAbility* ParryAbility)
+{
+	if (!IsValid(ParryAbility))
+	{
+		return;
+	}
+
+	ActiveParryAbility = ParryAbility;
+}
+
+void UEscapeAbilitySystemComponent::UnregisterActiveParryAbility(UEscapeParryAbility* ParryAbility)
+{
+	if (ActiveParryAbility == ParryAbility)
+	{
+		ActiveParryAbility = nullptr;
+	}
+}
+
+bool UEscapeAbilitySystemComponent::TryHandleIncomingAttack(AActor* AttackerActor)
+{
+	if (!ActiveParryAbility || !IsValid(AttackerActor))
+	{
+		return false;
+	}
+
+	return ActiveParryAbility->NotifyParrySuccess(AttackerActor);
 }
 
 void UEscapeAbilitySystemComponent::InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor)

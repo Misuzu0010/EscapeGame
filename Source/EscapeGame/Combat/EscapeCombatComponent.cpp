@@ -480,10 +480,23 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
                 DamageContext.HitLocation = Hit.ImpactPoint;
                 DamageContext.HitImpulse = Impulse;
                 DamageContext.ActionTag = RuntimeState.CurrentActionTag;
-                DamageContext.DamageTypeTag = DamageTypeTag;
-                DamageContext.HitResult = Hit;
+	DamageContext.DamageTypeTag = DamageTypeTag;
+	DamageContext.HitResult = Hit;
 
-                const FCombatDamageResult DamageResult =
+	if (IAbilitySystemInterface* TargetAbilityInterface = Cast<IAbilitySystemInterface>(HitActor))
+	{
+		if (UEscapeAbilitySystemComponent* TargetASC = Cast<UEscapeAbilitySystemComponent>(TargetAbilityInterface->GetAbilitySystemComponent()))
+		{
+			if (TargetASC->TryHandleIncomingAttack(OwnerChar))
+			{
+				UE_LOG(LogTemp, VeryVerbose, TEXT("攻击被 Parry 拦截：Attacker=%s Target=%s。"),
+					*GetNameSafe(OwnerChar), *GetNameSafe(HitActor));
+				return;
+			}
+		}
+	}
+
+	const FCombatDamageResult DamageResult =
                     IEscapeCombatDamageable::Execute_ApplyDamage(HitActor, DamageContext);
 
                 if (HitAttribute)

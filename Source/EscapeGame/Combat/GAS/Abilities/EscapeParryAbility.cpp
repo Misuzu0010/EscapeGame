@@ -31,6 +31,7 @@ void UEscapeParryAbility::ActivateAbility(
 	bParrySucceeded = false;
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeParryAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeParryAbility::HandleCombatWindowEnd);
+	ASC->RegisterActiveParryAbility(this);
 
 	UAnimMontage* Montage = ParryMontage.LoadSynchronous();
 	if (!Montage)
@@ -110,6 +111,7 @@ void UEscapeParryAbility::UnbindCombatDelegates()
 	{
 		ASC->OnCombatWindowBegin.RemoveDynamic(this, &UEscapeParryAbility::HandleCombatWindowBegin);
 		ASC->OnCombatWindowEnd.RemoveDynamic(this, &UEscapeParryAbility::HandleCombatWindowEnd);
+		ASC->UnregisterActiveParryAbility(this);
 		if (bParryWindowActive)
 		{
 			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Parrying);
