@@ -1,4 +1,5 @@
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Core/EscapeGameplayTags.h"
 
 UEscapeAttributeSet::UEscapeAttributeSet()
 	: Health(100.f)
@@ -53,5 +54,17 @@ void UEscapeAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 	else if (Data.EvaluatedData.Attribute == GetMaxPostureAttribute())
 	{
 		SetPosture(FMath::Clamp(GetPosture(), 0.f, GetMaxPosture()));
+	}
+
+	if (UAbilitySystemComponent* OwningASC = GetOwningAbilitySystemComponent())
+	{
+		if (GetPosture() <= 0.f && GetMaxPosture() > 0.f)
+		{
+			OwningASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Executable);
+		}
+		else if (GetPosture() > 0.f)
+		{
+			OwningASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Executable);
+		}
 	}
 }
