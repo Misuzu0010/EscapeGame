@@ -24,7 +24,9 @@ public class EscapeGame : ModuleRules
 			"NiagaraCore",
 			"NiagaraShader",
 			"VectorVM",
-			"GameplayTags"
+			"GameplayTags",
+			"GameplayAbilities",
+			"GameplayTasks"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

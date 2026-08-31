@@ -37,6 +37,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "GameplayAbilities",
+			"Enabled": true
+		},
+		{
 			"Name": "FunctionalTestingEditor",
 			"Enabled": true
 		},
