@@ -192,6 +192,16 @@ void UCombatEncounterDirector::SpawnBoss()
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
 		}
 	}
+	if (APawn* BossPawn = Cast<APawn>(BossActor))
+	{
+		if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
+		{
+			if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())
+			{
+				Blackboard->SetValueAsBool(TEXT("bBossPhase3"), false);
+			}
+		}
+	}
 
 	SetPhase(ECombatEncounterPhase::Phase2_Boss);
 }
@@ -208,6 +218,10 @@ void UCombatEncounterDirector::EnterBossPhase3()
 	{
 		if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
 		{
+			if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())
+			{
+				Blackboard->SetValueAsBool(TEXT("bBossPhase3"), true);
+			}
 			if (AIController->GetBrainComponent())
 			{
 				AIController->GetBrainComponent()->PauseLogic(TEXT("Boss phase transition"));
