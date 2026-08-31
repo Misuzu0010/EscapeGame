@@ -18,4 +18,14 @@ public:
 
 	/** 初始化 GAS 所需的 OwnerActor 与 AvatarActor 信息。 */
 	void InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor);
+
+	/**
+	 * 对指定目标应用一次战斗数值 Effect。
+	 * Damage、PostureDamage 和 StaminaCost 均为非负输入，0 表示不输出该属性。
+	 */
+	bool ApplyCombatEffectToTarget(
+		UAbilitySystemComponent* TargetASC,
+		float Damage,
+		float PostureDamage,
+		float StaminaCost);
 };

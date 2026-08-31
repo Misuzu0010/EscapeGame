@@ -1,9 +1,51 @@
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 
+#include "Combat/GAS/EscapeGameplayEffectTypes.h"
+#include "Core/EscapeGameplayTags.h"
+
 UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(false);
+}
+
+bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
+	UAbilitySystemComponent* TargetASC,
+	float Damage,
+	float PostureDamage,
+	float StaminaCost)
+{
+	if (!IsValid(TargetASC))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Combat Effect 应用失败：目标 ASC 为空。"));
+		return false;
+	}
+
+	const float SafeDamage = FMath::Max(0.f, Damage);
+	const float SafePostureDamage = FMath::Max(0.f, PostureDamage);
+	const float SafeStaminaCost = FMath::Max(0.f, StaminaCost);
+	if (SafeDamage <= 0.f && SafePostureDamage <= 0.f && SafeStaminaCost <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Combat Effect 应用失败：Damage、PostureDamage 和 StaminaCost 均为零。"));
+		return false;
+	}
+
+	FGameplayEffectContextHandle Context = MakeEffectContext();
+	Context.AddSourceObject(GetAvatarActor());
+	FGameplayEffectSpecHandle SpecHandle = MakeOutgoingSpec(
+		UEscapeCombatInstantEffect::StaticClass(), 1.f, Context);
+	if (!SpecHandle.IsValid() || !SpecHandle.Data.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Combat Effect 应用失败：无法创建 GameplayEffectSpec。"));
+		return false;
+	}
+
+	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_Damage, SafeDamage);
+	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_PostureDamage, SafePostureDamage);
+	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_StaminaCost, SafeStaminaCost);
+
+	TargetASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+	return true;
 }
 
 void UEscapeAbilitySystemComponent::InitializeAbilityActorInfo(AActor* OwnerActor, AActor* AvatarActor)
