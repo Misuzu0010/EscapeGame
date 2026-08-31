@@ -5,6 +5,7 @@
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Abilities/GameplayAbility.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Combat/Debug/CombatDebugSubsystem.h"
 #include "Engine/World.h"
 
 UCombatEncounterDirector::UCombatEncounterDirector()
@@ -33,6 +34,7 @@ void UCombatEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
 		World->GetTimerManager().ClearTimer(ProgressTimerHandle);
+		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -52,6 +54,7 @@ void UCombatEncounterDirector::ResetEncounter()
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
 	}
 
 	ClearSpawnedActors();
@@ -179,6 +182,7 @@ void UCombatEncounterDirector::EnterBossPhase3()
 	{
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
 		{
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
 			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_3);
@@ -191,8 +195,37 @@ void UCombatEncounterDirector::EnterBossPhase3()
 			}
 		}
 	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			BossPhase3TransitionTimerHandle,
+			this,
+			&UCombatEncounterDirector::FinishBossPhase3Transition,
+			FMath::Max(0.f, Phase3TransitionInvulnerabilityDuration),
+			false);
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->RecordCombatEvent(TEXT("BossPhase3Transition"), BossActor, nullptr);
+		}
+	}
 	OnBossPhaseTransition.Broadcast(BossActor);
 	SetPhase(ECombatEncounterPhase::Phase3_BossEnraged);
+}
+
+void UCombatEncounterDirector::FinishBossPhase3Transition()
+{
+	if (!IsValid(BossActor))
+	{
+		return;
+	}
+
+	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+	{
+		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+		{
+			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+		}
+	}
 }
 
 void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
