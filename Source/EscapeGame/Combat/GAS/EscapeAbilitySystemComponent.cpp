@@ -60,6 +60,7 @@ void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& Window
 	}
 
 	OnCombatWindowBegin.Broadcast(WindowTag);
+	AddLooseGameplayTag(WindowTag);
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -78,6 +79,7 @@ void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTa
 	}
 
 	OnCombatWindowEnd.Broadcast(WindowTag);
+	RemoveLooseGameplayTag(WindowTag);
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())

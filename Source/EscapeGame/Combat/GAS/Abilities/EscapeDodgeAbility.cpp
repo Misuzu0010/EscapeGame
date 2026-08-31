@@ -14,6 +14,28 @@ UEscapeDodgeAbility::UEscapeDodgeAbility()
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
 
+bool UEscapeDodgeAbility::CanActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags,
+	OUT FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+
+	const UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
+	if (!ASC)
+	{
+		return false;
+	}
+
+	const bool bIsAttacking = ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking);
+	return !bIsAttacking || ASC->HasMatchingGameplayTag(EscapeGameplayTags::Window_Combat_DodgeCancel);
+}
+
 void UEscapeDodgeAbility::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
