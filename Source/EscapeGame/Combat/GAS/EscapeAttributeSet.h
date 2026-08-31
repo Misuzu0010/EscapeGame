@@ -6,6 +6,8 @@
 #include "GameplayEffectExtension.h"
 #include "EscapeAttributeSet.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeHealthChanged, float, CurrentHealth, float, MaxHealth);
+
 #define ESCAPE_ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
 	GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
 	GAMEPLAYATTRIBUTE_VALUE_GETTER(PropertyName) \
@@ -23,6 +25,10 @@ class ESCAPEGAME_API UEscapeAttributeSet : public UAttributeSet
 
 public:
 	UEscapeAttributeSet();
+
+	/** GAS Health 变化事件，供 HUD 和战斗反馈读取。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
+	FOnEscapeHealthChanged OnHealthChanged;
 
 	/** 当前生命值，归零表示角色进入死亡判定。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")

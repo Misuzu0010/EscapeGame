@@ -15,6 +15,7 @@ class UTextBlock;
 class UAttributeComponent;
 class UInventoryComponent;
 class USprintComponent;
+class UEscapeAttributeSet;
 
 UCLASS()
 class ESCAPEGAME_API UGameHUDWidget : public UUserWidget
@@ -23,6 +24,10 @@ class ESCAPEGAME_API UGameHUDWidget : public UUserWidget
 public:
 	UFUNCTION(BlueprintCallable,Category="UI")
 	void InitializeWidget(UAttributeComponent* NewAttributeComp,USprintComponent*NewSprintComponent,UInventoryComponent*NewInventoryComp);
+
+	/** 使用 GAS AttributeSet 初始化 HUD，作为玩家战斗迁移后的正式入口。 */
+	UFUNCTION(BlueprintCallable, Category = "UI")
+	void InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, USprintComponent* NewSprintComponent, UInventoryComponent* NewInventoryComp);
 
 
 
@@ -52,8 +57,12 @@ private:
 	void OnHealthUpdate(float CurrentHealth, float MaxHealth);
 
 	UFUNCTION()
+	void OnGASHealthUpdate(float CurrentHealth, float MaxHealth);
+
+	UFUNCTION()
 	void OnStaminaUpdate(float CurrentStamina, float MaxStamina);
 
 	TWeakObjectPtr<UAttributeComponent>AttributeCompRef;
+	TWeakObjectPtr<UEscapeAttributeSet> AttributeSetRef;
 	
 };

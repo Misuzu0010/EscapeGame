@@ -7,6 +7,7 @@
 #include"Components/TextBlock.h"
 #include "Character/Components/SprintComponent.h"
 #include "Character/Components/AttributeComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
 
 void UGameHUDWidget::InitializeWidget(UAttributeComponent* NewAttributeComp,USprintComponent*NewSprintComponent,UInventoryComponent*NewInventoryComp) 
 {
@@ -60,6 +61,36 @@ void UGameHUDWidget::InitializeWidget(UAttributeComponent* NewAttributeComp,USpr
 			HotbarWidget ? TEXT("OK") : TEXT("None"),
 			AttributeCompRef.IsValid() ? TEXT("true") : TEXT("false"));
 	}
+}
+
+void UGameHUDWidget::InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, USprintComponent* NewSprintComponent, UInventoryComponent* NewInventoryComp)
+{
+	if (NewAttributeSet)
+	{
+		AttributeSetRef = NewAttributeSet;
+		NewAttributeSet->OnHealthChanged.AddDynamic(this, &UGameHUDWidget::OnGASHealthUpdate);
+		OnGASHealthUpdate(NewAttributeSet->GetHealth(), NewAttributeSet->GetMaxHealth());
+	}
+	else
+	{
+		UE_LOG(LogTemp, Error, TEXT("HUD GAS 初始化失败：AttributeSet 为空，血条不会更新。"));
+	}
+
+	if (NewSprintComponent)
+	{
+		NewSprintComponent->OnStaminaChanged.AddDynamic(this, &UGameHUDWidget::OnStaminaUpdate);
+		OnStaminaUpdate(NewSprintComponent->GetCurrentStaminaPercent() * NewSprintComponent->MaxStamina, NewSprintComponent->MaxStamina);
+	}
+
+	if (HotbarWidget && NewInventoryComp)
+	{
+		HotbarWidget->InitializeHotbar(NewInventoryComp);
+	}
+}
+
+void UGameHUDWidget::OnGASHealthUpdate(float CurrentHealth, float MaxHealth)
+{
+	OnHealthUpdate(CurrentHealth, MaxHealth);
 }
 
 void UGameHUDWidget::OnHealthUpdate(float CurrentHealth, float MaxHealth) 

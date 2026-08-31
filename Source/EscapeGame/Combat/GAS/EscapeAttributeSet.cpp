@@ -67,4 +67,10 @@ void UEscapeAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 			OwningASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Executable);
 		}
 	}
+
+	if (Data.EvaluatedData.Attribute == GetHealthAttribute() ||
+		Data.EvaluatedData.Attribute == GetMaxHealthAttribute())
+	{
+		OnHealthChanged.Broadcast(GetHealth(), GetMaxHealth());
+	}
 }
