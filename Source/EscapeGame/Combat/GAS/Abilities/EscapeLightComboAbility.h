@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/ObjectKey.h"
 #include "Combat/GAS/EscapeGameplayAbility.h"
 #include "EscapeLightComboAbility.generated.h"
 
