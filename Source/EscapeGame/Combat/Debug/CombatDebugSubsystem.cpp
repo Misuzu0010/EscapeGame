@@ -58,6 +58,13 @@ void UCombatDebugSubsystem::ClearEvents()
 	RecentEvents.Reset();
 }
 
+void UCombatDebugSubsystem::UpdateEncounterState(const FString& PhaseName, int32 WaveIndex, int32 ActiveActorCount)
+{
+	PerformanceSnapshot.EncounterPhase = PhaseName;
+	PerformanceSnapshot.EncounterWaveIndex = WaveIndex;
+	PerformanceSnapshot.ActiveEncounterActorCount = FMath::Max(0, ActiveActorCount);
+}
+
 void UCombatDebugSubsystem::SamplePerformance()
 {
 	const float DeltaSeconds = FApp::GetDeltaTime();

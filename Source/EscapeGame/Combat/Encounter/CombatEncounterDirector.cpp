@@ -83,6 +83,13 @@ void UCombatEncounterDirector::StartNextWave()
 
 	SpawnedWaveActors.Reset();
 	OnWaveChanged.Broadcast(CurrentWaveIndex);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->UpdateEncounterState(TEXT("Phase1_Waves"), CurrentWaveIndex, SpawnedWaveActors.Num());
+		}
+	}
 	SpawnCurrentWave();
 }
 
@@ -109,6 +116,10 @@ void UCombatEncounterDirector::SpawnCurrentWave()
 		{
 			SpawnedWaveActors.Add(SpawnedActor);
 		}
+	}
+	if (UCombatDebugSubsystem* DebugSubsystem = GetWorld()->GetSubsystem<UCombatDebugSubsystem>())
+	{
+		DebugSubsystem->UpdateEncounterState(TEXT("Phase1_Waves"), CurrentWaveIndex, SpawnedWaveActors.Num());
 	}
 }
 
@@ -283,6 +294,16 @@ void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
 
 	CurrentPhase = NewPhase;
 	OnPhaseChanged.Broadcast(NewPhase);
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->UpdateEncounterState(
+				UEnum::GetValueAsString(NewPhase),
+				CurrentWaveIndex,
+				SpawnedWaveActors.Num() + (IsValid(BossActor) ? 1 : 0));
+		}
+	}
 }
 
 bool UCombatEncounterDirector::HasAliveWaveActors() const

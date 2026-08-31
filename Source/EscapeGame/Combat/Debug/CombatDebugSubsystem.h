@@ -49,6 +49,18 @@ struct ESCAPEGAME_API FCombatDebugPerformanceSnapshot
 	/** 当前缓存的最近事件数量。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
 	int32 RecentEventCount = 0;
+
+	/** 当前遭遇阶段名称。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	FString EncounterPhase;
+
+	/** 当前波次索引；无波次时为 INDEX_NONE。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	int32 EncounterWaveIndex = INDEX_NONE;
+
+	/** 当前遭遇中仍被导演追踪的活跃敌人数。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	int32 ActiveEncounterActorCount = 0;
 };
 
 /**
@@ -94,6 +106,9 @@ public:
 	/** 清空事件历史。 */
 	UFUNCTION(BlueprintCallable, Category = "Combat|Debug")
 	void ClearEvents();
+
+	/** 由 EncounterDirector 写入阶段、波次和活跃敌人数快照。 */
+	void UpdateEncounterState(const FString& PhaseName, int32 WaveIndex, int32 ActiveActorCount);
 
 protected:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
