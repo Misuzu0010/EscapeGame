@@ -33,7 +33,14 @@ bool UEscapePowerAttackAbility::CanActivateAbility(
 	}
 
 	const UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
-	return ASC && ASC->HasMatchingGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+	if (!ASC || !ASC->HasMatchingGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady))
+	{
+		return false;
+	}
+
+	const AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	const UCombatTargetingComponent* Targeting = Character ? Character->GetCombatTargetingComponent() : nullptr;
+	return Targeting && IsValid(Targeting->GetCurrentTarget());
 }
 
 void UEscapePowerAttackAbility::ActivateAbility(
