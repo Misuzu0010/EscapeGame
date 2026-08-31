@@ -6,6 +6,8 @@
 #include "GameFramework/CharacterMovementComponent.h" 
 #include "Character/Components/StateMachineComponent.h" 
 #include"TimerManager.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
 // ========================
 
 // Sets default values for this component's properties
@@ -74,6 +76,8 @@ void USprintComponent::BeginPlay()
 	{
 		MovementComp = OwnerCharacter->GetCharacterMovement();
 		StateMachine = OwnerCharacter->FindComponentByClass<UStateMachineComponent>();
+		AbilitySystemComponent = OwnerCharacter->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		AbilityAttributeSet = OwnerCharacter->FindComponentByClass<UEscapeAttributeSet>();
 		// 🚨 硬核 Debug 拦截：如果组件挂载失败，立刻在控制台高亮报错
 		ensureMsgf(StateMachine, TEXT("香子兰警报：角色身上找不到状态机组件喵！"));
 		if (!MovementComp)
@@ -84,7 +88,11 @@ void USprintComponent::BeginPlay()
 		{
 			UE_LOG(LogTemp, Warning, TEXT("SprintComponent 初始化警告：Owner=%s 没有 StateMachineComponent。"), *GetNameSafe(OwnerCharacter));
 		}
-		CurrentStamina = MaxStamina;
+		CurrentStamina = AbilityAttributeSet ? AbilityAttributeSet->GetStamina() : MaxStamina;
+		if (AbilityAttributeSet)
+		{
+			MaxStamina = AbilityAttributeSet->GetMaxStamina();
+		}
 		// 【核心修复】：刚开局时，必须主动触发一次多播代理广播，让 UI 刷新显示体力值！
 		ApplyStaminaChange();
 
@@ -116,6 +124,10 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 			*GetNameSafe(StateMachine));
 		return;
 	}
+	if (AbilityAttributeSet)
+	{
+		SyncStaminaFromGAS();
+	}
 	float OldStamina = CurrentStamina;
 
 	// 1. 体力耗尽检测
@@ -145,7 +157,7 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	
 	if (bIsActurallySprinting) 
 	{
-		CurrentStamina -= StaminaConsumeRate * DeltaTime;
+		StaminaChange(-StaminaConsumeRate * DeltaTime);
 		StaminaRegenDelay = MaxStaminaRegenDelay;
 		//MovementComp->MaxWalkSpeed = SprintSpeed * CurrentBuffMultiplier;
 		
@@ -162,7 +174,7 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 			if (StaminaRegenDelay > 0.0f) StaminaRegenDelay -= DeltaTime;
 			else 
 			{
-				if (CurrentStamina < MaxStamina) CurrentStamina += StaminaRegenRate * DeltaTime;
+				if (CurrentStamina < MaxStamina) StaminaChange(StaminaRegenRate * DeltaTime);
 				if (CurrentStamina > 10.0f) bStaminaDrained = false;
 			}
 		}
@@ -224,7 +236,14 @@ float USprintComponent::GetCurrentStamina() const
 }
 void USprintComponent::StaminaChange(float Delta)
 {
-	// ...
+	if (AbilitySystemComponent && AbilityAttributeSet)
+	{
+		AbilitySystemComponent->ApplyModToAttribute(
+			UEscapeAttributeSet::GetStaminaAttribute(), EGameplayModOp::Additive, Delta);
+		SyncStaminaFromGAS();
+		return;
+	}
+
 	CurrentStamina += Delta;
 	if (CurrentStamina > MaxStamina)
 	{
@@ -238,9 +257,31 @@ void USprintComponent::StaminaChange(float Delta)
 
 void USprintComponent::ApplyMaxChange(float Delta)
 {
-	// ...
+	if (AbilitySystemComponent && AbilityAttributeSet)
+	{
+		AbilitySystemComponent->ApplyModToAttribute(
+			UEscapeAttributeSet::GetMaxStaminaAttribute(), EGameplayModOp::Additive, Delta);
+		SyncStaminaFromGAS();
+		return;
+	}
+
 	MaxStamina += Delta;
 	if (MaxStamina < 0.0f)MaxStamina = 0.0f;
+	if (OnStaminaChanged.IsBound())
+	{
+		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
+	}
+}
+
+void USprintComponent::SyncStaminaFromGAS()
+{
+	if (!AbilityAttributeSet)
+	{
+		return;
+	}
+
+	MaxStamina = AbilityAttributeSet->GetMaxStamina();
+	CurrentStamina = FMath::Clamp(AbilityAttributeSet->GetStamina(), 0.f, MaxStamina);
 	if (OnStaminaChanged.IsBound())
 	{
 		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);

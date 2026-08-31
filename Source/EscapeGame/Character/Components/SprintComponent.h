@@ -89,6 +89,14 @@ public:
 public:
     float CurrentStamina;
 
+	/** GAS 战斗属性组件；有效时作为 Stamina 唯一数据源。 */
+	UPROPERTY()
+	class UEscapeAbilitySystemComponent* AbilitySystemComponent;
+
+	/** GAS 属性集合缓存，用于读取和写入 Stamina。 */
+	UPROPERTY()
+	class UEscapeAttributeSet* AbilityAttributeSet;
+
     bool bSprintRequested=false; // 玩家是否按下了 Shift
 
 	bool bIsActurallySprinting=false; // 实际是否在冲刺
@@ -117,6 +125,9 @@ public:
     FTimerHandle TimerHandle_Buff;
 
     void StartSpeedBuff(float Duration, float Multiplier);
+
+	/** 将 GAS Stamina 同步到旧字段和兼容 UI 委托。 */
+	void SyncStaminaFromGAS();
 
     bool ReturnSprintState() const{ return bIsActurallySprinting; }
 };
