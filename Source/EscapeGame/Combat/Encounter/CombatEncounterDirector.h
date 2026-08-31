@@ -54,6 +54,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3", meta = (ClampMin = "0.0"))
 	float Phase3TransitionInvulnerabilityDuration = 2.0f;
 
+	/** 阶段三 Boss 是否继续保留霸体；默认只在转阶段期间使用霸体。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3")
+	bool bKeepPhase3SuperArmor = false;
+
 	/** 当前遭遇阶段变化事件。 */
 	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
 	FOnEncounterPhaseChanged OnPhaseChanged;
@@ -125,6 +129,9 @@ private:
 
 	/** 是否已经触发过阶段三。 */
 	bool bBossPhase3Triggered = false;
+
+	/** 转阶段期间是否暂停了 Boss Brain。 */
+	bool bBossBrainPausedForTransition = false;
 
 	/** 转阶段无敌结束计时器。 */
 	FTimerHandle BossPhase3TransitionTimerHandle;

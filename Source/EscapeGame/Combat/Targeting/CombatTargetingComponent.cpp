@@ -3,6 +3,7 @@
 #include "AbilitySystemInterface.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Interfaces/EscapeCombatDamageable.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
@@ -171,7 +172,7 @@ TArray<AActor*> UCombatTargetingComponent::GatherValidTargets() const
 
 bool UCombatTargetingComponent::IsValidTarget(AActor* Candidate) const
 {
-	if (!IsValid(Candidate) || Candidate == GetOwner())
+	if (!IsValid(Candidate) || Candidate == GetOwner() || !Candidate->Implements<UEscapeCombatDamageable>())
 	{
 		return false;
 	}

@@ -3,6 +3,9 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Interfaces/EscapeCombatDamageable.h"
+#include "AIController.h"
+#include "BehaviorTree/BlackboardComponent.h"
 
 UEscapeBossAttackAbility::UEscapeBossAttackAbility()
 {
@@ -102,6 +105,41 @@ void UEscapeBossAttackAbility::HandleMontageCancelled()
 
 void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone)
 {
-	UE_LOG(LogTemp, VeryVerbose, TEXT("Boss Attack Trace 请求：Bone=%s Damage=%.2f PostureDamage=%.2f。"),
-		*DamageSourceBone.ToString(), Damage, PostureDamage);
+	if (!bAttackTraceWindowActive)
+	{
+		return;
+	}
+
+	AActor* BossActor = GetEscapeAvatarActor();
+	APawn* BossPawn = Cast<APawn>(BossActor);
+	AAIController* AIController = BossPawn ? Cast<AAIController>(BossPawn->GetController()) : nullptr;
+	AActor* TargetActor = nullptr;
+	if (AIController && AIController->GetBlackboardComponent())
+	{
+		TargetActor = Cast<AActor>(AIController->GetBlackboardComponent()->GetValueAsObject(TEXT("TargetActor")));
+	}
+	if (!IsValid(TargetActor) || !TargetActor->Implements<UEscapeCombatDamageable>())
+	{
+		return;
+	}
+
+	IAbilitySystemInterface* TargetInterface = Cast<IAbilitySystemInterface>(TargetActor);
+	UEscapeAbilitySystemComponent* TargetASC = TargetInterface
+		? Cast<UEscapeAbilitySystemComponent>(TargetInterface->GetAbilitySystemComponent())
+		: nullptr;
+	UEscapeAbilitySystemComponent* OwnerASC = GetEscapeAbilitySystemComponent();
+	if (!OwnerASC || !TargetASC)
+	{
+		return;
+	}
+
+	if (OwnerASC->ApplyCombatEffectToTarget(TargetASC, Damage, PostureDamage, 0.f))
+	{
+		FEscapeCombatHitResolvedData HitData;
+		HitData.TargetActor = TargetActor;
+		HitData.ActionTag = AbilityTag;
+		HitData.DamageResult.bApplied = true;
+		HitData.DamageResult.ActualDamage = Damage;
+		OwnerASC->NotifyCombatHitResolved(HitData);
+	}
 }

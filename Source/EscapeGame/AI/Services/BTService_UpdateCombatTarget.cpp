@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Interfaces/EscapeCombatDamageable.h"
 
 UBTService_UpdateCombatTarget::UBTService_UpdateCombatTarget()
 {
@@ -41,7 +42,7 @@ void UBTService_UpdateCombatTarget::TickNode(UBehaviorTreeComponent& OwnerComp, 
 			}
 
 			const APawn* CandidatePawn = Cast<APawn>(Candidate);
-			if (!CandidatePawn || !CandidatePawn->IsPlayerControlled())
+			if (!CandidatePawn || !CandidatePawn->IsPlayerControlled() || !Candidate->Implements<UEscapeCombatDamageable>())
 			{
 				continue;
 			}

@@ -6,6 +6,9 @@
 #include "Abilities/GameplayAbility.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
+#include "AIController.h"
+#include "BrainComponent.h"
+#include "GameFramework/Pawn.h"
 #include "Engine/World.h"
 
 UCombatEncounterDirector::UCombatEncounterDirector()
@@ -136,9 +139,21 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 			EnterBossPhase3();
 		}
 	}
-	else if (CurrentPhase == ECombatEncounterPhase::Phase3_BossEnraged && !IsValid(BossActor))
+	else if (CurrentPhase == ECombatEncounterPhase::Phase3_BossEnraged)
 	{
-		SetPhase(ECombatEncounterPhase::Completed);
+		if (!IsValid(BossActor))
+		{
+			SetPhase(ECombatEncounterPhase::Completed);
+		}
+		else if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+		{
+			const UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent());
+			const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
+			if (Attributes && Attributes->GetHealth() <= 0.f)
+			{
+				SetPhase(ECombatEncounterPhase::Completed);
+			}
+		}
 	}
 }
 
@@ -178,6 +193,18 @@ void UCombatEncounterDirector::EnterBossPhase3()
 	}
 
 	bBossPhase3Triggered = true;
+	if (APawn* BossPawn = Cast<APawn>(BossActor))
+	{
+		if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
+		{
+			if (AIController->GetBrainComponent())
+			{
+				AIController->GetBrainComponent()->PauseLogic(TEXT("Boss phase transition"));
+				bBossBrainPausedForTransition = true;
+			}
+			AIController->StopMovement();
+		}
+	}
 	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
 	{
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
@@ -224,7 +251,26 @@ void UCombatEncounterDirector::FinishBossPhase3Transition()
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
 		{
 			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+			if (!bKeepPhase3SuperArmor)
+			{
+				ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
+			}
 		}
+	}
+
+	if (bBossBrainPausedForTransition)
+	{
+		if (APawn* BossPawn = Cast<APawn>(BossActor))
+		{
+			if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
+			{
+			if (AIController->GetBrainComponent())
+			{
+					AIController->GetBrainComponent()->ResumeLogic(TEXT("Boss phase transition complete"));
+				}
+			}
+		}
+		bBossBrainPausedForTransition = false;
 	}
 }
 
