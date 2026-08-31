@@ -289,12 +289,27 @@ bool UCombatEncounterDirector::HasAliveWaveActors() const
 {
 	for (const TObjectPtr<AActor>& Actor : SpawnedWaveActors)
 	{
-		if (IsValid(Actor))
+		if (IsWaveActorAlive(Actor))
 		{
 			return true;
 		}
 	}
 	return false;
+}
+
+bool UCombatEncounterDirector::IsWaveActorAlive(AActor* Actor) const
+{
+	if (!IsValid(Actor))
+	{
+		return false;
+	}
+
+	const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(Actor);
+	const UEscapeAbilitySystemComponent* ASC = AbilityInterface
+		? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
+		: nullptr;
+	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
+	return !Attributes || Attributes->GetHealth() > 0.f;
 }
 
 void UCombatEncounterDirector::ClearSpawnedActors()

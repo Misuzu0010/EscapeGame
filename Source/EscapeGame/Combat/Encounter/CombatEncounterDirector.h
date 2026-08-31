@@ -103,6 +103,7 @@ private:
 	void FinishBossPhase3Transition();
 	void SetPhase(ECombatEncounterPhase NewPhase);
 	bool HasAliveWaveActors() const;
+	bool IsWaveActorAlive(AActor* Actor) const;
 	void ClearSpawnedActors();
 
 	/** 当前阶段。 */
