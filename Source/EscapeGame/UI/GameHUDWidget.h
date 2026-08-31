@@ -33,6 +33,8 @@ public:
 
 
 protected:
+	virtual void NativeDestruct() override;
+
 	//变量名称必须要和UI设计器中的控件名称一致
 	UPROPERTY(meta=(BindWidget))
 	UProgressBar* HealthProgressBar;
@@ -64,5 +66,6 @@ private:
 
 	TWeakObjectPtr<UAttributeComponent>AttributeCompRef;
 	TWeakObjectPtr<UEscapeAttributeSet> AttributeSetRef;
+	TWeakObjectPtr<USprintComponent> SprintComponentRef;
 	
 };
