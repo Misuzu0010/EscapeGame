@@ -3,6 +3,8 @@
 #include "AbilitySystemInterface.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Combat/Debug/CombatDebugSubsystem.h"
+#include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/PlayerController.h"
@@ -25,6 +27,17 @@ void UCombatTargetingComponent::BeginPlay()
 			0.1f,
 			true);
 	}
+}
+
+void UCombatTargetingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ValidationTimerHandle);
+	}
+
+	CurrentTarget = nullptr;
+	Super::EndPlay(EndPlayReason);
 }
 
 void UCombatTargetingComponent::ToggleLock()
@@ -225,5 +238,16 @@ void UCombatTargetingComponent::SetCurrentTarget(AActor* NewTarget)
 
 	CurrentTarget = NewTarget;
 	LastVisibleTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->RecordCombatEvent(TEXT("TargetChanged"), GetOwner(), CurrentTarget);
+			if (DebugSubsystem->bDrawTargeting && CurrentTarget)
+			{
+				DrawDebugLine(World, GetOwner()->GetActorLocation(), CurrentTarget->GetActorLocation(), FColor::Green, false, 0.2f, 0, 2.f);
+			}
+		}
+	}
 	OnTargetChanged.Broadcast(CurrentTarget);
 }
