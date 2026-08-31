@@ -86,4 +86,7 @@ private:
 	/** 当前段实际播放的 Montage Task。 */
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> MontageTask;
+
+	/** 当前段已命中的目标，防止同一动作重复造成伤害。 */
+	TSet<TObjectKey<AActor>> HitActorsThisAction;
 };

@@ -4,6 +4,13 @@
 #include "Character/Animation/CharacterAnimData.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Combat/EscapeCombatType.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
+#include "Character/EscapeGameCharacter.h"
+#include "Interfaces/EscapeCombatDamageable.h"
+#include "AbilitySystemInterface.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 
 UEscapeLightComboAbility::UEscapeLightComboAbility()
 {
@@ -27,6 +34,7 @@ void UEscapeLightComboAbility::ActivateAbility(
 	}
 
 	CurrentSegmentIndex = 0;
+	HitActorsThisAction.Reset();
 	bBufferedLightInput = false;
 	bComboWindowActive = false;
 
@@ -66,6 +74,7 @@ void UEscapeLightComboAbility::EndAbility(
 	}
 
 	CurrentSegmentIndex = 0;
+	HitActorsThisAction.Reset();
 	bBufferedLightInput = false;
 	bComboWindowActive = false;
 
@@ -132,6 +141,7 @@ void UEscapeLightComboAbility::FinishComboSegment()
 	{
 		bBufferedLightInput = false;
 		++CurrentSegmentIndex;
+		HitActorsThisAction.Reset();
 		if (StartComboSegment(CurrentSegmentIndex))
 		{
 			return;
@@ -196,9 +206,73 @@ void UEscapeLightComboAbility::HandleCombatWindowEnd(FGameplayTag WindowTag)
 
 void UEscapeLightComboAbility::HandleCombatTraceRequested(FName DamageSourceBone)
 {
-	UE_LOG(LogTemp, VeryVerbose, TEXT("LightCombo Trace 请求：SegmentIndex=%d，Bone=%s。"),
-		CurrentSegmentIndex,
-		*DamageSourceBone.ToString());
+	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	UEscapeAbilitySystemComponent* OwnerASC = GetEscapeAbilitySystemComponent();
+	if (!Character || !OwnerASC || !CombatData || !GetWorld())
+	{
+		return;
+	}
+
+	const FGameplayTag SegmentTags[] = { EscapeGameplayTags::Action_Combat_Light_1, EscapeGameplayTags::Action_Combat_Light_2, EscapeGameplayTags::Action_Combat_Light_3, EscapeGameplayTags::Action_Combat_Light_4 };
+	const FCombatActionDefinition* ActionDefinition = CombatData->CombatActionMap.Find(SegmentTags[CurrentSegmentIndex]);
+	USkeletalMeshComponent* Mesh = Character->GetMesh();
+	if (!ActionDefinition || !Mesh)
+	{
+		return;
+	}
+
+	const FVector TraceStart = Mesh->DoesSocketExist(DamageSourceBone) ? Mesh->GetSocketLocation(DamageSourceBone) : Character->GetActorLocation();
+	const FVector TraceEnd = TraceStart + Character->GetActorForwardVector() * ActionDefinition->TraceDistance;
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(FMath::Max(0.f, ActionDefinition->TraceRadius));
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EscapeLightComboTrace), false, Character);
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	TArray<FHitResult> Hits;
+	if (!GetWorld()->SweepMultiByObjectType(Hits, TraceStart, TraceEnd, FQuat::Identity, ObjectParams, Shape, QueryParams))
+	{
+		return;
+	}
+
+	for (const FHitResult& Hit : Hits)
+	{
+		AActor* TargetActor = Hit.GetActor();
+		const TObjectKey<AActor> TargetKey(TargetActor);
+		if (!IsValid(TargetActor) || TargetActor == Character || !TargetActor->Implements<UEscapeCombatDamageable>() || HitActorsThisAction.Contains(TargetKey))
+		{
+			continue;
+		}
+
+		HitActorsThisAction.Add(TargetKey);
+		IAbilitySystemInterface* TargetInterface = Cast<IAbilitySystemInterface>(TargetActor);
+		UEscapeAbilitySystemComponent* TargetASC = TargetInterface ? Cast<UEscapeAbilitySystemComponent>(TargetInterface->GetAbilitySystemComponent()) : nullptr;
+		if (!TargetASC || TargetASC->TryHandleIncomingAttack(Character))
+		{
+			continue;
+		}
+
+		const UEscapeAttributeSet* BeforeAttributes = TargetASC->GetSet<UEscapeAttributeSet>();
+		const float OldHealth = BeforeAttributes ? BeforeAttributes->GetHealth() : 0.f;
+		if (!OwnerASC->ApplyCombatEffectToTarget(TargetASC, ActionDefinition->BaseDamage * ActionDefinition->DamageMultiplier, ActionDefinition->PostureDamage, 0.f))
+		{
+			continue;
+		}
+		const UEscapeAttributeSet* AfterAttributes = TargetASC->GetSet<UEscapeAttributeSet>();
+		if (!AfterAttributes)
+		{
+			continue;
+		}
+
+		FEscapeCombatHitResolvedData HitData;
+		HitData.TargetActor = TargetActor;
+		HitData.ActionTag = SegmentTags[CurrentSegmentIndex];
+		HitData.DamageResult.ActualDamage = FMath::Max(0.f, OldHealth - AfterAttributes->GetHealth());
+		HitData.DamageResult.bApplied = HitData.DamageResult.ActualDamage > 0.f;
+		HitData.DamageResult.bKilled = AfterAttributes->GetHealth() <= 0.f && OldHealth > 0.f;
+		if (HitData.DamageResult.bApplied)
+		{
+			OwnerASC->NotifyCombatHitResolved(HitData);
+		}
+	}
 }
 
 void UEscapeLightComboAbility::HandleCombatHitResolved(FEscapeCombatHitResolvedData HitData)
