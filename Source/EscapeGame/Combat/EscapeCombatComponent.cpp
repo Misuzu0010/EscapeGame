@@ -479,13 +479,15 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
                 DamageContext.TargetActor = HitActor;
                 DamageContext.HitLocation = Hit.ImpactPoint;
                 DamageContext.HitImpulse = Impulse;
-                DamageContext.ActionTag = RuntimeState.CurrentActionTag;
+	DamageContext.ActionTag = RuntimeState.CurrentActionTag;
 	DamageContext.DamageTypeTag = DamageTypeTag;
 	DamageContext.HitResult = Hit;
 
+	UEscapeAbilitySystemComponent* TargetASC = nullptr;
 	if (IAbilitySystemInterface* TargetAbilityInterface = Cast<IAbilitySystemInterface>(HitActor))
 	{
-		if (UEscapeAbilitySystemComponent* TargetASC = Cast<UEscapeAbilitySystemComponent>(TargetAbilityInterface->GetAbilitySystemComponent()))
+		TargetASC = Cast<UEscapeAbilitySystemComponent>(TargetAbilityInterface->GetAbilitySystemComponent());
+		if (TargetASC)
 		{
 			if (TargetASC->TryHandleIncomingAttack(OwnerChar))
 			{
@@ -1106,10 +1108,24 @@ void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FComb
             DamageResult.bKilled ? TEXT("true") : TEXT("false"));
     }
 
-    if (!DamageResult.bApplied)
-    {
-        return;
-    }
+	if (!DamageResult.bApplied)
+	{
+		return;
+	}
+
+	if (TargetASC && !DamageResult.bKilled && ActionDef.PostureDamage > 0.f)
+	{
+		UEscapeAbilitySystemComponent* OwnerASC = OwnerChar->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		if (!OwnerASC)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("架势伤害应用失败：攻击者 %s 没有 ASC。"), *GetNameSafe(OwnerChar));
+		}
+		else if (!OwnerASC->ApplyCombatEffectToTarget(TargetASC, 0.f, ActionDef.PostureDamage, 0.f))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("架势伤害应用失败：Attacker=%s Target=%s PostureDamage=%.2f。"),
+				*GetNameSafe(OwnerChar), *GetNameSafe(HitActor), ActionDef.PostureDamage);
+		}
+	}
 
     if (OwnerChar->Implements<UEscapeCombatAttacker>())
     {

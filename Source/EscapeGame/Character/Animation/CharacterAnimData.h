@@ -41,6 +41,10 @@ struct FCombatActionDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Damage")
 	float DamageMultiplier = 1.0f;
 
+	// 架势伤害，归零后目标进入可处决状态。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Damage", meta = (ClampMin = "0.0"))
+	float PostureDamage = 10.f;
+
 	// 击退力度 (可以用来实现击飞等效果，数值越大击退越远)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Physics")
 	float KnockbackImpulse = 600.f;
