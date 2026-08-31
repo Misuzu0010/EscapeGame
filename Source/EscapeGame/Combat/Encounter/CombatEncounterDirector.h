@@ -104,6 +104,7 @@ private:
 	void SetPhase(ECombatEncounterPhase NewPhase);
 	bool HasAliveWaveActors() const;
 	bool IsWaveActorAlive(AActor* Actor) const;
+	int32 CountAliveWaveActors() const;
 	void ClearSpawnedActors();
 
 	/** 当前阶段。 */

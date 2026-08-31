@@ -134,6 +134,17 @@ void UCombatEncounterDirector::SpawnCurrentWave()
 
 void UCombatEncounterDirector::CheckEncounterProgress()
 {
+	if (UWorld* World = GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->UpdateEncounterState(
+				UEnum::GetValueAsString(CurrentPhase),
+				CurrentWaveIndex,
+				CountAliveWaveActors() + (IsValid(BossActor) ? 1 : 0));
+		}
+	}
+
 	if (CurrentPhase == ECombatEncounterPhase::Phase1_Waves && !HasAliveWaveActors())
 	{
 		StartNextWave();
@@ -354,6 +365,19 @@ bool UCombatEncounterDirector::IsWaveActorAlive(AActor* Actor) const
 		: nullptr;
 	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
 	return !Attributes || Attributes->GetHealth() > 0.f;
+}
+
+int32 UCombatEncounterDirector::CountAliveWaveActors() const
+{
+	int32 AliveCount = 0;
+	for (const TObjectPtr<AActor>& Actor : SpawnedWaveActors)
+	{
+		if (IsWaveActorAlive(Actor))
+		{
+			++AliveCount;
+		}
+	}
+	return AliveCount;
 }
 
 void UCombatEncounterDirector::ClearSpawnedActors()
