@@ -18,6 +18,7 @@ bool UEscapeCombatTraceLibrary::SweepCombatTargets(
 		return false;
 	}
 
+	// 关闭复杂碰撞并忽略攻击者自身；对象查询只考虑 Pawn，减少无关场景命中。
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EscapeCombatTrace), false, IgnoredActor);
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);

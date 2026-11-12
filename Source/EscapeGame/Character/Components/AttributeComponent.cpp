@@ -48,6 +48,17 @@ void UAttributeComponent::ApplyHealthChange(float Delta)
 	
 }
 
+void UAttributeComponent::SynchronizeHealthMirror(float NewCurrentHealth, float NewMaxHealth)
+{
+	MaxHealth = FMath::Max(0.f, NewMaxHealth);
+	CurrentHealth = FMath::Clamp(NewCurrentHealth, 0.f, MaxHealth);
+
+	if (OnHealthChanged.IsBound())
+	{
+		OnHealthChanged.Broadcast(CurrentHealth, MaxHealth);
+	}
+}
+
 float UAttributeComponent::GetCurrentHealthPercent() const 
 {
 	return(MaxHealth > 0.0f) ? (CurrentHealth / MaxHealth) : 0.0f;

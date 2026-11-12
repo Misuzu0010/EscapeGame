@@ -6,12 +6,15 @@
 #include "Combat/GAS/EscapeCombatTraceLibrary.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Interfaces/EscapeCombatDamageable.h"
+#include "AbilitySystemInterface.h"
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 
 UEscapeBossAttackAbility::UEscapeBossAttackAbility()
 {
-	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_BossAttack);
+	FGameplayTagContainer AssetTags;
+	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_BossAttack);
+	SetAssetTags(AssetTags);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
@@ -38,6 +41,7 @@ void UEscapeBossAttackAbility::ActivateAbility(
 		return;
 	}
 
+	// 仅在 Ability 生命周期内接收该 Boss 动画发出的窗口与判定事件。
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatTraceRequested);
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowEnd);
@@ -129,6 +133,7 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		return;
 	}
 
+	// 攻击目标来自行为树维护的黑板键，Ability 本身不参与目标选择决策。
 	AActor* BossActor = GetEscapeAvatarActor();
 	APawn* BossPawn = Cast<APawn>(BossActor);
 	AAIController* AIController = BossPawn ? Cast<AAIController>(BossPawn->GetController()) : nullptr;
@@ -152,31 +157,45 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		return;
 	}
 
-	if (TargetASC->TryHandleIncomingAttack(BossActor))
-	{
-		return;
-	}
-
 	const FVector Start = BossActor->GetActorLocation();
 	const FVector ToTarget = TargetActor->GetActorLocation() - Start;
 	if (ToTarget.IsNearlyZero())
 	{
 		return;
 	}
+	const float TargetDistance = ToTarget.Size();
+	if (TraceDistance > 0.f && TargetDistance > TraceDistance)
+	{
+		return;
+	}
+	if (MaxTargetAngle < 180.f)
+	{
+		const FVector Forward = BossActor->GetActorForwardVector().GetSafeNormal2D();
+		const FVector DirectionToTarget = ToTarget.GetSafeNormal2D();
+		const float CosineLimit = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MaxTargetAngle, 0.f, 180.f)));
+		if (Forward.IsNearlyZero() || DirectionToTarget.IsNearlyZero() ||
+			FVector::DotProduct(Forward, DirectionToTarget) < CosineLimit)
+		{
+			return;
+		}
+	}
 
 	TArray<FHitResult> Hits;
 	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(
-		GetWorld(), BossActor, Start, TargetActor->GetActorLocation(), 70.f, Hits))
+		GetWorld(), BossActor, Start, TargetActor->GetActorLocation(), FMath::Max(0.f, TraceRadius), Hits))
 	{
 		return;
 	}
 
+	// Sweep 只用于确认黑板目标在当前攻击体积中，不对其他命中 Actor 造成范围伤害。
 	bool bTargetWasHit = false;
+	FHitResult TargetHit;
 	for (const FHitResult& Hit : Hits)
 	{
 		if (Hit.GetActor() == TargetActor)
 		{
 			bTargetWasHit = true;
+			TargetHit = Hit;
 			break;
 		}
 	}
@@ -185,6 +204,13 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		return;
 	}
 
+	// 距离、角度与 Sweep 均确认命中后才允许弹反，避免攻击尚未碰到目标就触发成功。
+	if (TargetASC->TryHandleIncomingAttack(BossActor, EscapeGameplayTags::Ability_Combat_BossAttack))
+	{
+		return;
+	}
+
+	// 根据 Effect 前后属性差构造实际结果，兼容无敌、Clamp 和零剩余架势等情况。
 	const UEscapeAttributeSet* TargetAttributes = TargetASC->GetSet<UEscapeAttributeSet>();
 	const float OldHealth = TargetAttributes ? TargetAttributes->GetHealth() : 0.f;
 	const float OldPosture = TargetAttributes ? TargetAttributes->GetPosture() : 0.f;
@@ -203,6 +229,23 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		HitData.DamageResult.bApplied = ActualHealthDamage > 0.f;
 		HitData.DamageResult.ActualDamage = ActualHealthDamage;
 		HitData.DamageResult.bKilled = TargetAttributes->GetHealth() <= 0.f && OldHealth > 0.f;
+		HitData.DamageResult.ActualPostureDamage = ActualPostureDamage;
+		HitData.DamageResult.bPostureDamageApplied = ActualPostureDamage > 0.f;
+
+		FCombatDamageContext DamageContext;
+		DamageContext.DamageValue = Damage;
+		DamageContext.PostureDamageValue = PostureDamage;
+		DamageContext.InstigatorActor = BossActor;
+		DamageContext.TargetActor = TargetActor;
+		DamageContext.ActionTag = AbilityTag;
+		DamageContext.HitSize = HitSize;
+		DamageContext.HitLocation = TargetHit.ImpactPoint;
+		DamageContext.HitResult = TargetHit;
+		if (DamageContext.HitLocation.IsNearlyZero())
+		{
+			DamageContext.HitLocation = TargetActor->GetActorLocation();
+		}
+		IEscapeCombatDamageable::Execute_RequestDamageReaction(TargetActor, DamageContext, HitData.DamageResult);
 		OwnerASC->NotifyCombatHitResolved(HitData);
 	}
 }

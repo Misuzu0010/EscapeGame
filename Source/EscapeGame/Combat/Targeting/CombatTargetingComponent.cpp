@@ -1,4 +1,5 @@
 #include "Combat/Targeting/CombatTargetingComponent.h"
+#include "Combat/Targeting/CombatTargetingMath.h"
 
 #include "AbilitySystemInterface.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
@@ -21,6 +22,7 @@ void UCombatTargetingComponent::BeginPlay()
 
 	if (UWorld* World = GetWorld())
 	{
+		// 锁定有效性无需逐帧检查，10 Hz 足以处理死亡、离距和遮挡。
 		World->GetTimerManager().SetTimer(
 			ValidationTimerHandle,
 			this,
@@ -59,12 +61,13 @@ void UCombatTargetingComponent::ClearLock()
 
 void UCombatTargetingComponent::CycleTarget(float Direction)
 {
-	if (!GetOwner() || !IsLocked())
+	if (!GetOwner() || !IsLocked() || !IsValid(CurrentTarget))
 	{
 		ToggleLock();
 		return;
 	}
 
+	// 以“角色到当前目标”为前方建立局部平面，Direction 决定只搜索左侧或右侧。
 	const FVector OwnerLocation = GetOwner()->GetActorLocation();
 	const FVector Forward = (CurrentTarget->GetActorLocation() - OwnerLocation).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
@@ -86,7 +89,9 @@ void UCombatTargetingComponent::CycleTarget(float Direction)
 			continue;
 		}
 
-		const float Score = 1.f - FVector::DotProduct(Forward, ToCandidate);
+		// 点积越大代表与当前目标方向越接近，因此 1-Dot 越小越优先。
+		const float Score = EscapeCombatTargetingMath::CalculateSideTargetScore(
+			FVector::DotProduct(Forward, ToCandidate));
 		if (Score < BestScore)
 		{
 			BestScore = Score;
@@ -102,11 +107,12 @@ void UCombatTargetingComponent::CycleTarget(float Direction)
 
 FVector UCombatTargetingComponent::GetTargetRelativeDirection(const FVector& WorldDirection) const
 {
-	if (!IsLocked())
+	if (!GetOwner() || !IsLocked() || !IsValid(CurrentTarget))
 	{
 		return WorldDirection.GetSafeNormal2D();
 	}
 
+	// 返回值 X/Y 分别表示朝向目标的前后分量和绕目标的左右分量。
 	const FVector ToTarget = (CurrentTarget->GetActorLocation() - GetOwner()->GetActorLocation()).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, ToTarget).GetSafeNormal();
 	const FVector Direction = WorldDirection.GetSafeNormal2D();
@@ -131,6 +137,7 @@ AActor* UCombatTargetingComponent::FindBestInitialTarget() const
 		}
 	}
 
+	// 镜头夹角权重大于距离，使准星附近目标优先于更近但偏离视线的目标。
 	const FVector ViewForward = ViewRotation.Vector();
 	AActor* BestTarget = nullptr;
 	float BestScore = TNumericLimits<float>::Max();
@@ -144,7 +151,7 @@ AActor* UCombatTargetingComponent::FindBestInitialTarget() const
 			continue;
 		}
 
-		const float Score = Angle * 10.f + Distance * 0.01f;
+		const float Score = EscapeCombatTargetingMath::CalculateInitialTargetScore(Angle, Distance);
 		if (Score < BestScore)
 		{
 			BestScore = Score;
@@ -177,6 +184,7 @@ bool UCombatTargetingComponent::IsValidTarget(AActor* Candidate) const
 		return false;
 	}
 
+	// 可受击接口只说明能接收战斗结果；GAS 接口和 Dead Tag 进一步保证目标仍可战斗。
 	const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(Candidate);
 	const UEscapeAbilitySystemComponent* ASC = AbilityInterface
 		? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
@@ -186,7 +194,9 @@ bool UCombatTargetingComponent::IsValidTarget(AActor* Candidate) const
 		return false;
 	}
 
-	return FVector::DistSquared(Candidate->GetActorLocation(), GetOwner()->GetActorLocation()) <= FMath::Square(FMath::Max(0.f, MaxLockDistance));
+	return EscapeCombatTargetingMath::IsWithinMaxDistanceSquared(
+		FVector::DistSquared(Candidate->GetActorLocation(), GetOwner()->GetActorLocation()),
+		MaxLockDistance);
 }
 
 bool UCombatTargetingComponent::IsTargetOccluded(AActor* Candidate) const
@@ -219,12 +229,14 @@ void UCombatTargetingComponent::ValidateCurrentTarget()
 		return;
 	}
 
+	// 短暂遮挡只更新时间差，不立即解锁，避免经过柱子等场景物体时锁定抖动。
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	if (!IsTargetOccluded(CurrentTarget))
 	{
 		LastVisibleTime = Now;
 	}
-	else if (Now - LastVisibleTime > FMath::Max(0.f, OcclusionGraceDuration))
+	else if (EscapeCombatTargetingMath::IsOcclusionGraceExpired(
+		Now, LastVisibleTime, OcclusionGraceDuration))
 	{
 		ClearLock();
 	}

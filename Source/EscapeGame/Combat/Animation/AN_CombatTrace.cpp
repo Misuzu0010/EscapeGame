@@ -11,6 +11,7 @@ void UAN_CombatTrace::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase
 		return;
 	}
 
+	// Notify 不直接做碰撞和伤害，只把动画中的判定时刻及 Socket 名转发给当前 Ability。
 	if (UEscapeAbilitySystemComponent* ASC = MeshComp->GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>())
 	{
 		ASC->NotifyAttackTrace(DamageSourceBone);

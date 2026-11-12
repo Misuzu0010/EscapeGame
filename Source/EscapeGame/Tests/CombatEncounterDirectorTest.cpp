@@ -9,6 +9,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FCombatEncounterDirectorDefaultsTest::RunTest(const FString& Parameters)
 {
+	// 不启动 World，仅验证 Director 的静态默认配置和初始终态。
 	UCombatEncounterDirector* Director = NewObject<UCombatEncounterDirector>();
 	if (!TestNotNull(TEXT("CombatEncounterDirector 应能被 UObject 工厂创建。"), Director))
 	{
@@ -29,6 +30,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FCombatEncounterWaveDefinitionDefaultsTest::RunTest(const FString& Parameters)
 {
+	// 锁定空波次的默认值，避免未配置数据意外生成实体或关闭 VFX 压力负载。
 	FCombatWaveDefinition Wave;
 	TestEqual(TEXT("默认波次数量应为 0。"), Wave.SpawnCount, 0);
 	TestEqual(TEXT("默认生成间隔应为 0。"), Wave.SpawnInterval, 0.f);

@@ -13,6 +13,7 @@ namespace EscapeGameplayTags
 
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Attacking, "Action.State.Attacking");
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Dodging, "Action.State.Dodging");
+    UE_DEFINE_GAMEPLAY_TAG(Action_State_Rolling, "Action.State.Rolling");
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Dead, "Action.State.Dead");
 
     UE_DEFINE_GAMEPLAY_TAG(Action_Combat_Light_1, "Action.Combat.Light.1");
@@ -22,11 +23,16 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Action_ChargedAttack_Release, "Action.ChargedAttack.Release");
     UE_DEFINE_GAMEPLAY_TAG(Action_Combat_Heavy_Charge, "Action.Combat.Heavy.Charge");
     UE_DEFINE_GAMEPLAY_TAG(Action_Combat_AirAttack, "Action.Combat.AirAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat, "Ability.Combat");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_LightCombo, "Ability.Combat.LightCombo");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_PowerAttack, "Ability.Combat.PowerAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Dodge, "Ability.Combat.Dodge");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Roll, "Ability.Combat.Roll");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_AirAttack, "Ability.Combat.AirAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Parry, "Ability.Combat.Parry");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Execution, "Ability.Combat.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Buff, "Ability.Combat.Buff");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_DrinkPotion, "Ability.Combat.DrinkPotion");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_BossAttack, "Ability.Combat.BossAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Combo, "Window.Combat.Combo");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeCancel, "Window.Combat.DodgeCancel");
@@ -56,6 +62,8 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fire, "Data.Damage.Fire");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Damage, "Data.SetByCaller.Damage");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureDamage, "Data.SetByCaller.PostureDamage");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureRecovery, "Data.SetByCaller.PostureRecovery");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_HealthRecovery, "Data.SetByCaller.HealthRecovery");
     UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_StaminaCost, "Data.SetByCaller.StaminaCost");
 	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_2, "Boss.Phase.2");
 	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_3, "Boss.Phase.3");

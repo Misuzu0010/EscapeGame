@@ -21,11 +21,11 @@ struct ESCAPEGAME_API FCombatWaveDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Wave", meta = (ClampMin = "0"))
 	int32 SpawnCount = 0;
 
-	/** 每个敌人之间的生成间隔，单位为秒。0 表示同一时刻生成。 */
+	/** 分批生成间隔，单位为秒；非正数时同帧生成整波敌人。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Wave", meta = (ClampMin = "0.0"))
 	float SpawnInterval = 0.f;
 
-	/** 是否启用本波配置的命中特效和死亡特效负载。 */
+	/** 本波是否期望启用命中/死亡特效负载；当前仅保存配置，需由敌人或特效系统接入。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Wave")
 	bool bEnableVFX = true;
 };

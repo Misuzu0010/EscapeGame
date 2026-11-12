@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "BehaviorTree/BTService.h"
-#include "BehaviorTree/Blackboard/BlackboardKeySelector.h"
+#include "BehaviorTree/BehaviorTreeTypes.h"
 #include "BTService_UpdateCombatTarget.generated.h"
 
 /**
@@ -30,5 +30,6 @@ public:
 	float MaxTargetDistance = 3000.f;
 
 protected:
+	/** 按服务间隔搜索最近的有效玩家并更新目标与距离黑板键。 */
 	virtual void TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds) override;
 };

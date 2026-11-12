@@ -1,0 +1,40 @@
+<h2>任务总览：左侧列表 + 右侧详情</h2>
+<p class="subtitle">基于参考图与现有 QuestJournal 资源的结构草图。右侧保留 WBP_QuestTracker 的任务标题、描述、状态和目标列表视觉层级。</p>
+
+<div class="mockup">
+  <div class="mockup-header">WBP_QuestJournal · 16:9 参考布局</div>
+  <div class="mockup-body" style="min-height:520px;background:linear-gradient(135deg,#101821,#1d0a12);color:#d8faff;padding:24px;font-family:system-ui">
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #b42b3d;padding:0 10px 14px;color:#45e9f2">
+      <strong style="font-size:22px">任务日志</strong><span>任务总览 · ESC 关闭</span>
+    </div>
+    <div style="display:grid;grid-template-columns:42% 1fr;gap:28px;padding:25px 18px">
+      <section style="border-right:4px solid #f04b56;padding-right:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;color:#ffd34d"><strong>进行中任务</strong><span>8 项</span></div>
+        <div style="height:370px;overflow:hidden;padding-right:8px">
+          <div style="border:2px solid #e7a91a;background:#352a17;padding:14px;margin-bottom:9px;box-shadow:inset -6px 0 #ffd332"><strong style="color:#40eaf1">一天用来希望</strong><br><span style="color:#ddd">在李德联系你之前找点事情做。</span></div>
+          <div style="border:1px solid #7d3c29;background:#160f15;padding:14px;margin-bottom:9px"><strong style="color:#40eaf1">话事</strong><br><span style="color:#aaa">和汉兹先生见面。</span></div>
+          <div style="border:1px solid #7d3c29;background:#160f15;padding:14px;margin-bottom:9px"><strong style="color:#40eaf1">死城</strong><br><span style="color:#aaa">前往来生。</span></div>
+          <div style="border:1px solid #7d3c29;background:#160f15;padding:14px;margin-bottom:9px"><strong style="color:#40eaf1">荒街老友</strong><br><span style="color:#aaa">和竹村见面。</span></div>
+          <div style="border:1px solid #7d3c29;background:#160f15;padding:14px"><strong style="color:#40eaf1">都是福报</strong><br><span style="color:#aaa">前往布丽在夜之城的公寓。</span></div>
+        </div>
+        <div style="height:6px;background:linear-gradient(90deg,#c32537 74%,#47121a 74%);margin:16px 4px"></div>
+      </section>
+      <section>
+        <div style="font-size:25px;font-weight:700;color:#ff5360;border-bottom:1px solid #82303a;padding-bottom:12px">一天用来希望</div>
+        <div style="margin-top:16px;border:1px solid #6c2831;padding:14px;color:#45e9f2">◈　在李德联系你之前找点事情做。</div>
+        <p style="font-size:18px;line-height:1.7;color:#f25258">终于……清净了。现在又只剩咱们俩了。也不知道这次会多久。</p>
+        <div style="margin:28px 0 12px;border-bottom:1px solid #82303a;padding-bottom:10px;text-align:center;font-size:21px;font-weight:700">任务目标 <span style="color:#45e9f2">（复用 WBP_QuestTracker 的目标区域）</span></div>
+        <div style="border:1px solid #6c2831;padding:14px;color:#45e9f2">☑　前往目标地点　0 / 1</div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="options">
+  <div class="option" data-choice="select-detail" onclick="toggleSelect(this)">
+    <div class="letter">A</div><div class="content"><h3>列表点击只查看详情（推荐）</h3><p>点击左侧任务仅切换右侧展示内容；追踪状态不改变。需要让 QuestTracker 支持接收指定任务的显示数据。</p></div>
+  </div>
+  <div class="option" data-choice="track-detail" onclick="toggleSelect(this)">
+    <div class="letter">B</div><div class="content"><h3>列表点击同时设为追踪</h3><p>右侧仍可直接复用当前 Tracker 的读取方式，但点击会改变 HUD 当前追踪任务，语义更强。</p></div>
+  </div>
+</div>

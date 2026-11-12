@@ -111,21 +111,28 @@ public:
 	void UpdateEncounterState(const FString& PhaseName, int32 WaveIndex, int32 ActiveActorCount);
 
 protected:
+	/** WorldSubsystem 初始化时启动低频性能采样。 */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	/** WorldSubsystem 释放时停止采样并清空事件。 */
 	virtual void Deinitialize() override;
 
 private:
+	/** 低频刷新帧率、帧时间和世界中 ASC 数量。 */
 	void SamplePerformance();
+	/** 将事件缓存裁剪到上限，避免调试数据持续增长。 */
 	void PruneInvalidEvents();
 
 	/** 最近事件最大缓存数量。 */
 	static constexpr int32 MaxRecentEventCount = 32;
 
+	/** 按时间顺序保存、具有固定数量上限的最近战斗事件缓存。 */
 	UPROPERTY(Transient)
 	TArray<FCombatDebugEvent> RecentEvents;
 
+	/** 最近一次低频性能采样与遭遇状态的组合快照。 */
 	UPROPERTY(Transient)
 	FCombatDebugPerformanceSnapshot PerformanceSnapshot;
 
+	/** 驱动性能快照低频刷新的计时器句柄。 */
 	FTimerHandle PerformanceTimerHandle;
 };

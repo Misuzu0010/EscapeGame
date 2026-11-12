@@ -1,0 +1,455 @@
+{
+  "backup": "D:\\unreal project\\EscapeGame\\Saved\\InventoryUIBackups\\20261112-102143-surface-source",
+  "textures": [
+    {
+      "name": "T_action_close_disabled.png",
+      "size": [
+        213,
+        55
+      ],
+      "removed_alpha_pixels": 3,
+      "sha256": "09c601632f4f950481953a9694ab96afe0ca15978fa778a23e88f20b6b35b3b9"
+    },
+    {
+      "name": "T_action_close_hover.png",
+      "size": [
+        213,
+        55
+      ],
+      "removed_alpha_pixels": 10,
+      "sha256": "3232525fc7170f6c4a83a496b75e3b731a5e64e26ab58fae683b63ab613c9478"
+    },
+    {
+      "name": "T_action_close_normal.png",
+      "size": [
+        213,
+        56
+      ],
+      "removed_alpha_pixels": 11,
+      "sha256": "9f37817d6aa32f17d4c70ff6b7aa6bdc6f4b5813d17f55626f667dd6ab4b0e9b"
+    },
+    {
+      "name": "T_action_close_pressed.png",
+      "size": [
+        213,
+        55
+      ],
+      "removed_alpha_pixels": 7,
+      "sha256": "fcae7f6407362243f2fadee8698118368d1e27258febefec35dde439baf07147"
+    },
+    {
+      "name": "T_action_discard_disabled.png",
+      "size": [
+        214,
+        55
+      ],
+      "removed_alpha_pixels": 9,
+      "sha256": "f5eb77e012b45b3c69ad4df12d83d124219b897f5397ed9789dc1dfe1b75e153"
+    },
+    {
+      "name": "T_action_discard_hover.png",
+      "size": [
+        215,
+        56
+      ],
+      "removed_alpha_pixels": 7,
+      "sha256": "deeb3d3785cd06a9c9dd9f94a959c37bdd5f3af78c3405eebba946d9afd937a9"
+    },
+    {
+      "name": "T_action_discard_normal.png",
+      "size": [
+        215,
+        56
+      ],
+      "removed_alpha_pixels": 11,
+      "sha256": "a7fce424f7e9461e43866e45cf7ae57f0f80dd9ea2d65c4f82739c6342ff72c5"
+    },
+    {
+      "name": "T_action_discard_pressed.png",
+      "size": [
+        215,
+        55
+      ],
+      "removed_alpha_pixels": 5,
+      "sha256": "0940392aa5e413098deef41fd0c7e49f509b9912571f4fd1c4b49fde547b231b"
+    },
+    {
+      "name": "T_action_mark_disabled.png",
+      "size": [
+        229,
+        55
+      ],
+      "removed_alpha_pixels": 7,
+      "sha256": "3c548deb6f019f1ea3a9bed8fcbfad51e723bbc9296232b00efb74cf7932e7e4"
+    },
+    {
+      "name": "T_action_mark_hover.png",
+      "size": [
+        228,
+        55
+      ],
+      "removed_alpha_pixels": 10,
+      "sha256": "5e99f3036aab8f39aac408bd26ce1a2c405cd5f4f3200b705c4f1bc079f76e0f"
+    },
+    {
+      "name": "T_action_mark_normal.png",
+      "size": [
+        228,
+        56
+      ],
+      "removed_alpha_pixels": 12,
+      "sha256": "5b86c90831064814623f99a8a61134aa2ce87c8df8c989818cfe6686a118dd35"
+    },
+    {
+      "name": "T_action_mark_pressed.png",
+      "size": [
+        228,
+        56
+      ],
+      "removed_alpha_pixels": 16,
+      "sha256": "bf0b54da6279ddb65fabfdf6dd5fe04818a0d4cbd01ad1bb2f21bc112c0daa64"
+    },
+    {
+      "name": "T_action_sort_disabled.png",
+      "size": [
+        214,
+        55
+      ],
+      "removed_alpha_pixels": 5,
+      "sha256": "3f2a030e1a4e34712d230e4868625c7d7bc28bb3286219e30e22eaf055247c5c"
+    },
+    {
+      "name": "T_action_sort_hover.png",
+      "size": [
+        214,
+        56
+      ],
+      "removed_alpha_pixels": 10,
+      "sha256": "45f14bc64bbdfdb26b4da3c416b3cb292a74ec832b2fadb5b0fc158a3cfe5f00"
+    },
+    {
+      "name": "T_action_sort_normal.png",
+      "size": [
+        214,
+        56
+      ],
+      "removed_alpha_pixels": 11,
+      "sha256": "1c8a0f53acb3391000496f6fba4f5fbfcc1d078964947e52f1d68bd0510ff2d4"
+    },
+    {
+      "name": "T_action_sort_pressed.png",
+      "size": [
+        214,
+        55
+      ],
+      "removed_alpha_pixels": 7,
+      "sha256": "426018e8a2c9be9a2d02791b6f33a919ccfa057e84f5de41c100783060a705e7"
+    },
+    {
+      "name": "T_action_split_disabled.png",
+      "size": [
+        218,
+        55
+      ],
+      "removed_alpha_pixels": 8,
+      "sha256": "c2278dae42490d9c436ed6e159fb9db4a6b2d2b5ba0e28ea6cf8254bcdb5e52a"
+    },
+    {
+      "name": "T_action_split_hover.png",
+      "size": [
+        218,
+        56
+      ],
+      "removed_alpha_pixels": 7,
+      "sha256": "6ee384df74c56ed08b93f14696882ea6b162af98478be34b4ff7e627e5179863"
+    },
+    {
+      "name": "T_action_split_normal.png",
+      "size": [
+        218,
+        56
+      ],
+      "removed_alpha_pixels": 7,
+      "sha256": "564e224d38a598a8eb4c2c91eb11a0e4dfafeec14983890a87e01e39ff9f292d"
+    },
+    {
+      "name": "T_action_split_pressed.png",
+      "size": [
+        219,
+        55
+      ],
+      "removed_alpha_pixels": 15,
+      "sha256": "f6d40d024595f61f21c2fe0dd9298dca54615131ab7298a58a001781d05fa1db"
+    },
+    {
+      "name": "T_category_consumables_hover.png",
+      "size": [
+        181,
+        80
+      ],
+      "removed_alpha_pixels": 68,
+      "sha256": "75efa3d5761ed634753f5beb69de42d56899031be40e429dcf752a92254fbe69"
+    },
+    {
+      "name": "T_category_consumables_normal.png",
+      "size": [
+        181,
+        80
+      ],
+      "removed_alpha_pixels": 56,
+      "sha256": "552bbc89963ce8503a4f8e7830e5d5119f3ce8d9924a84864a827c9111dd2a4c"
+    },
+    {
+      "name": "T_category_consumables_selected.png",
+      "size": [
+        181,
+        80
+      ],
+      "removed_alpha_pixels": 267,
+      "sha256": "c24c45eb08d348dfad5190527174232d58bd45a32d7b4bf28ede2e5bdd5d1fad"
+    },
+    {
+      "name": "T_category_misc_hover.png",
+      "size": [
+        169,
+        80
+      ],
+      "removed_alpha_pixels": 61,
+      "sha256": "4d2a3b0da5ed6ac8dc5ead83fc559ec5cf16bc9e684ed818b7b8aac785ed0ff5"
+    },
+    {
+      "name": "T_category_misc_normal.png",
+      "size": [
+        169,
+        80
+      ],
+      "removed_alpha_pixels": 55,
+      "sha256": "afc529e023088d2ccb8180683e9d491d1094afbb08b09530937a014ec30600c4"
+    },
+    {
+      "name": "T_category_misc_selected.png",
+      "size": [
+        169,
+        80
+      ],
+      "removed_alpha_pixels": 250,
+      "sha256": "75da7e4a8883210d3106bcf7ba7ac90ab4aecc67e0028a3eb4a67ca13a3e923e"
+    },
+    {
+      "name": "T_category_quest_items_hover.png",
+      "size": [
+        176,
+        80
+      ],
+      "removed_alpha_pixels": 71,
+      "sha256": "d803eb8175de4412b9766b2d5860f5e8bb80e932b3741c26c2d093c9e51fe532"
+    },
+    {
+      "name": "T_category_quest_items_normal.png",
+      "size": [
+        176,
+        80
+      ],
+      "removed_alpha_pixels": 65,
+      "sha256": "e944885737b010f1cb42358f5c53ca489afe1c08d7de3d814d759f23a9ffc86b"
+    },
+    {
+      "name": "T_category_quest_items_selected.png",
+      "size": [
+        176,
+        80
+      ],
+      "removed_alpha_pixels": 381,
+      "sha256": "f2258b76cde32de81ed60163c291702a8f1742ed50ca4dc6a85e39564565c6f1"
+    },
+    {
+      "name": "T_category_upgrade_materials_hover.png",
+      "size": [
+        183,
+        80
+      ],
+      "removed_alpha_pixels": 66,
+      "sha256": "14606ec27497b871429964947ef57948a6614a7ccc8a58a398c20bbb7137eb9e"
+    },
+    {
+      "name": "T_category_upgrade_materials_normal.png",
+      "size": [
+        183,
+        80
+      ],
+      "removed_alpha_pixels": 53,
+      "sha256": "2f79b20db81ab88e3f0fd79a1c639e1a7aa906dea2c5fd47408270c2354b2797"
+    },
+    {
+      "name": "T_category_upgrade_materials_selected.png",
+      "size": [
+        183,
+        80
+      ],
+      "removed_alpha_pixels": 313,
+      "sha256": "38a0cee10344f76802d13bac319f3a577a5e766d01513c50982e4503228aa26a"
+    },
+    {
+      "name": "T_category_weapons_hover.png",
+      "size": [
+        181,
+        80
+      ],
+      "removed_alpha_pixels": 65,
+      "sha256": "7413ca5f45b664c2d190a0ae1f2ace03ecdb22e2e8e6d5adb827994251c8589a"
+    },
+    {
+      "name": "T_category_weapons_normal.png",
+      "size": [
+        181,
+        80
+      ],
+      "removed_alpha_pixels": 54,
+      "sha256": "4b92e7bccc9a0d07b5c439b8e1f881f046ac89e1644d0788b6c74fcba3462879"
+    },
+    {
+      "name": "T_category_weapons_selected.png",
+      "size": [
+        181,
+        80
+      ],
+      "removed_alpha_pixels": 328,
+      "sha256": "d5d6b32c83bd46577495acbc62b8c6c861d9c86759c31771088bccca3fe08f6c"
+    },
+    {
+      "name": "T_dropdown_locked.png",
+      "size": [
+        206,
+        40
+      ],
+      "removed_alpha_pixels": 18,
+      "sha256": "45569e6e062ab92ba1dbb38d1bc858af56aaa102473dd4aca9ffc707647e5710"
+    },
+    {
+      "name": "T_dropdown_rarity.png",
+      "size": [
+        207,
+        40
+      ],
+      "removed_alpha_pixels": 8,
+      "sha256": "b35b7d8fa8ce04e0643c4a14b0973765b6de353917cc9bdedab8f8c2e9154bd8"
+    },
+    {
+      "name": "T_dropdown_recent.png",
+      "size": [
+        206,
+        39
+      ],
+      "removed_alpha_pixels": 13,
+      "sha256": "245fa83d2c9bf60dc0731d0602da561506d1cfd607fde679c13d92c60285a89a"
+    },
+    {
+      "name": "T_dropdown_sort.png",
+      "size": [
+        207,
+        39
+      ],
+      "removed_alpha_pixels": 17,
+      "sha256": "b18267a0597e831abb883118ef85e5ab6f2d5fe03630b80ff063a3fb30d89157"
+    },
+    {
+      "name": "T_filter_button.png",
+      "size": [
+        60,
+        53
+      ],
+      "removed_alpha_pixels": 72,
+      "sha256": "88c98d82c20a5f10b01706ea74d6278dd6199b2813b72d1054a8055714e3a357"
+    },
+    {
+      "name": "T_search_field.png",
+      "size": [
+        373,
+        49
+      ],
+      "removed_alpha_pixels": 31,
+      "sha256": "8d9ddbd6a34080e5e952b63bb7c49f4f529c96eaf9ed2b8ffff033e5496f381b"
+    },
+    {
+      "name": "T_slot_frame_01_gold.png",
+      "size": [
+        122,
+        115
+      ],
+      "removed_alpha_pixels": 62,
+      "sha256": "0a5ad90af16c2c68b687f680ce17bb467b812c91470c3c216505586591498644"
+    },
+    {
+      "name": "T_slot_frame_02_silver.png",
+      "size": [
+        123,
+        115
+      ],
+      "removed_alpha_pixels": 174,
+      "sha256": "872d45d3d3c28c2501110c9e6317bc0b6fbb743512f1d73b3a6ecfab1bd1c9ac"
+    },
+    {
+      "name": "T_slot_frame_03_blue.png",
+      "size": [
+        131,
+        121
+      ],
+      "removed_alpha_pixels": 559,
+      "sha256": "d3931886172f7576ff1a94e3ebb523c12a574623cdbd290237cce3f5cb935584"
+    },
+    {
+      "name": "T_slot_frame_04_common.png",
+      "size": [
+        126,
+        120
+      ],
+      "removed_alpha_pixels": 18,
+      "sha256": "edfbb3c11ad327d356e73465c7d0131df4e06d005913c38830e4d48a729e81ce"
+    },
+    {
+      "name": "T_slot_frame_05_uncommon.png",
+      "size": [
+        127,
+        122
+      ],
+      "removed_alpha_pixels": 18,
+      "sha256": "ce1c5ea214fc30e2c8f5ee2fdf69493b39cf2232a8353799116cd651e1610730"
+    },
+    {
+      "name": "T_slot_frame_06_rare.png",
+      "size": [
+        127,
+        121
+      ],
+      "removed_alpha_pixels": 27,
+      "sha256": "2a61d2311831149c7c484b6a1cf4316d9596c6628800a550b1189b30921e8c5c"
+    },
+    {
+      "name": "T_slot_frame_07_epic.png",
+      "size": [
+        128,
+        122
+      ],
+      "removed_alpha_pixels": 17,
+      "sha256": "593f579f44ab083449a3a071d64840a4004592441755d7339c5873fd04808560"
+    },
+    {
+      "name": "T_slot_frame_08_legendary.png",
+      "size": [
+        128,
+        122
+      ],
+      "removed_alpha_pixels": 25,
+      "sha256": "b00dad3405995bf604a07807fca3be501b30ca2a9831215cf46e7d2a94172d93"
+    },
+    {
+      "name": "T_weight_bar.png",
+      "size": [
+        209,
+        27
+      ],
+      "removed_alpha_pixels": 45,
+      "sha256": "4bf7aeb71c2281c553fa02ea9235b7004bd8a7c11365153a92a45cb2f550b42d"
+    }
+  ]
+}

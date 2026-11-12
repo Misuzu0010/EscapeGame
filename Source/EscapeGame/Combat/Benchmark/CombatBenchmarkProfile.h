@@ -6,16 +6,22 @@
 UENUM(BlueprintType)
 enum class ECombatBenchmarkTier : uint8
 {
+	/** 固定生成 10 个敌人的轻量压力档。 */
 	Enemies10 UMETA(DisplayName = "10 敌人"),
+	/** 固定生成 30 个敌人的中量压力档。 */
 	Enemies30 UMETA(DisplayName = "30 敌人"),
+	/** 固定生成 50 个敌人的高量压力档。 */
 	Enemies50 UMETA(DisplayName = "50 敌人"),
+	/** 使用 CustomEnemyCount 指定敌人数量。 */
 	Custom UMETA(DisplayName = "自定义")
 };
 
 UENUM(BlueprintType)
 enum class ECombatBenchmarkVariant : uint8
 {
+	/** 优化前的基线测试，用于建立对照数据。 */
 	Baseline UMETA(DisplayName = "Baseline"),
+	/** 应用优化后的测试，用于和基线结果比较。 */
 	Optimized UMETA(DisplayName = "Optimized")
 };
 
@@ -29,7 +35,7 @@ struct ESCAPEGAME_API FCombatBenchmarkProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark")
 	ECombatBenchmarkTier Tier = ECombatBenchmarkTier::Enemies10;
 
-	/** 优化前或优化后变体。 */
+	/** 结果文件使用的 Baseline/Optimized 标签；组件本身不会据此自动切换优化策略。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark")
 	ECombatBenchmarkVariant Variant = ECombatBenchmarkVariant::Baseline;
 
@@ -45,6 +51,7 @@ struct ESCAPEGAME_API FCombatBenchmarkProfile
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark", meta = (ClampMin = "0.05"))
 	float SampleInterval = 0.1f;
 
+	/** 将数量档位解析为本轮实际需要生成的敌人数。 */
 	int32 ResolveEnemyCount() const
 	{
 		switch (Tier)
@@ -63,21 +70,27 @@ struct ESCAPEGAME_API FCombatBenchmarkResult
 {
 	GENERATED_BODY()
 
+	/** 所有帧时间样本换算得到的平均帧率。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Benchmark")
 	float AverageFPS = 0.f;
 
+	/** 最慢 1% 帧时间均值换算出的帧率，用于反映卡顿下限。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Benchmark")
 	float OnePercentLowFPS = 0.f;
 
+	/** 所有采样帧的平均耗时，单位为毫秒。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Benchmark")
 	float AverageFrameTimeMs = 0.f;
 
+	/** 本轮实际成功生成并纳入测试的敌人数。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Benchmark")
 	int32 SpawnedEnemyCount = 0;
 
+	/** 本轮有效帧时间样本数量。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Benchmark")
 	int32 SampleCount = 0;
 
+	/** 测试结果 JSON 的绝对输出路径；写入失败时为空。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Benchmark")
 	FString OutputFilePath;
 };

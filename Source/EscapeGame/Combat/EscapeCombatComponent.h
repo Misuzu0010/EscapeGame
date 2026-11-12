@@ -371,6 +371,7 @@ private:
 protected:
 	// Called when the game starts
 	virtual void BeginPlay() override;
+	/** 兼容组件销毁时解除 Montage 委托并清理输入缓存计时器。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:	

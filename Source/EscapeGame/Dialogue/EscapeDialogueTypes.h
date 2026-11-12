@@ -121,31 +121,31 @@ struct ESCAPEGAME_API FInterruptPolicy
 	GENERATED_BODY()
 
 	// true：玩家走出可交互范围后结束或暂停对话；false：即使走远也继续播放。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "离开范围时中断"))
 	bool bAllowLeaveRangeInterrupt;
 
 	// true：打开背包、暂停菜单等界面时中断对话；false：菜单打开后对话状态仍保留。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "打开菜单时中断"))
 	bool bAllowMenuInterrupt;
 
 	// true：玩家、NPC 或关键敌人死亡时中断对话；false：死亡事件不主动打断对话。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "角色死亡时中断"))
 	bool bAllowDeathInterrupt;
 
 	// true：切换地图、传送或卸载关卡时中断对话；通常建议保持 true。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "切换地图时中断"))
 	bool bAllowMapChangeInterrupt;
 
 	// true：进入战斗时中断普通对话；战斗前强制对白通常会在结束后再进入战斗。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "进入战斗时中断"))
 	bool bAllowCombatInterrupt;
 
 	// true：中断后下次可以从 CurrentNodeID 附近继续；false：下次重新从起点或默认节点开始。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "中断后允许继续"))
 	bool bCanResume;
 
 	// true：中断时记录当前节点；false：中断时不保留当前位置。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|中断规则", meta = (DisplayName = "保留当前节点进度"))
 	bool bPreserveNodeProgress;
 };
 
@@ -157,59 +157,59 @@ struct ESCAPEGAME_API FDialogueCondition
 	GENERATED_BODY()
 
 	// 要检查哪一类数据。选了 HasItem 就看 ItemID，选了 QuestStateIs 就看 QuestID 和 ExpectedQuestState。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "条件类型"))
 	EDialogueConditionType ConditionType = EDialogueConditionType::QuestStateIs;
 
 	// 怎么比较。常用 Equal；检查数量时可用 GreaterOrEqual；检查列表/集合时可用 Contains 或 Exists。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "比较方式"))
 	EConditionCompareMode ComparisonMode = EConditionCompareMode::Equal;
 
 	// 要检查的任务。例：Quest.Main.FindKey。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "任务标识"))
 	FGameplayTag QuestID;
 
 	// 要检查的任务目标。例：Objective.FindKey.CollectKey。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "任务目标标识"))
 	FGameplayTag ObjectiveID;
 
 	// 要检查的物品。例：Item.Key.Basement。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "物品标识"))
 	FGameplayTag ItemID;
 
 	// 要检查的全局开关。例：Flag.Door.BasementOpened。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "全局旗标标识"))
 	FGameplayTag FlagID;
 
 	// 要检查的战斗、Boss 或遭遇事件。例：Encounter.Boss.Butcher。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "遭遇事件标识"))
 	FGameplayTag EncounterID;
 
 	// 当 ConditionType 是 QuestStateIs 时，任务需要处于这个状态才算满足。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "预期任务状态"))
 	EQuestState ExpectedQuestState = EQuestState::NotStarted;
 
 	// 当检查开关类条件时填这里。例：Flag.Door.Opened 必须是 true 才显示某个选项。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "预期布尔值"))
 	bool ExpectedBoolValue = false;
 
 	// 当检查数字类条件时填这里。例：警戒等级 >= 2、谜题阶段 == 3。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "预期整数值"))
 	int32 ExpectedIntValue = 0;
 
 	// 当某个状态本身也是 GameplayTag 时，用这个值做比较。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "预期标签值"))
 	FGameplayTag ExpectedTagValue;
 
 	// 需要达到的数量。例：至少收集 3 个碎片时填 3。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "所需数量"))
 	int32 RequiredCount = 0;
 
 	// true：把判断结果反过来。例：“没有钥匙”可以写成 HasItem + bInvert=true。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "反转判断结果"))
 	bool bInvert = false;
 
 	// 条件不满足时显示给玩家或写入日志的解释。例：“你还没有地下室钥匙”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|条件", meta = (DisplayName = "条件不满足时的提示"))
 	FText FailureHint;
 };
 
@@ -221,54 +221,54 @@ struct ESCAPEGAME_API FDialogueEffect
 	GENERATED_BODY()
 
 	// 要执行的动作类型。选了 GiveItem 就主要看 ItemID 和 Count；选了 SetGlobalFlag 就看 FlagID 和 BoolValue。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "效果类型"))
 	EDialogueEffectType EffectType = EDialogueEffectType::CloseDialogue;
 
 	// 要开始、修改或完成的任务。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "任务标识"))
 	FGameplayTag QuestID;
 
 	// 要推进的任务目标。例：给 Objective.FindKey.CollectKey 增加进度。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "任务目标标识"))
 	FGameplayTag ObjectiveID;
 
 	// 要给予或移除的物品。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "物品标识"))
 	FGameplayTag ItemID;
 
 	// 要设置的全局开关。例：Flag.NPC.OldManTalked。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "全局旗标标识"))
 	FGameplayTag FlagID;
 
 	// 要启动或通知的战斗/Boss/遭遇事件。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "遭遇事件标识"))
 	FGameplayTag EncounterID;
 
 	// 数量。给物品时表示数量；推进目标时表示增加多少进度。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "数量或进度"))
 	int32 Count = 0;
 
 	// true/false 参数。设置全局旗标时通常写入这里。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "布尔参数"))
 	bool BoolValue = false;
 
 	// 文本参数。可用作提示文案、任务变化原因或调试说明。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "文本参数"))
 	FText TextValue;
 
 	// 小数参数。用于属性增减、持续时间、倍率等需要 float 的效果。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "数值参数"))
 	float FloatValue = 0.0f;
 
 	// 延迟多少秒后执行。0 表示立刻执行。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "延迟时间（秒）"))
 	float DelaySeconds = 0.0f;
 
 	// true：执行完这个效果马上写存档。适合不可反悔的选择、发奖励、Boss 战前对白已播放等关键状态。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "执行后立即保存"))
 	bool bCommitSaveImmediately = false;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|效果", meta = (DisplayName = "任务定义资产"))
 	TSoftObjectPtr<UQuestDefinition> QuestDefinition;
 };
 
@@ -280,35 +280,35 @@ struct ESCAPEGAME_API FDialogueOption
 	GENERATED_BODY()
 
 	// 选项 ID。用于记录玩家是否点过这个选项，建议在同一段对话内唯一。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "选项标识"))
 	FGameplayTag OptionID;
 
 	// 显示在 UI 上的选项文字。例：“我接受这个任务”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "选项文本"))
 	FText OptionText;
 
 	// 选项出现或可点击前必须满足的条件。例：有钥匙才出现“交出钥匙”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "显示条件"))
 	TArray<FDialogueCondition> Conditions;
 
 	// 点击选项后执行的动作。例：开始任务、设置旗标、给奖励。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "选择后执行的效果"))
 	TArray<FDialogueEffect> Effects;
 
 	// 点击后进入的下一个节点。为空时通常表示不跳转，由效果或关闭逻辑决定。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "下一个节点标识"))
 	FGameplayTag NextNodeID;
 
 	// true：点完这个选项后关闭对话窗口。适合“再见”“离开”等选项。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "选择后关闭对话"))
 	bool bCloseDialogueAfterSelected = false;
 
 	// true：条件不满足就完全不显示；false：可显示为灰色或显示失败提示。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "条件不满足时隐藏"))
 	bool bHideWhenUnavailable = false;
 
 	// UI 排序。数值小的排在前面；相同值时按数组顺序处理。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|选项", meta = (DisplayName = "排序顺序"))
 	int32 SortOrder = 0;
 };
 
@@ -320,39 +320,39 @@ struct ESCAPEGAME_API FDialogueNode
 	GENERATED_BODY()
 
 	// 节点 ID。其他节点或选项会通过这个 ID 跳转到这里。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "节点标识"))
 	FGameplayTag NodeID;
 
 	// 谁在说这句话。填对应参与者的 ParticipantID；旁白也可以约定一个 Narrator.* 标签。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "说话者标识"))
 	FGameplayTag SpeakerID;
 
 	// 当前节点显示的正文台词。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "对白正文"))
 	FText SpeakerText;
 
 	// 节点用途。普通对白用 Line；只有选项可选时用 Choice；结束对话用 Exit。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "节点类型"))
 	EDialogueNodeType NodeType = EDialogueNodeType::Line;
 
 	// 进入这个节点前要满足的条件。条件不满足时，Subsystem 应跳过、走备用分支或结束。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "进入条件"))
 	TArray<FDialogueCondition> Conditions;
 
 	// 这个节点上显示的玩家选项。普通台词节点可以为空。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "玩家选项"))
 	TArray<FDialogueOption> Options;
 
 	// 一进入这个节点就执行的效果。例：标记“已听过警告”、播放后开启 Boss 战。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "进入节点时执行的效果"))
 	TArray<FDialogueEffect> OnEnterEffects;
 
 	// 这个节点自己的中断规则。用于让关键台词不可被菜单/战斗打断。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "节点中断规则"))
 	FInterruptPolicy InterruptPolicy;
 
 	// true：玩家可以跳过这句台词；false：必须完整播放或等待脚本推进。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "允许跳过对白"))
 	bool bAllowSkip = true;
 };
 
@@ -364,35 +364,35 @@ struct ESCAPEGAME_API FQuestObjectiveDefinition
 	GENERATED_BODY()
 
 	// 这个目标自己的名字。例：Objective.FindKey.TalkToOldMan；同一任务内不要重复。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "目标标识"))
 	FGameplayTag ObjectiveID;
 
 	// 目标类型。决定进度从哪里来：对话、收集、使用、解谜、击杀、到达地点等。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "目标类型"))
 	EObjectiveType ObjectiveType = EObjectiveType::TalkToNPC;
 
 	// 目标对象 ID。例：要杀的敌人类型、要收集的物品、要对话的 NPC。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "目标对象标识"))
 	FGameplayTag TargetID;
 
 	// 需要完成几次。例：击杀 3 个敌人填 3；和某个 NPC 对话一次填 1。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "所需完成次数"))
 	int32 RequiredCount = 1;
 
 	// 任务列表里显示的目标文字。例：“找到地下室钥匙”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "目标说明"))
 	FText Description;
 
 	// 玩家卡住时显示的提示。例：“钥匙可能在厨房附近”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "完成提示"))
 	FText HintText;
 
 	// 额外完成条件。例：收集钥匙后，还要求某个谜题已经解开。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "额外完成条件"))
 	TArray<FDialogueCondition> Conditions;
 
 	// true：这个目标不影响主任务完成，但可用于额外奖励或分支。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|目标", meta = (DisplayName = "可选目标"))
 	bool bOptional = false;
 };
 
@@ -442,31 +442,31 @@ struct ESCAPEGAME_API FQuestRewardDefinition
 	GENERATED_BODY()
 
 	// 奖励类型。决定 TargetID、Count、AttributeDelta 等字段怎么解释。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "奖励类型"))
 	ERewardType RewardType = ERewardType::Message;
 
 	// 奖励作用到谁身上。给物品时填 Item.*；改属性时填 Attribute.*；触发事件时填 WorldEvent.*。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "奖励目标标识"))
 	FGameplayTag TargetID;
 
 	// 奖励数量。例：给 3 个草药就填 3；不是数量型奖励时可以保持 0。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "奖励数量"))
 	int32 Count = 0;
 
 	// 属性变化量。例：生命上限 +10，填 10。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "属性变化量"))
 	float AttributeDelta = 0.0f;
 
 	// 要解锁的内容 ID。例：Unlock.Door.Basement、Unlock.Shop.Blacksmith。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "解锁内容标识"))
 	FGameplayTag UnlockID;
 
 	// 发奖励时显示给玩家的文字。例：“获得地下室钥匙”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "奖励提示文本"))
 	FText MessageText;
 
 	// true：任务完成时直接给；false：等交任务、结算界面或脚本手动发。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务|奖励", meta = (DisplayName = "立即发放奖励"))
 	bool bGrantImmediately = true;
 };
 

@@ -22,12 +22,14 @@ bool UCombatBenchmarkComponent::StartBenchmark(const FCombatBenchmarkProfile& Pr
 		return false;
 	}
 
+	// 保存配置快照并清理上轮状态，保证相同输入可重复运行和比较。
 	ActiveProfile = Profile;
 	FrameTimeSamplesMs.Reset();
 	DestroyBenchmarkActors();
 	SpawnBenchmarkActors(ActiveProfile.ResolveEnemyCount());
 	bRunning = true;
 
+	// 两个计时器分别负责固定间隔采样和到时结算，组件本身无需 Tick。
 	GetWorld()->GetTimerManager().SetTimer(
 		SampleTimerHandle,
 		this,
@@ -64,6 +66,7 @@ void UCombatBenchmarkComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 
 void UCombatBenchmarkComponent::SpawnBenchmarkActors(int32 EnemyCount)
 {
+	// 出生点不足时循环复用变换，使 10/30/50 档位共享同一套场景配置。
 	for (int32 Index = 0; Index < EnemyCount; ++Index)
 	{
 		const FTransform& SpawnTransform = SpawnTransforms[Index % SpawnTransforms.Num()];
@@ -99,6 +102,7 @@ void UCombatBenchmarkComponent::FinishBenchmark()
 		World->GetTimerManager().ClearTimer(FinishTimerHandle);
 	}
 
+	// 销毁测试实体前先统计实际生成数并写出结果。
 	LastResult = BuildResult();
 	LastResult.OutputFilePath = WriteResultJson(LastResult);
 	OnBenchmarkFinished.Broadcast(LastResult);
@@ -127,6 +131,7 @@ FCombatBenchmarkResult UCombatBenchmarkComponent::BuildResult() const
 		return Result;
 	}
 
+	// 平均 FPS 由平均帧时间换算，避免直接平均瞬时 FPS 带来的统计偏差。
 	float TotalFrameTime = 0.f;
 	for (float FrameTime : FrameTimeSamplesMs)
 	{
@@ -135,6 +140,7 @@ FCombatBenchmarkResult UCombatBenchmarkComponent::BuildResult() const
 	Result.AverageFrameTimeMs = TotalFrameTime / FrameTimeSamplesMs.Num();
 	Result.AverageFPS = Result.AverageFrameTimeMs > SMALL_NUMBER ? 1000.f / Result.AverageFrameTimeMs : 0.f;
 
+	// 按帧时间从慢到快排序，最慢 1% 帧时间的均值即 1% Low 的基础。
 	TArray<float> SortedSamples = FrameTimeSamplesMs;
 	SortedSamples.Sort([](const float Left, const float Right)
 	{
@@ -153,6 +159,7 @@ FCombatBenchmarkResult UCombatBenchmarkComponent::BuildResult() const
 
 FString UCombatBenchmarkComponent::WriteResultJson(const FCombatBenchmarkResult& Result) const
 {
+	// 每轮生成带时间戳的独立 JSON，避免覆盖基线或上一次优化结果。
 	const FString OutputDirectory = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CombatBenchmarks"));
 	IFileManager::Get().MakeDirectory(*OutputDirectory, true);
 	const FString Timestamp = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));

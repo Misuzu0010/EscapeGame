@@ -70,7 +70,29 @@ public:
 	FGameplayAttributeData MaxPosture;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, MaxPosture)
 
+	/** 攻击力占位属性；装备系统接入后由基础属性与装备加成共同决定。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	FGameplayAttributeData AttackPower;
+	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, AttackPower)
+
+	/** 防御力占位属性；装备系统接入后由基础属性与装备加成共同决定。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	FGameplayAttributeData Defense;
+	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, Defense)
+
+	/** 暴击率占位属性；数值单位为百分比，例如 15 表示 15%。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	FGameplayAttributeData CriticalChance;
+	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, CriticalChance)
+
+	/** 暴击伤害占位属性；数值单位为百分比，例如 150 表示 150%。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	FGameplayAttributeData CriticalDamage;
+	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, CriticalDamage)
+
+	/** 属性写入前保证基础战斗数值非负。 */
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+	/** Effect 执行后完成 Clamp、派生状态和 UI/死亡事件广播。 */
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
 private:

@@ -3,6 +3,8 @@
 
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/ItemDefinition.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Character/Components/StateMachineComponent.h"
 
 // Sets default values for this component's properties
 UInventoryComponent::UInventoryComponent()
@@ -124,7 +126,72 @@ void UInventoryComponent::SwapSlots(int32 IndexA, int32 IndexB)
 		OnInventoryUpdated.Broadcast();
 	}
 }
-void UInventoryComponent::RemoveItem(const FItemData &InItemData, int32 InCount) 
+bool UInventoryComponent::CanSplitStack(int32 SlotIndex) const
+{
+	return Items.IsValidIndex(SlotIndex) && Items[SlotIndex].Count > 1
+		&& !Items[SlotIndex].ItemData.ID.IsNone()
+		&& Items.ContainsByPredicate([](const FItemStack& Stack) { return Stack.Count <= 0; });
+}
+
+int32 UInventoryComponent::SplitStack(int32 SlotIndex, int32 Count)
+{
+	if (!CanSplitStack(SlotIndex) || Count <= 0 || Count >= Items[SlotIndex].Count)
+	{
+		return INDEX_NONE;
+	}
+	const int32 EmptyIndex = Items.IndexOfByPredicate([](const FItemStack& Stack) { return Stack.Count <= 0; });
+	// 预留以 ItemID 计数：拆分不改变总数，保留现有动作的稳定身份。
+	Items[EmptyIndex] = Items[SlotIndex];
+	Items[EmptyIndex].Count = Count;
+	Items[SlotIndex].Count -= Count;
+	OnInventoryUpdated.Broadcast();
+	return EmptyIndex;
+}
+
+int32 UInventoryComponent::GetDiscardableCount(int32 SlotIndex) const
+{
+	if (!Items.IsValidIndex(SlotIndex) || Items[SlotIndex].Count <= 0 || Items[SlotIndex].ItemData.ID.IsNone())
+	{
+		return 0;
+	}
+	const FName ItemId = Items[SlotIndex].ItemData.ID;
+	int32 TotalCount = 0;
+	for (const FItemStack& Stack : Items)
+	{
+		if (Stack.ItemData.ID == ItemId)
+		{
+			TotalCount += FMath::Max(0, Stack.Count);
+		}
+	}
+	return FMath::Clamp(TotalCount - ReservedConsumableCounts.FindRef(ItemId), 0, Items[SlotIndex].Count);
+}
+
+bool UInventoryComponent::DiscardFromSlot(int32 SlotIndex, int32 Count)
+{
+	if (Count <= 0 || Count > GetDiscardableCount(SlotIndex))
+	{
+		return false;
+	}
+	FItemStack& Stack = Items[SlotIndex];
+	Stack.Count -= Count;
+	if (Stack.Count <= 0)
+	{
+		Stack = FItemStack();
+	}
+	OnInventoryUpdated.Broadcast();
+	return true;
+}
+
+void UInventoryComponent::ToggleStackMarked(int32 SlotIndex)
+{
+	if (Items.IsValidIndex(SlotIndex) && Items[SlotIndex].Count > 0 && !Items[SlotIndex].ItemData.ID.IsNone())
+	{
+		Items[SlotIndex].bMarked = !Items[SlotIndex].bMarked;
+		OnInventoryUpdated.Broadcast();
+	}
+}
+
+void UInventoryComponent::RemoveItem(const FItemData &InItemData, int32 InCount)
 {
 	if (InCount <= 0)
 	{
@@ -134,8 +201,14 @@ void UInventoryComponent::RemoveItem(const FItemData &InItemData, int32 InCount)
 		return;
 	}
 
-	//剩余需要移除的数量
-	int32 LeftoverToRemove = InCount;
+	const int32 ReservedCount = ReservedConsumableCounts.FindRef(InItemData.ID);
+	const int32 AvailableCount = FMath::Max(0, GetTotalCountOfItem(InItemData.ID) - ReservedCount);
+	int32 LeftoverToRemove = FMath::Min(InCount, AvailableCount);
+	if (LeftoverToRemove <= 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("移除物品失败：ItemID=%s 的数量均已被喝药动作预留。"), *InItemData.ID.ToString());
+		return;
+	}
 	//倒叙遍历 因为加入物品是从前往后加的
 	for (int32 i = Items.Num() - 1; i >= 0; i--)
 	{
@@ -191,6 +264,13 @@ void UInventoryComponent::BeginPlay()
 	
 }
 
+void UInventoryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ConsumableReservations.Empty();
+	ReservedConsumableCounts.Empty();
+	Super::EndPlay(EndPlayReason);
+}
+
 
 // Called every frame
 void UInventoryComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -219,6 +299,12 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 	UItemDefinition* LogicAsset = ItemStack.ItemData.ItemLogic;
 	if (LogicAsset) 
 	{
+		if (ItemStack.ItemData.ItemType == EItemType::Consumable)
+		{
+			StartConsumableUse(SlotIndex);
+			return;
+		}
+
 		const bool bUsedSuccessfully = LogicAsset->OnUse(GetOwner());
 		// 5. 数量归零处理
 		
@@ -257,5 +343,140 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("物品没有定义 LogicAsset，无法使用！"));
+	}
+}
+
+bool UInventoryComponent::StartConsumableUse(int32 SlotIndex)
+{
+	if (!Items.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	const FItemStack& Stack = Items[SlotIndex];
+	UItemDefinition* ItemLogic = Stack.ItemData.ItemLogic;
+	AActor* OwnerActor = GetOwner();
+	const UStateMachineComponent* StateMachine = OwnerActor
+		? OwnerActor->FindComponentByClass<UStateMachineComponent>()
+		: nullptr;
+	UEscapeAbilitySystemComponent* ASC = OwnerActor
+		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
+		: nullptr;
+	if (Stack.Count <= 0 || Stack.ItemData.ID.IsNone() || Stack.ItemData.ItemType != EItemType::Consumable ||
+		!IsValid(ItemLogic) || !ASC ||
+		(StateMachine && StateMachine->GetCurrentState() == ECharacterState::Dead) ||
+		!ItemLogic->CanUse(OwnerActor))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("启动消耗品动作失败：Slot=%d, ItemID=%s, Logic=%s。"),
+			SlotIndex, *Stack.ItemData.ID.ToString(), *GetNameSafe(ItemLogic));
+		return false;
+	}
+
+	const FGuid ReservationId = FGuid::NewGuid();
+	FConsumableUseReservation Reservation;
+	Reservation.ItemId = Stack.ItemData.ID;
+	Reservation.ItemData = Stack.ItemData;
+	ConsumableReservations.Add(ReservationId, MoveTemp(Reservation));
+	ReservedConsumableCounts.FindOrAdd(Stack.ItemData.ID)++;
+
+	if (ASC->StartPotionAction(this, ReservationId))
+	{
+		return true;
+	}
+
+	CancelConsumableUse(ReservationId);
+	return false;
+}
+
+bool UInventoryComponent::CommitConsumableUse(const FGuid& ReservationId)
+{
+	FConsumableUseReservation* Reservation = ConsumableReservations.Find(ReservationId);
+	if (!Reservation || Reservation->State != EConsumableReservationState::Reserved)
+	{
+		return false;
+	}
+
+	Reservation->State = EConsumableReservationState::Committing;
+	const FName ItemId = Reservation->ItemId;
+	const FItemData ItemData = Reservation->ItemData;
+	UItemDefinition* ItemLogic = ItemData.ItemLogic;
+	if (!IsValid(ItemLogic))
+	{
+		ReleaseReservedCount(ItemId);
+		ConsumableReservations.Remove(ReservationId);
+		return false;
+	}
+
+	const bool bConsumeItem = ItemLogic->bConsumeOnUse;
+	const bool bEffectApplied = ItemLogic->OnUse(GetOwner());
+	ReleaseReservedCount(ItemId);
+	ConsumableReservations.Remove(ReservationId);
+
+	if (bConsumeItem && !RemoveOneUnreservedItem(ItemId))
+	{
+		UE_LOG(LogTemp, Error, TEXT("消耗品提交异常：效果已执行但预留数量缺失，ItemID=%s。"), *ItemId.ToString());
+		return false;
+	}
+	if (!bEffectApplied)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("消耗品效果在提交帧未能应用；按已确认事务规则仍完成此次提交，ItemID=%s。"), *ItemId.ToString());
+	}
+	if (OnInventoryUpdated.IsBound())
+	{
+		OnInventoryUpdated.Broadcast();
+	}
+	return true;
+}
+
+void UInventoryComponent::CancelConsumableUse(const FGuid& ReservationId)
+{
+	FConsumableUseReservation* ExistingReservation = ConsumableReservations.Find(ReservationId);
+	if (!ExistingReservation || ExistingReservation->State != EConsumableReservationState::Reserved)
+	{
+		return;
+	}
+
+	const FName ItemId = ExistingReservation->ItemId;
+	if (ConsumableReservations.Remove(ReservationId) > 0)
+	{
+		ReleaseReservedCount(ItemId);
+	}
+}
+
+bool UInventoryComponent::RemoveOneUnreservedItem(FName ItemId)
+{
+	const int32 AvailableCount = FMath::Max(0, GetTotalCountOfItem(ItemId) - ReservedConsumableCounts.FindRef(ItemId));
+	if (AvailableCount <= 0)
+	{
+		return false;
+	}
+
+	for (int32 Index = Items.Num() - 1; Index >= 0; --Index)
+	{
+		FItemStack& Stack = Items[Index];
+		if (Stack.ItemData.ID != ItemId || Stack.Count <= 0)
+		{
+			continue;
+		}
+		--Stack.Count;
+		if (Stack.Count <= 0)
+		{
+			Stack = FItemStack();
+		}
+		return true;
+	}
+	return false;
+}
+
+void UInventoryComponent::ReleaseReservedCount(FName ItemId)
+{
+	int32* ReservedCount = ReservedConsumableCounts.Find(ItemId);
+	if (!ReservedCount)
+	{
+		return;
+	}
+	if (--(*ReservedCount) <= 0)
+	{
+		ReservedConsumableCounts.Remove(ItemId);
 	}
 }

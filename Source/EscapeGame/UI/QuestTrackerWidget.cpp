@@ -39,6 +39,17 @@ void UQuestTrackerWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
+	UE_LOG(LogTemp, Log,
+		TEXT("[QuestHUD] Tracker NativeOnInitialized：Widget=%s，Class=%s，Title=%s，Description=%s，State=%s，ObjectiveList=%s，Button=%s，RowClass=%s。"),
+		*GetNameSafe(this),
+		*GetNameSafe(GetClass()),
+		Text_QuestTitle ? TEXT("bound") : TEXT("missing"),
+		Text_QuestDescription ? TEXT("bound") : TEXT("missing"),
+		Text_QuestState ? TEXT("bound") : TEXT("missing"),
+		VerticalBox_ObjectiveList ? TEXT("bound") : TEXT("missing"),
+		Button_TrackQuest ? TEXT("bound") : TEXT("missing"),
+		*GetNameSafe(QuestObjectiveRowClass));
+
 	if (Button_TrackQuest)
 	{
 		// 按钮只发出 UI 请求，具体追踪规则由 Journal 和 Subsystem 决定。
@@ -48,7 +59,7 @@ void UQuestTrackerWidget::NativeOnInitialized()
 
 void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDialogueQuestSubsystem)
 {
-	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 初始化：Widget=%s，Subsystem=%s。"),
+	UE_LOG(LogTemp, Log, TEXT("[QuestHUD] Tracker 初始化：Widget=%s，Subsystem=%s。"),
 		*GetNameSafe(this),
 		*GetNameSafe(NewDialogueQuestSubsystem));
 
@@ -71,8 +82,12 @@ void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDia
 		NewDialogueQuestSubsystem->OnTrackedQuestChanged.AddDynamic(
 			this,
 			&UQuestTrackerWidget::HandleTrackedQuestChanged);
-		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 已绑定 OnQuestRuntimeChanged：Widget=%s。"),
-			*GetNameSafe(this));
+		UE_LOG(LogTemp, Log,
+			TEXT("[QuestHUD] Tracker 已绑定任务委托：Widget=%s，RuntimeBound=%s，TrackedBound=%s，CurrentTrackedQuest=%s。"),
+			*GetNameSafe(this),
+			NewDialogueQuestSubsystem->OnQuestRuntimeChanged.IsBound() ? TEXT("true") : TEXT("false"),
+			NewDialogueQuestSubsystem->OnTrackedQuestChanged.IsBound() ? TEXT("true") : TEXT("false"),
+			*NewDialogueQuestSubsystem->GetTrackedQuestID().ToString());
 	}
 	else
 	{
@@ -131,9 +146,12 @@ void UQuestTrackerWidget::SetTrackRequestEnabled(const bool bEnabled)
 
 void UQuestTrackerWidget::RefreshTrackedQuest()
 {
-	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 开始刷新：Widget=%s，SubsystemValid=%s。"),
+	UE_LOG(LogTemp, Log, TEXT("[QuestHUD] Tracker 开始刷新：Widget=%s，SubsystemValid=%s，TrackedQuest=%s。"),
 		*GetNameSafe(this),
-		DialogueQuestSubsystem.IsValid() ? TEXT("true") : TEXT("false"));
+		DialogueQuestSubsystem.IsValid() ? TEXT("true") : TEXT("false"),
+		DialogueQuestSubsystem.IsValid()
+			? *DialogueQuestSubsystem->GetTrackedQuestID().ToString()
+			: TEXT("None"));
 
 	FQuestDisplayData QuestDisplayData;
 
@@ -149,8 +167,9 @@ void UQuestTrackerWidget::RefreshTrackedQuest()
 	// 没有全局追踪任务是正常空状态，清空并隐藏而不是保留上一份过期内容。
 	if (!DialogueQuestSubsystem->GetTrackedQuestDisplayData(QuestDisplayData))
 	{
-		UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 无可显示的追踪任务，隐藏 Tracker：Widget=%s。"),
-			*GetNameSafe(this));
+		UE_LOG(LogTemp, Log, TEXT("[QuestHUD] Tracker 无可显示任务并隐藏：Widget=%s，TrackedQuest=%s。"),
+			*GetNameSafe(this),
+			*DialogueQuestSubsystem->GetTrackedQuestID().ToString());
 		ClearQuestDisplay();
 		SetVisibility(ESlateVisibility::Collapsed);
 		return;
@@ -158,7 +177,7 @@ void UQuestTrackerWidget::RefreshTrackedQuest()
 
 	ApplyQuestDisplayData(QuestDisplayData);
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 刷新成功：QuestID=%s，Objectives=%d，Visibility=Visible。"),
+	UE_LOG(LogTemp, Log, TEXT("[QuestHUD] Tracker 刷新成功：QuestID=%s，Objectives=%d，Visibility=Visible。"),
 		*QuestDisplayData.QuestID.ToString(),
 		QuestDisplayData.Objectives.Num());
 }
@@ -176,14 +195,14 @@ void UQuestTrackerWidget::NativeDestruct()
 
 void UQuestTrackerWidget::HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID)
 {
-	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 收到任务刷新事件：ChangedQuestID=%s。"),
+	UE_LOG(LogTemp, Log, TEXT("[QuestHUD] Tracker 收到任务刷新事件：ChangedQuestID=%s。"),
 		*ChangedQuestID.ToString());
 	RefreshTrackedQuest();
 }
 
 void UQuestTrackerWidget::HandleTrackedQuestChanged(FGameplayTag NewTrackedQuestID)
 {
-	UE_LOG(LogTemp, Verbose, TEXT("QuestTrackerWidget 收到全局追踪变化：QuestID=%s。"),
+	UE_LOG(LogTemp, Log, TEXT("[QuestHUD] Tracker 收到全局追踪变化：QuestID=%s。"),
 		*NewTrackedQuestID.ToString());
 	RefreshTrackedQuest();
 }
@@ -219,6 +238,20 @@ void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDi
 	if (Text_QuestState)
 	{
 		Text_QuestState->SetText(GetQuestStateDisplayText(QuestDisplayData.QuestState));
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[QuestHUD] Tracker 显示状态控件未绑定：Widget=%s。"),
+			*GetNameSafe(this));
+	}
+
+	if (!Text_QuestTitle || !Text_QuestDescription)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[QuestHUD] Tracker 标题或描述控件未完整绑定：Widget=%s，Title=%s，Description=%s。"),
+			*GetNameSafe(this),
+			Text_QuestTitle ? TEXT("bound") : TEXT("missing"),
+			Text_QuestDescription ? TEXT("bound") : TEXT("missing"));
 	}
 
 	if (!VerticalBox_ObjectiveList)

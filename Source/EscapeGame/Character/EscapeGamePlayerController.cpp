@@ -13,6 +13,8 @@
 #include "Inventory/UI/InventoryMenuWidget.h"
 #include "UI/DialogueWidget.h"
 #include "UI/QuestJournalWidget.h"
+#include "EditorTools/CharacterAttributesMenuWidget.h"
+#include "Character/EscapeGameCharacter.h"
 
 void AEscapeGamePlayerController::BeginPlay()
 {
@@ -147,6 +149,10 @@ void AEscapeGamePlayerController::ToggleInventoryUI()
     else
     {
         // 如果关着，就打开
+		if (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance->IsInViewport())
+		{
+			HandleCharacterAttributesMenuCloseRequested();
+		}
 		if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
 		{
 			SetQuestJournalVisibility(false);
@@ -164,8 +170,18 @@ void AEscapeGamePlayerController::SetInventoryVisibility(bool bVisible)
         return;
     }
 
+    if (bVisible == InventoryMenuInstance->IsInViewport())
+    {
+        return;
+    }
+
     if (bVisible)
     {
+		// 每次打开重新注入当前 Pawn，兼容重生或更换角色后的组件。
+		if (UInventoryMenuWidget* Menu = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
+		{
+			Menu->InitializeInventory(GetPawn() ? GetPawn()->FindComponentByClass<UInventoryComponent>() : nullptr);
+		}
         InventoryMenuInstance->AddToViewport();
 
         // === 这里的代码完全是你原来的逻辑，只是换了个地方 ===
@@ -240,6 +256,10 @@ void AEscapeGamePlayerController::SetQuestJournalVisibility(const bool bVisible)
 	if (bVisible)
 	{
 		// Journal 与背包都是全屏交互界面，打开 Journal 前先关闭背包。
+		if (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance->IsInViewport())
+		{
+			HandleCharacterAttributesMenuCloseRequested();
+		}
 		if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
 		{
 			SetInventoryVisibility(false);
@@ -267,6 +287,79 @@ void AEscapeGamePlayerController::SetQuestJournalVisibility(const bool bVisible)
 		SetIgnoreMoveInput(false);
 		SetIgnoreLookInput(false);
 	}
+}
+
+void AEscapeGamePlayerController::ToggleCharacterAttributesUI()
+{
+	if (DialogueSubsystem && DialogueSubsystem->IsConversationActive())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("角色属性菜单打开被拒绝：当前正在进行对话。"));
+		return;
+	}
+
+	if (!CharacterAttributesMenuClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("角色属性菜单打开失败：请在 PlayerController 蓝图中配置 CharacterAttributesMenuClass。"));
+		return;
+	}
+
+	if (!CharacterAttributesMenuInstance)
+	{
+		CharacterAttributesMenuInstance = CreateWidget<UCharacterAttributesMenuWidget>(this, CharacterAttributesMenuClass);
+		if (!CharacterAttributesMenuInstance)
+		{
+			UE_LOG(LogTemp, Error, TEXT("角色属性菜单 CreateWidget 失败：Class=%s。"), *GetNameSafe(CharacterAttributesMenuClass.Get()));
+			return;
+		}
+
+		CharacterAttributesMenuInstance->OnCloseRequested.AddDynamic(
+			this,
+			&AEscapeGamePlayerController::HandleCharacterAttributesMenuCloseRequested);
+
+		const AEscapeGameCharacter* CharacterPawn = Cast<AEscapeGameCharacter>(GetPawn());
+		CharacterAttributesMenuInstance->InitializeAttributes(CharacterPawn ? CharacterPawn->GetAbilityAttributeSet() : nullptr);
+	}
+
+	if (CharacterAttributesMenuInstance->IsInViewport())
+	{
+		HandleCharacterAttributesMenuCloseRequested();
+		return;
+	}
+
+	if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
+	{
+		SetInventoryVisibility(false);
+	}
+	if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
+	{
+		SetQuestJournalVisibility(false);
+	}
+
+	const AEscapeGameCharacter* CharacterPawn = Cast<AEscapeGameCharacter>(GetPawn());
+	CharacterAttributesMenuInstance->InitializeAttributes(CharacterPawn ? CharacterPawn->GetAbilityAttributeSet() : nullptr);
+	CharacterAttributesMenuInstance->AddToViewport(20);
+	FInputModeGameAndUI InputMode;
+	InputMode.SetWidgetToFocus(CharacterAttributesMenuInstance->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(InputMode);
+	bShowMouseCursor = true;
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+}
+
+void AEscapeGamePlayerController::HandleCharacterAttributesMenuCloseRequested()
+{
+	if (!CharacterAttributesMenuInstance || !CharacterAttributesMenuInstance->IsInViewport())
+	{
+		return;
+	}
+
+	CharacterAttributesMenuInstance->RemoveFromParent();
+	FInputModeGameOnly InputMode;
+	SetInputMode(InputMode);
+	bShowMouseCursor = false;
+	SetIgnoreMoveInput(false);
+	SetIgnoreLookInput(false);
 }
 
 void AEscapeGamePlayerController::HandleDialogueConversationStarted(const FConversationSession& Session)
@@ -303,6 +396,10 @@ void AEscapeGamePlayerController::ShowDialogueUI()
 	if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
 	{
 		SetQuestJournalVisibility(false);
+	}
+	if (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance->IsInViewport())
+	{
+		HandleCharacterAttributesMenuCloseRequested();
 	}
 	if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
 	{

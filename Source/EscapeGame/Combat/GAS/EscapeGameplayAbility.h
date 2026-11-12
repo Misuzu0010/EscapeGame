@@ -18,6 +18,16 @@ class ESCAPEGAME_API UEscapeGameplayAbility : public UGameplayAbility
 
 public:
 	UEscapeGameplayAbility();
+	// 允许测试与运行时工具为瞬态 Ability 实例初始化 GAS ActorInfo。
+	using UGameplayAbility::SetCurrentInfo;
+
+	/** 硬直或死亡状态下拒绝启动战斗 Ability。 */
+	virtual bool CanActivateAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* GameplayTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 	/** 当前 Ability 对应的稳定标签，用于调试和能力集合筛选。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Ability")

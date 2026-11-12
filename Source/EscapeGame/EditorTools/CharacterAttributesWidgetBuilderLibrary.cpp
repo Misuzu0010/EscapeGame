@@ -21,6 +21,7 @@
 #include "Engine/Texture2D.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
+#include "EditorTools/CharacterAttributesMenuWidget.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Math/Box2D.h"
@@ -847,7 +848,7 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 	UWidgetBlueprint* MenuBlueprint = CharacterAttributesWidgetBuilder::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_CharacterAttributesMenu"),
-		UUserWidget::StaticClass(),
+		UCharacterAttributesMenuWidget::StaticClass(),
 		OutError);
 	if (!MenuBlueprint
 		|| !CharacterAttributesWidgetBuilder::BuildCharacterAttributesMenuTree(

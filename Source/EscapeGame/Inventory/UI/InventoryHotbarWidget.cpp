@@ -1,80 +1,94 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-
 #include "Inventory/UI/InventoryHotbarWidget.h"
-#include"Components/HorizontalBox.h"
+
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Character/EscapeGameCharacter.h"
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/UI/InventorySlotWidget.h"
 
+UInventoryHotbarWidget::UInventoryHotbarWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer), SlotPool(*this)
+{
+}
+
+void UInventoryHotbarWidget::ReleaseSlateResources(bool bReleaseChildren)
+{
+	SlotPool.ReleaseSlateResources();
+	Super::ReleaseSlateResources(bReleaseChildren);
+}
 
 void UInventoryHotbarWidget::InitializeHotbar(UInventoryComponent* InventoryComp)
 {
-	if (InventoryComp) 
+	if (InventoryRef.IsValid())
 	{
-		//弱指针指向组件防崩溃
-		InventoryRef = InventoryComp;
-
-		//监听广播
-		InventoryComp->OnInventoryUpdated.AddDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
-
-		RefreshHotbar();
+		InventoryRef->OnInventoryUpdated.RemoveDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
 	}
-	else
+	InventoryRef = InventoryComp;
+	if (InventoryRef.IsValid())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("快捷栏初始化失败：InventoryComp 为空。"));
+		InventoryRef->OnInventoryUpdated.AddUniqueDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
+	}
+	RefreshHotbar();
+}
+
+void UInventoryHotbarWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	SlotPool.RebuildSlateResources();
+	if (InventoryRef.IsValid())
+	{
+		InventoryRef->OnInventoryUpdated.AddUniqueDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
+	}
+	RefreshHotbar();
+}
+
+void UInventoryHotbarWidget::NativeDestruct()
+{
+	if (InventoryRef.IsValid())
+	{
+		InventoryRef->OnInventoryUpdated.RemoveDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
+	}
+	SlotPool.ReleaseAll(true);
+	Super::NativeDestruct();
+}
+
+void UInventoryHotbarWidget::RefreshHotbar()
+{
+	if (!HotbarGrid)
+	{
+		return;
+	}
+	const int32 Count = FMath::Max(0, NumSlot);
+	SlotPool.Resize(HotbarGrid, SlotWidgetClass, Count);
+	const auto& CachedSlots = SlotPool.GetActiveSlots();
+	if (const AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
+	{
+		SelectedSlotIndex = Character->CurrentSelectedSlotIndex;
+	}
+	for (int32 Index = 0; Index < CachedSlots.Num(); ++Index)
+	{
+		// 空格也必须初始化，才能作为物品拖放目标。
+		CachedSlots[Index]->InitSlot(InventoryRef.Get(), Index);
+		CachedSlots[Index]->OnSlotSelected.AddUniqueDynamic(this, &UInventoryHotbarWidget::HandleSlotSelected);
+		CachedSlots[Index]->SetSelectionMode(false);
+		CachedSlots[Index]->SetSelected(Index == SelectedSlotIndex);
+		if (UHorizontalBoxSlot* Layout = Cast<UHorizontalBoxSlot>(CachedSlots[Index]->Slot))
+		{
+			Layout->SetVerticalAlignment(VAlign_Center);
+		}
 	}
 }
 
-void UInventoryHotbarWidget::RefreshHotbar() 
+void UInventoryHotbarWidget::HandleSlotSelected(int32 SlotIndex)
 {
-	if (!HotbarGrid || !SlotWidgetClass) 
+	SelectedSlotIndex = SlotIndex;
+	if (AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("快捷栏刷新失败：HotbarGrid=%s, SlotWidgetClass=%s。"),
-			*GetNameSafe(HotbarGrid),
-			SlotWidgetClass ? *SlotWidgetClass->GetName() : TEXT("None"));
-		if (!HotbarGrid) 
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("HotbarGrid is null!"));
-		}
-		if (!SlotWidgetClass) 
-		{
-			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("SlotWIdgetClass Not Found!!"));
-		}
-		return;
+		Character->CurrentSelectedSlotIndex = SlotIndex;
 	}
-
-
-	HotbarGrid->ClearChildren();
-
-	for (int32 i = 0; i < NumSlot; i++) 
+	const auto& CachedSlots = SlotPool.GetActiveSlots();
+	for (int32 Index = 0; Index < CachedSlots.Num(); ++Index)
 	{
-		UInventorySlotWidget* NewSlot = CreateWidget<UInventorySlotWidget>(this, SlotWidgetClass);
-
-		if (NewSlot) 
-		{
-			if (InventoryRef.IsValid() && InventoryRef->Items.IsValidIndex(i)) 
-			{
-				// 3. 尝试从背包里获取数据
-				// 注意：我们要检查背包里的物品够不够
-				NewSlot->InitSlot(InventoryRef.Get(),i);
-				NewSlot->SetItem(InventoryRef->Items[i]);
-			}
-
-			else 
-			{
-				// 没数据 (背包里只有2个苹果，但这是第3个格子)，填入一个空的结构体
-				// 你的 SlotWidget 需要能处理空数据（隐藏图标）
-				FItemStack EmptyItem;
-				NewSlot->SetItem(EmptyItem);
-			}
-			//将格子添加到UI
-			HotbarGrid->AddChildToHorizontalBox(NewSlot);
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("快捷栏刷新警告：创建 SlotWidget 失败，Index=%d, WidgetClass=%s。"),
-				i,
-				SlotWidgetClass ? *SlotWidgetClass->GetName() : TEXT("None"));
-		}
+		CachedSlots[Index]->SetSelected(Index == SelectedSlotIndex);
 	}
 }

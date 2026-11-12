@@ -23,6 +23,7 @@ void UCombatEncounterDirector::BeginPlay()
 
 	if (UWorld* World = GetWorld())
 	{
+		// 用低频计时器代替组件 Tick，集中检查波次清场和 Boss 阶段阈值。
 		World->GetTimerManager().SetTimer(
 			ProgressTimerHandle,
 			this,
@@ -40,6 +41,8 @@ void UCombatEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		World->GetTimerManager().ClearTimer(ProgressTimerHandle);
 		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
 	}
+	bWaveSpawningInProgress = false;
+	NextWaveSpawnIndex = 0;
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -60,6 +63,8 @@ void UCombatEncounterDirector::ResetEncounter()
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
 		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
 	}
+	bWaveSpawningInProgress = false;
+	NextWaveSpawnIndex = 0;
 
 	ClearSpawnedActors();
 	BossActor = nullptr;
@@ -80,18 +85,30 @@ void UCombatEncounterDirector::StartNextWave()
 {
 	if (CurrentPhase != ECombatEncounterPhase::Phase1_Waves)
 	{
+		// 非小怪阶段不允许继续推进波次，防止计时器或外部调用重复生成。
 		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
 	}
 
 	++CurrentWaveIndex;
 	if (!WaveDefinitions.IsValidIndex(CurrentWaveIndex))
 	{
+		// 所有配置波次结束后直接进入 Boss 生成流程。
 		SpawnBoss();
 		return;
 	}
 
+	// 上一波已经确认清场，只清空追踪数组；死亡对象的销毁由角色死亡流程负责。
 	SpawnedWaveActors.Reset();
+	NextWaveSpawnIndex = 0;
+	bWaveSpawningInProgress = false;
+
+	// 先广播新波次，使 UI 和调试工具可在实际生成前重置显示。
 	OnWaveChanged.Broadcast(CurrentWaveIndex);
+
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -106,6 +123,7 @@ void UCombatEncounterDirector::SpawnCurrentWave()
 {
 	if (!GetWorld() || !WaveDefinitions.IsValidIndex(CurrentWaveIndex))
 	{
+		// World 或索引失效时无法安全读取配置和生成 Actor。
 		return;
 	}
 
@@ -116,17 +134,72 @@ void UCombatEncounterDirector::SpawnCurrentWave()
 		return;
 	}
 
-	for (int32 Index = 0; Index < Wave.SpawnCount; ++Index)
+	NextWaveSpawnIndex = 0;
+	bWaveSpawningInProgress = true;
+
+	if (Wave.SpawnInterval <= 0.f)
 	{
-		const FTransform& SpawnTransform = Wave.SpawnTransforms[Index % Wave.SpawnTransforms.Num()];
-		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		if (AActor* SpawnedActor = GetWorld()->SpawnActor<AActor>(Wave.EnemyClass, SpawnTransform, SpawnParameters))
+		// 非正间隔保持原有同帧生成行为，但仍通过单个生成入口统一更新状态。
+		while (bWaveSpawningInProgress)
 		{
-			SpawnedWaveActors.Add(SpawnedActor);
+			SpawnNextWaveActor();
 		}
 	}
-	if (UCombatDebugSubsystem* DebugSubsystem = GetWorld()->GetSubsystem<UCombatDebugSubsystem>())
+	else
+	{
+		// 分时生成首个敌人立即出现，后续每次计时只生成一个敌人。
+		SpawnNextWaveActor();
+		if (bWaveSpawningInProgress)
+		{
+			GetWorld()->GetTimerManager().SetTimer(
+				WaveSpawnTimerHandle,
+				this,
+				&UCombatEncounterDirector::SpawnNextWaveActor,
+				Wave.SpawnInterval,
+				true);
+		}
+	}
+}
+
+void UCombatEncounterDirector::SpawnNextWaveActor()
+{
+	UWorld* World = GetWorld();
+	if (!World || !WaveDefinitions.IsValidIndex(CurrentWaveIndex))
+	{
+		bWaveSpawningInProgress = false;
+		if (World)
+		{
+			World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+		}
+		return;
+	}
+
+	const FCombatWaveDefinition& Wave = WaveDefinitions[CurrentWaveIndex];
+	if (!Wave.EnemyClass || Wave.SpawnCount <= 0 || Wave.SpawnTransforms.Num() == 0 ||
+		NextWaveSpawnIndex >= Wave.SpawnCount)
+	{
+		bWaveSpawningInProgress = false;
+		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+		return;
+	}
+
+	const FTransform& SpawnTransform = Wave.SpawnTransforms[NextWaveSpawnIndex % Wave.SpawnTransforms.Num()];
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	// 只追踪成功生成的 Actor，后续存活统计不会包含生成失败的空槽位。
+	if (AActor* SpawnedActor = World->SpawnActor<AActor>(Wave.EnemyClass, SpawnTransform, SpawnParameters))
+	{
+		SpawnedWaveActors.Add(SpawnedActor);
+	}
+	++NextWaveSpawnIndex;
+
+	if (NextWaveSpawnIndex >= Wave.SpawnCount)
+	{
+		bWaveSpawningInProgress = false;
+		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+	}
+
+	if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
 	{
 		DebugSubsystem->UpdateEncounterState(TEXT("Phase1_Waves"), CurrentWaveIndex, SpawnedWaveActors.Num());
 	}
@@ -145,7 +218,8 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 		}
 	}
 
-	if (CurrentPhase == ECombatEncounterPhase::Phase1_Waves && !HasAliveWaveActors())
+	if (CurrentPhase == ECombatEncounterPhase::Phase1_Waves &&
+		!bWaveSpawningInProgress && !HasAliveWaveActors())
 	{
 		StartNextWave();
 		return;
@@ -153,18 +227,22 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 
 	if (CurrentPhase == ECombatEncounterPhase::Phase2_Boss && IsValid(BossActor))
 	{
+		// Director 只依赖标准 GAS 接口，不依赖具体 Boss 类；接口先返回基类 ASC，再校验为项目 ASC。
 		const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor);
 		const UEscapeAbilitySystemComponent* ASC = AbilityInterface
 			? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
 			: nullptr;
+		// 从项目 ASC 查询项目 AttributeSet，读取 Boss 的实际 GAS Health，而不是旧生命组件。
 		const UEscapeAttributeSet* Attributes = ASC
 			? ASC->GetSet<UEscapeAttributeSet>()
 			: nullptr;
+
 		if (Attributes && Attributes->GetHealth() <= 0.f)
 		{
 			SetPhase(ECombatEncounterPhase::Completed);
 		}
-		else if (Attributes && Attributes->GetMaxHealth() > 0.f &&
+		// 处决持有双方动画和 AI；延后转阶段，避免无敌与 Brain 恢复交叉覆盖。
+		else if (Attributes && !ASC->IsExecutionLocked() && Attributes->GetMaxHealth() > 0.f &&
 			Attributes->GetHealth() / Attributes->GetMaxHealth() <= BossPhase3HealthThreshold)
 		{
 			EnterBossPhase3();
@@ -174,6 +252,7 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 	{
 		if (!IsValid(BossActor))
 		{
+			// Boss 被销毁等同于本次 Demo 遭遇结束；当前枚举没有单独的失败终态。
 			SetPhase(ECombatEncounterPhase::Completed);
 		}
 		else if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
@@ -214,6 +293,7 @@ void UCombatEncounterDirector::SpawnBoss()
 	}
 	if (APawn* BossPawn = Cast<APawn>(BossActor))
 	{
+		// Blackboard 切换行为树分支；暂停 Brain 和停止移动可避免过渡期间继续决策或追击。
 		if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
 		{
 			if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())
@@ -254,10 +334,13 @@ void UCombatEncounterDirector::EnterBossPhase3()
 	{
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
 		{
+			// 过渡标签负责无敌/霸体，阶段标签供 Ability 与 AI 条件查询。
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
 			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
 			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_3);
+
+			// 阶段三只追加配置中的新 Ability；阶段二已有 Ability 保留不变。
 			for (const TSubclassOf<UGameplayAbility>& AbilityClass : Phase3BossAbilities)
 			{
 				if (AbilityClass)
@@ -275,6 +358,7 @@ void UCombatEncounterDirector::EnterBossPhase3()
 			&UCombatEncounterDirector::FinishBossPhase3Transition,
 			FMath::Max(0.f, Phase3TransitionInvulnerabilityDuration),
 			false);
+		// 一次性计时器在过渡时长结束后移除无敌并恢复 Boss Brain。
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
 		{
 			DebugSubsystem->RecordCombatEvent(TEXT("BossPhase3Transition"), BossActor, nullptr);
@@ -325,6 +409,15 @@ void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
 	{
 		return;
 	}
+	if (NewPhase != ECombatEncounterPhase::Phase1_Waves)
+	{
+		// 离开波次阶段时立即停止分时生成，避免旧计时器跨阶段回调。
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
+		}
+		bWaveSpawningInProgress = false;
+	}
 
 	CurrentPhase = NewPhase;
 	OnPhaseChanged.Broadcast(NewPhase);
@@ -369,6 +462,7 @@ bool UCombatEncounterDirector::IsWaveActorAlive(AActor* Actor) const
 
 int32 UCombatEncounterDirector::CountAliveWaveActors() const
 {
+	// 当前规模按 0.25 秒轮询数组成本可控；若扩展到高数量常驻实体，可改为死亡事件维护计数器。
 	int32 AliveCount = 0;
 	for (const TObjectPtr<AActor>& Actor : SpawnedWaveActors)
 	{
@@ -382,6 +476,7 @@ int32 UCombatEncounterDirector::CountAliveWaveActors() const
 
 void UCombatEncounterDirector::ClearSpawnedActors()
 {
+	// ResetEncounter 明确拥有清场语义，因此统一销毁仍由本 Director 持有的生成对象。
 	for (TObjectPtr<AActor>& Actor : SpawnedWaveActors)
 	{
 		if (IsValid(Actor))

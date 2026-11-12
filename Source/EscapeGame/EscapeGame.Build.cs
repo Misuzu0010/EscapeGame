@@ -34,12 +34,15 @@ public class EscapeGame : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"RenderCore",
 			"RHI",
-			"Projects"
+			"Projects",
+			"AnimGraphRuntime"
 		});
 
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {
+				"Blutility",
+				"EditorScriptingUtilities",
 				"NiagaraEditor",
 				"UnrealEd",
 				"AssetTools",

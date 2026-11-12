@@ -36,6 +36,9 @@ public:
 	UFUNCTION(BlueprintCallable,Category="Attributes")
 	void ApplyHealthChange(float Delta);
 
+	/** 用权威属性源同步生命镜像，并通知依赖旧委托的界面。 */
+	void SynchronizeHealthMirror(float NewCurrentHealth, float NewMaxHealth);
+
 	UFUNCTION(BlueprintPure,Category="Attributes")
 	float GetCurrentHealthPercent() const;
 

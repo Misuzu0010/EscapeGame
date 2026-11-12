@@ -21,5 +21,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AI")
 	FGameplayTag AbilityTag;
 
+	/** 通过受控 Pawn 的 ASC 按 AbilityTag 发起一次激活请求。 */
 	virtual EBTNodeResult::Type ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory) override;
 };

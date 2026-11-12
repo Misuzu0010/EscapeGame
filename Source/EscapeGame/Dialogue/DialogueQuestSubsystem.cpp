@@ -119,6 +119,12 @@ bool UDialogueQuestSubsystem::SelectOption(FGameplayTag OptionID)
 		return false;
 	}
 
+	UE_LOG(LogTemp, Log,
+		TEXT("[QuestHUD] SelectOption 命中：OptionID=%s，Effects=%d，NextNodeID=%s。"),
+		*OptionID.ToString(),
+		SelectedOption->Effects.Num(),
+		*SelectedOption->NextNodeID.ToString());
+
 	ActiveSession.LastSelectedOptionID = OptionID;
 
 
@@ -129,8 +135,14 @@ bool UDialogueQuestSubsystem::SelectOption(FGameplayTag OptionID)
 	State.LastTalkPartnerID = ActiveSession.NPC_ID;
 	State.VisitedOptionIDs.Add(OptionID);
 
-	for (const auto&Effect: SelectedOption->Effects)
+	for (const FDialogueEffect& Effect : SelectedOption->Effects)
 	{
+		UE_LOG(LogTemp, Log,
+			TEXT("[QuestHUD] SelectOption 执行 Effect：Type=%d，QuestID=%s，ObjectiveID=%s，Definition=%s。"),
+			static_cast<int32>(Effect.EffectType),
+			*Effect.QuestID.ToString(),
+			*Effect.ObjectiveID.ToString(),
+			*Effect.QuestDefinition.ToSoftObjectPath().ToString());
 		ApplyEffect(Effect);
 
 		if (!IsConversationActive())
@@ -375,6 +387,9 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 		}
 	case EDialogueEffectType::StartQuest:
 		{
+			UE_LOG(LogTemp, Log, TEXT("[QuestHUD] StartQuest Effect：QuestID=%s，Definition=%s。"),
+				*Effect.QuestID.ToString(),
+				*Effect.QuestDefinition.ToSoftObjectPath().ToString());
 			if (!Effect.QuestID.IsValid())
 			{
 				UE_LOG(LogTemp, Warning, TEXT("ApplyEffect StartQuest跳过，当前任务ID无效"));
@@ -408,6 +423,12 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 				{
 					OnQuestRuntimeChanged.Broadcast(Effect.QuestID);
 				}
+				UE_LOG(LogTemp, Log,
+					TEXT("[QuestHUD] StartQuest 成功：QuestID=%s，State=Active，TrackedQuest=%s，RuntimeChangedBound=%s，TrackedChangedBound=%s。"),
+					*Effect.QuestID.ToString(),
+					*TrackedGameplayTag.ToString(),
+					OnQuestRuntimeChanged.IsBound() ? TEXT("true") : TEXT("false"),
+					OnTrackedQuestChanged.IsBound() ? TEXT("true") : TEXT("false"));
 				
 			}
 			
@@ -557,7 +578,9 @@ bool UDialogueQuestSubsystem::BuildQuestDisplayData(const FGameplayTag& QuestID,
 	const FQuestRuntimeState* QuestState = QuestRuntimeMap.Find(QuestID);
 	if (!QuestState)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("GetQuestDisplayData失败，无对应的QuestState"));
+		UE_LOG(LogTemp, Warning,
+			TEXT("[QuestHUD] 构造任务显示快照失败：QuestID=%s，QuestRuntimeMap 中不存在运行时状态。"),
+			*QuestID.ToString());
 		return false;
 	}
 	
@@ -565,7 +588,10 @@ bool UDialogueQuestSubsystem::BuildQuestDisplayData(const FGameplayTag& QuestID,
 	
 	if (!FoundQuestDefinition || !IsValid(FoundQuestDefinition->Get()))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("GetQuestDisplayData失败，没有找到QuestDefinition定义"));
+		UE_LOG(LogTemp, Warning,
+			TEXT("[QuestHUD] 构造任务显示快照失败：QuestID=%s，QuestDefinition 未加载，LoadedQuestDefinitionsContains=%s。"),
+			*QuestID.ToString(),
+			LoadedQuestDefinitions.Contains(QuestID) ? TEXT("true") : TEXT("false"));
 		return false;
 	}
 	
@@ -605,9 +631,18 @@ bool UDialogueQuestSubsystem::GetTrackedQuestDisplayData(FQuestDisplayData& OutD
 {
 	if (!TrackedGameplayTag.IsValid())
 	{
+		UE_LOG(LogTemp, Log, TEXT("[QuestHUD] 查询追踪任务快照：TrackedQuest 无效。"));
 		return false;
 	}
-	return BuildQuestDisplayData(TrackedGameplayTag,OutDisplayData);
+
+	const bool bBuilt = BuildQuestDisplayData(TrackedGameplayTag, OutDisplayData);
+	UE_LOG(LogTemp, Log,
+		TEXT("[QuestHUD] 查询追踪任务快照：QuestID=%s，Success=%s，RuntimeState=%s，Definition=%s。"),
+		*TrackedGameplayTag.ToString(),
+		bBuilt ? TEXT("true") : TEXT("false"),
+		QuestRuntimeMap.Contains(TrackedGameplayTag) ? TEXT("loaded") : TEXT("missing"),
+		LoadedQuestDefinitions.Contains(TrackedGameplayTag) ? TEXT("loaded") : TEXT("missing"));
+	return bBuilt;
 }
 
 TArray<FQuestDisplayData> UDialogueQuestSubsystem::GetQuestDisplayDataList() const

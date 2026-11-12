@@ -8,9 +8,13 @@
 UENUM(BlueprintType)
 enum class ECombatEncounterPhase : uint8
 {
+	/** 固定波次的小怪压力测试阶段。 */
 	Phase1_Waves UMETA(DisplayName = "阶段一：固定波次"),
+	/** Boss 使用基础技能组的第一战斗阶段。 */
 	Phase2_Boss UMETA(DisplayName = "阶段二：Boss"),
+	/** Boss 生命到达阈值后启用追加技能的阶段。 */
 	Phase3_BossEnraged UMETA(DisplayName = "阶段三：Boss 转阶段"),
+	/** 所有波次或 Boss 战结束后的终态。 */
 	Completed UMETA(DisplayName = "完成")
 };
 
@@ -91,20 +95,35 @@ public:
 	AActor* GetBossActor() const { return BossActor; }
 
 protected:
+	/** 启动低频遭遇进度检查。 */
 	virtual void BeginPlay() override;
+	/** 组件退出世界时清理全部遭遇计时器。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	/** 推进波次索引；波次耗尽后转入 Boss 阶段。 */
 	void StartNextWave();
+	/** 根据当前波次配置启动同帧或分时生成。 */
 	void SpawnCurrentWave();
+	/** 生成当前波次的下一个敌人，并在波次完成后停止生成计时器。 */
+	void SpawnNextWaveActor();
+	/** 低频检查清场、Boss 死亡和阶段三生命阈值。 */
 	void CheckEncounterProgress();
+	/** 生成 Boss、设置阶段标签并进入阶段二。 */
 	void SpawnBoss();
+	/** 暂停 Boss AI、添加过渡状态并授予阶段三技能。 */
 	void EnterBossPhase3();
+	/** 移除过渡无敌并恢复 Boss AI。 */
 	void FinishBossPhase3Transition();
+	/** 更新当前阶段，广播事件并同步调试快照。 */
 	void SetPhase(ECombatEncounterPhase NewPhase);
+	/** 判断当前波次数组中是否仍有存活敌人。 */
 	bool HasAliveWaveActors() const;
+	/** 通过对象有效性和 GAS Health 判断单个波次敌人是否存活。 */
 	bool IsWaveActorAlive(AActor* Actor) const;
+	/** 统计当前波次数组中的存活敌人数。 */
 	int32 CountAliveWaveActors() const;
+	/** 销毁导演生成的波次敌人和 Boss。 */
 	void ClearSpawnedActors();
 
 	/** 当前阶段。 */
@@ -123,8 +142,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> BossActor;
 
-	/** 当前波次生成计时器。 */
+	/** 当前波次分时生成计时器。 */
 	FTimerHandle WaveSpawnTimerHandle;
+
+	/** 当前波次下一个待生成的敌人索引。 */
+	int32 NextWaveSpawnIndex = 0;
+
+	/** 当前波次是否仍有敌人等待按间隔生成。 */
+	bool bWaveSpawningInProgress = false;
 
 	/** 低频检查清场和 Boss 阶段阈值的计时器。 */
 	FTimerHandle ProgressTimerHandle;

@@ -13,6 +13,7 @@
 #include "DrawDebugHelpers.h"
 #include "AbilitySystemInterface.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
 
 
@@ -66,6 +67,7 @@ void UEscapeCombatComponent::BeginPlay()
 
 void UEscapeCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// 旧战斗组件仍处于兼容期，销毁时必须解除 Montage 委托并清理输入缓存计时器。
 	if (CachedAnimInstance)
 	{
 		CachedAnimInstance->OnMontageEnded.RemoveDynamic(this, &UEscapeCombatComponent::HandleAttackMontageEnded);
@@ -347,7 +349,8 @@ void UEscapeCombatComponent::HandleAttackMontageEnded(UAnimMontage* Montage, boo
         return;
     }
     const ECharacterState CurrentState = StateMachineComp->GetCurrentState();
-    if (CurrentState==ECharacterState::Dead || CurrentState==ECharacterState::Stunned)
+    if (CurrentState == ECharacterState::Dead || CurrentState == ECharacterState::Stunned ||
+        CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::KnockDown)
     {
         UE_LOG(LogTemp, VeryVerbose, TEXT("[EscapeCombat] Montage ended while state=%s, combo cleanup only."),
             *UEnum::GetValueAsString(CurrentState));
@@ -363,6 +366,11 @@ void UEscapeCombatComponent::HandleAttackMontageEnded(UAnimMontage* Montage, boo
 }
 void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
 {
+	if (const UEscapeAbilitySystemComponent* ASC = GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		ASC && ASC->IsExecutionLocked())
+	{
+		return;
+	}
     UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] DoAttackTrace called. Bone=%s ActionTag=%s"),
         *DamageSourceBone.ToString(),
         *RuntimeState.CurrentActionTag.ToString());
@@ -489,21 +497,24 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
 
                 FCombatDamageContext DamageContext;
                 DamageContext.DamageValue = FinalDamage;
+                DamageContext.PostureDamageValue = ActionDef->PostureDamage;
                 DamageContext.InstigatorActor = OwnerChar;
                 DamageContext.TargetActor = HitActor;
                 DamageContext.HitLocation = Hit.ImpactPoint;
                 DamageContext.HitImpulse = Impulse;
 	DamageContext.ActionTag = RuntimeState.CurrentActionTag;
 	DamageContext.DamageTypeTag = DamageTypeTag;
+	DamageContext.HitSize = ActionDef->HitSize;
 	DamageContext.HitResult = Hit;
 
+	// 旧 Trace 命中也先经过目标 ASC 的弹反入口，成功时跳过原有伤害流程。
 	UEscapeAbilitySystemComponent* TargetASC = nullptr;
 	if (IAbilitySystemInterface* TargetAbilityInterface = Cast<IAbilitySystemInterface>(HitActor))
 	{
 		TargetASC = Cast<UEscapeAbilitySystemComponent>(TargetAbilityInterface->GetAbilitySystemComponent());
 		if (TargetASC)
 		{
-			if (TargetASC->TryHandleIncomingAttack(OwnerChar))
+			if (TargetASC->TryHandleIncomingAttack(OwnerChar, RuntimeState.CurrentActionTag))
 			{
 				UE_LOG(LogTemp, VeryVerbose, TEXT("攻击被 Parry 拦截：Attacker=%s Target=%s。"),
 					*GetNameSafe(OwnerChar), *GetNameSafe(HitActor));
@@ -514,6 +525,10 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
 
 	const FCombatDamageResult DamageResult =
                     IEscapeCombatDamageable::Execute_ApplyDamage(HitActor, DamageContext);
+	if (DamageResult.bApplied || DamageResult.bPostureDamageApplied)
+	{
+		IEscapeCombatDamageable::Execute_RequestDamageReaction(HitActor, DamageContext, DamageResult);
+	}
 
                 if (HitAttribute)
                 {
@@ -637,6 +652,12 @@ void UEscapeCombatComponent::Input_AttackCompleted()
 
 bool UEscapeCombatComponent::CanStartCombatAction(FGameplayTag ActionTag, FString* OutFailReason) const
 {
+	if (const UEscapeAbilitySystemComponent* ASC = GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		ASC && ASC->IsExecutionLocked())
+	{
+		if (OutFailReason) *OutFailReason = TEXT("处决期间不能开始其他战斗动作");
+		return false;
+	}
     ACharacter *OwnerChar = GetOwnerCharacter();
     if (!ActionTag.IsValid() ||!OwnerChar || !CharacterAnimData)
     {
@@ -657,7 +678,8 @@ bool UEscapeCombatComponent::CanStartCombatAction(FGameplayTag ActionTag, FStrin
     }
     ECharacterState Cur_state=StateMachineComp->GetCurrentState();
 
-    if (Cur_state==ECharacterState::Dead || Cur_state==ECharacterState::Stunned)
+    if (Cur_state == ECharacterState::Dead || Cur_state == ECharacterState::Stunned ||
+        Cur_state == ECharacterState::HitReact || Cur_state == ECharacterState::KnockDown)
     {
         if (OutFailReason)*OutFailReason = TEXT("处于死亡状态或者是迟缓状态");
         return false;
@@ -956,6 +978,11 @@ bool UEscapeCombatComponent::GetCurrentTracePoints(FName DamageSourceBone, FVect
 
 void UEscapeCombatComponent::SweepAttackSegment(const FVector& TraceStart, const FVector& TraceEnd)
 {
+	if (const UEscapeAbilitySystemComponent* ASC = GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		ASC && ASC->IsExecutionLocked())
+	{
+		return;
+	}
     ACharacter* OwnerChar = GetOwnerCharacter();
     if (!OwnerChar || !CharacterAnimData || !GetWorld())
     {
@@ -1088,17 +1115,20 @@ void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FComb
 
     FCombatDamageContext DamageContext;
     DamageContext.DamageValue = FinalDamage;
+    DamageContext.PostureDamageValue = ActionDef.PostureDamage;
     DamageContext.InstigatorActor = OwnerChar;
     DamageContext.TargetActor = HitActor;
     DamageContext.HitLocation = Hit.ImpactPoint;
     DamageContext.HitImpulse = Impulse;
     DamageContext.ActionTag = RuntimeState.CurrentActionTag;
     DamageContext.DamageTypeTag = DamageTypeTag;
+    DamageContext.HitSize = ActionDef.HitSize;
     DamageContext.HitResult = Hit;
 
-    const FCombatDamageResult DamageResult =
+	FCombatDamageResult DamageResult =
         IEscapeCombatDamageable::Execute_ApplyDamage(HitActor, DamageContext);
 
+	// 将旧组件的命中结果桥接到 ASC，供连招资格和统一调试事件监听。
 	if (IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(OwnerChar))
 	{
 		if (UEscapeAbilitySystemComponent* OwnerASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
@@ -1122,24 +1152,11 @@ void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FComb
             DamageResult.bKilled ? TEXT("true") : TEXT("false"));
     }
 
-	if (!DamageResult.bApplied)
+	if (!DamageResult.bApplied && !DamageResult.bPostureDamageApplied)
 	{
 		return;
 	}
-
-	if (TargetASC && !DamageResult.bKilled && ActionDef.PostureDamage > 0.f)
-	{
-		UEscapeAbilitySystemComponent* OwnerASC = OwnerChar->FindComponentByClass<UEscapeAbilitySystemComponent>();
-		if (!OwnerASC)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("架势伤害应用失败：攻击者 %s 没有 ASC。"), *GetNameSafe(OwnerChar));
-		}
-		else if (!OwnerASC->ApplyCombatEffectToTarget(TargetASC, 0.f, ActionDef.PostureDamage, 0.f))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("架势伤害应用失败：Attacker=%s Target=%s PostureDamage=%.2f。"),
-				*GetNameSafe(OwnerChar), *GetNameSafe(HitActor), ActionDef.PostureDamage);
-		}
-	}
+	IEscapeCombatDamageable::Execute_RequestDamageReaction(HitActor, DamageContext, DamageResult);
 
     if (OwnerChar->Implements<UEscapeCombatAttacker>())
     {

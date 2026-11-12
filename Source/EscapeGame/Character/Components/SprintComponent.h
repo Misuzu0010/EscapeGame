@@ -21,6 +21,8 @@ public:
 protected:
 	// Called when the game starts
 	virtual void BeginPlay() override;
+	/** 清理所有按类型管理的速度 Buff 计时器。 */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:	
 	// Called every frame
@@ -32,6 +34,18 @@ public:
 
     UFUNCTION(BlueprintCallable, Category = "Sprint")
     void StopSprinting();
+
+	/** 接收实际方向输入；松开方向只清除闪避接跑，不修改 Shift 的独立请求。 */
+	void SetMovementInputActive(bool bActive);
+
+	/** 检查当前角色是否满足闪避结束后的接跑条件。 */
+	bool CanStartSprintingAfterDodge() const;
+
+	/** 在 Dodge_To_Run 正常完成或安全提前交接后调用，沿用既有跑速与耐力消耗。 */
+	void StartSprintingAfterDodge();
+
+	/** Shift 与闪避接跑分别持有请求，避免松开其中一种输入误清另一种。 */
+	bool IsSprintRequested() const { return bSprintRequested || bSprintAfterDodge; }
 
     UFUNCTION(BlueprintCallable, Category = "Sprint")
 	float GetCurrentStaminaPercent() const;
@@ -126,8 +140,37 @@ public:
 
     void StartSpeedBuff(float Duration, float Multiplier);
 
+	/** 按 Buff 类型应用或刷新速度倍率；同类只刷新计时，不重复叠加倍率。 */
+	bool ApplyTimedSpeedBuff(TSubclassOf<UObject> BuffType, float Duration, float Multiplier);
+
 	/** 将 GAS Stamina 同步到旧字段和兼容 UI 委托。 */
 	void SyncStaminaFromGAS();
 
     bool ReturnSprintState() const{ return bIsActurallySprinting; }
+
+private:
+	/** 最新移动输入是否非零，不能用闪避 Root Motion 产生的速度代替输入。 */
+	bool bMovementInputActive = false;
+
+	/** 闪避正常衔接后的跑步请求，松开移动或受到动作/移动限制时清除。 */
+	bool bSprintAfterDodge = false;
+
+	/** 一种活动速度 Buff 的倍率与独立过期计时器。 */
+	struct FActiveSpeedBuff
+	{
+		/** 该 Buff 类型对基础速度的乘数。 */
+		float Multiplier = 1.f;
+
+		/** 该 Buff 类型自己的过期计时器。 */
+		FTimerHandle ExpirationTimer;
+	};
+
+	/** 按 Buff 类型保存活动倍率，确保不同类型拥有独立计时器。 */
+	TMap<TSubclassOf<UObject>, FActiveSpeedBuff> ActiveSpeedBuffs;
+
+	/** 到期时移除指定 Buff 类型并重新计算合成倍率。 */
+	void ExpireTimedSpeedBuff(UClass* BuffType);
+
+	/** 将所有不同类型的活动倍率相乘并更新当前速度倍率。 */
+	void RecalculateSpeedBuffMultiplier();
 };

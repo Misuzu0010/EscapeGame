@@ -21,7 +21,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Window")
 	FGameplayTag WindowTag;
 
+	/** NotifyState 开始时通知 ASC 打开 WindowTag 对应窗口。 */
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
+	/** NotifyState 结束时通知 ASC 关闭 WindowTag 对应窗口。 */
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
+	/** 在动画编辑器中显示包含 WindowTag 的可识别标签。 */
 	virtual FString GetNotifyName_Implementation() const override;
 };

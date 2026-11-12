@@ -98,4 +98,8 @@ struct FItemStack
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite)
     int32 Count=0;
+
+    // 玩家标记的堆叠；随堆叠交换移动，用于筛选和醒目提示。
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory")
+    bool bMarked = false;
 };

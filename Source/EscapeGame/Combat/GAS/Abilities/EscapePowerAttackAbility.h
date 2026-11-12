@@ -2,13 +2,18 @@
 
 #include "CoreMinimal.h"
 #include "Combat/GAS/EscapeGameplayAbility.h"
+#include "Combat/EscapeCombatType.h"
+#include "Combat/Attack/EscapeAttackTypes.h"
 #include "EscapePowerAttackAbility.generated.h"
 
 class UAbilityTask_PlayMontageAndWait;
+class UAnimMontage;
+class UAnimSequenceBase;
+class USkeletalMeshComponent;
 
 /**
- * 第四段轻攻击命中后可激活的一次性重击/终结技。
- * 本阶段负责 Ready Tag 的校验、消费和动作生命周期，目标命中由后续战斗 Trace 提供。
+ * 轻击连招授予资格后可激活的一次性重击/终结技。
+ * 负责 Ready Tag 的校验、消费和动作生命周期；命中由武器轨迹检测及统一结算入口处理。
  */
 UCLASS()
 class ESCAPEGAME_API UEscapePowerAttackAbility : public UEscapeGameplayAbility
@@ -22,21 +27,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
 	TSoftObjectPtr<UAnimMontage> PowerAttackMontage;
 
-	/** 重击基础生命伤害，交由后续 Trace/Effect 层使用。 */
+	/** 开启时必须锁定有效目标且只命中该目标；关闭后允许空挥，并按武器轨迹检测范围内的敌人。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "重击需要锁定目标"))
+	bool bRequireLockedTarget = true;
+
+	/** 重击基础生命伤害，交由近战命中结算器使用。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
 	float Damage = 60.f;
 
-	/** 重击基础架势伤害，交由后续 Trace/Effect 层使用。 */
+	/** 重击基础架势伤害，交由近战命中结算器使用。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
 	float PostureDamage = 35.f;
 
-	/** 重击判定距离，单位为 Unreal Units。 */
+	/** 重击显式提供的受击分档。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
+	ECombatHitSize HitSize = ECombatHitSize::Normal;
+
+	/** 重击目标判定距离；关闭锁定要求时仍约束实际命中，单位为 Unreal Units。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0"))
 	float TraceDistance = 120.f;
-
-	/** 重击判定半径，单位为 Unreal Units。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.01"))
-	float TraceRadius = 70.f;
 
 	/** 判断玩家是否拥有一次性 PowerAttackReady 资格。 */
 	virtual bool CanActivateAbility(
@@ -47,12 +56,14 @@ public:
 		OUT FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 protected:
+	/** 消费 Ready 资格、绑定武器检测窗口并启动重击 Montage Task。 */
 	virtual void ActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
+	/** 解绑 ASC 委托、销毁攻击实例并结束 Montage Task。 */
 	virtual void EndAbility(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
@@ -61,32 +72,55 @@ protected:
 		bool bWasCancelled) override;
 
 private:
-	void UnbindCombatDelegates();
+	/** 校验候选目标是可受击、存活且处于重击距离和前方角度内的 GAS Actor。 */
+	bool IsValidPowerAttackTarget(const AActor* AvatarActor, const AActor* TargetActor) const;
 
+	/** 解除 ASC 的武器检测窗口委托。 */
+	void UnbindCombatDelegates();
+	/** 结束当前重击的攻击实例及所有活动检测窗口。 */
+	void EndActiveAttack();
+
+	/** Montage 正常完成时成功结束 Ability。 */
 	UFUNCTION()
 	void HandleMontageCompleted();
 
+	/** Montage 淡出回调；不重复执行收尾。 */
 	UFUNCTION()
 	void HandleMontageBlendOut();
 
+	/** Montage 被打断时取消 Ability。 */
 	UFUNCTION()
 	void HandleMontageInterrupted();
 
+	/** Montage Task 被取消时取消 Ability。 */
 	UFUNCTION()
 	void HandleMontageCancelled();
 
+	/** 仅响应当前重击 Montage 的武器检测窗口开始。 */
 	UFUNCTION()
-	void HandleCombatWindowBegin(FGameplayTag WindowTag);
+	void HandleMeleeDetectionWindowBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 
+	/** 仅关闭匹配 Montage 窗口的检测采样。 */
 	UFUNCTION()
-	void HandleCombatWindowEnd(FGameplayTag WindowTag);
+	void HandleMeleeDetectionWindowEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 
-	UFUNCTION()
-	void HandleCombatTraceRequested(FName DamageSourceBone);
-
+	/** 当前负责播放重击动作的 Montage Task。 */
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_PlayMontageAndWait> MontageTask;
 
-	/** 当前是否处于重击攻击判定窗口。 */
-	bool bAttackTraceWindowActive = false;
+	/** 当前重击 Montage，用于拒绝其他动作发来的 Notify。 */
+	UPROPERTY()
+	TObjectPtr<UAnimMontage> ActivePowerAttackMontage;
+	/** 要求锁定时保存通过门禁的唯一目标；自由释放时为空，不限制为单一目标。 */
+	TWeakObjectPtr<AActor> PowerAttackTarget;
+	/** 同一 Montage 实例的攻击句柄，跨多个检测窗口保留去重状态。 */
+	FEscapeAttackHandle ActiveAttackHandle;
+	/** 当前攻击窗口来源，用于精确匹配 Begin/End。 */
+	TWeakObjectPtr<USkeletalMeshComponent> ActiveDetectionMesh;
+	/** 当前攻击窗口所属的 Montage 资产。 */
+	TWeakObjectPtr<UAnimSequenceBase> ActiveDetectionAnimation;
+	/** 当前检测窗口的 Montage 实例编号，旧窗口 End 不得关闭新实例。 */
+	int32 ActiveMontageInstanceId = INDEX_NONE;
+	/** 正在结束当前攻击，防止停播和取消回调重入收尾。 */
+	bool bEndingAttack = false;
 };

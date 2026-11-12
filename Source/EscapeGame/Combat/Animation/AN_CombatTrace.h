@@ -18,6 +18,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Trace")
 	FName DamageSourceBone;
 
+	/** 动画到达判定帧时，把 Socket 名转发给 Mesh Owner 的 ASC。 */
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
+	/** 在动画编辑器中显示包含 Socket 名的可识别标签。 */
 	virtual FString GetNotifyName_Implementation() const override;
 };

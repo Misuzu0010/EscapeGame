@@ -2,6 +2,7 @@
 
 #include "AbilitySystemInterface.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
+#include "Combat/Debug/CombatDebugSubsystem.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "AIController.h"
 #include "GameFramework/Pawn.h"
@@ -22,6 +23,7 @@ EBTNodeResult::Type UBTTask_ActivateCombatAbility::ExecuteTask(UBehaviorTreeComp
 		return EBTNodeResult::Failed;
 	}
 
+	// 通过标准 GAS 接口取得 ASC，使任务不依赖具体 Boss Pawn 类型。
 	IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(ControlledPawn);
 	UEscapeAbilitySystemComponent* ASC = AbilityInterface
 		? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
@@ -32,9 +34,30 @@ EBTNodeResult::Type UBTTask_ActivateCombatAbility::ExecuteTask(UBehaviorTreeComp
 		return EBTNodeResult::Failed;
 	}
 
+	// 行为树只表达“使用哪类能力”，具体可激活条件仍由 Ability 自己判断。
 	FGameplayTagContainer AbilityTags;
 	AbilityTags.AddTag(AbilityTag);
-	return ASC->TryActivateAbilitiesByTag(AbilityTags, true)
-		? EBTNodeResult::Succeeded
-		: EBTNodeResult::Failed;
+	const bool bActivated = ASC->TryActivateAbilitiesByTag(AbilityTags, true);
+	if (UWorld* World = ControlledPawn->GetWorld())
+	{
+		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
+		{
+			DebugSubsystem->RecordCombatEvent(
+				bActivated ? TEXT("BTAbilityActivated") : TEXT("BTAbilityActivationFailed"),
+				ControlledPawn,
+				nullptr);
+		}
+	}
+
+	if (!bActivated)
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("BT 激活战斗 Ability 失败：Pawn=%s，AbilityTag=%s。"),
+			*GetNameSafe(ControlledPawn),
+			*AbilityTag.ToString());
+	}
+
+	return bActivated ? EBTNodeResult::Succeeded : EBTNodeResult::Failed;
 }

@@ -2,7 +2,11 @@
 
 
 #include "Character/Components/StateMachineComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
+#include "Core/EscapeGameplayTags.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/Controller.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -17,7 +21,8 @@ UStateMachineComponent::UStateMachineComponent()
 {
 	// Set this component to be initialized when the game starts, and to be ticked every frame.  You can turn these features
 	// off to improve performance if you don't need them.
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	CurrentState = ECharacterState::Idle;
 	// ...
 }
@@ -25,10 +30,30 @@ UStateMachineComponent::UStateMachineComponent()
 void UStateMachineComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	BindPostureChangeDelegate();
+}
 
-	
-// ...
-	
+void UStateMachineComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UEscapeAbilitySystemComponent* ASC = BoundPostureASC.Get())
+	{
+		if (PostureChangedDelegateHandle.IsValid())
+		{
+			ASC->GetGameplayAttributeValueChangeDelegate(UEscapeAttributeSet::GetPostureAttribute())
+				.Remove(PostureChangedDelegateHandle);
+		}
+	}
+	BoundPostureASC.Reset();
+	PostureChangedDelegateHandle.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
+	}
+	ClearHitReaction();
+	ClearKnockDown(true);
+	ClearAirLargeHitChain(true);
+	RestoreMoveInputAfterHardControl();
+	Super::EndPlay(EndPlayReason);
 }
 
 
@@ -36,7 +61,8 @@ void UStateMachineComponent::BeginPlay()
 void UStateMachineComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	// ...
+	TryFinishKnockDownLoop();
+	TryProgressAirLargeHitChain();
 }
 
 void UStateMachineComponent::SetState(ECharacterState NewState) 
@@ -59,12 +85,58 @@ void UStateMachineComponent::SetState(ECharacterState NewState)
 		return;
 	}
 
-	//眩晕状态 不可切换为死亡/默认状态
-	if (CurrentState == ECharacterState::Stunned && NewState != ECharacterState::Dead && NewState != ECharacterState::Idle)
+	// 眩晕结束后可恢复站立或移动；倒地和死亡仍可抢占。
+	if (CurrentState == ECharacterState::Stunned && NewState != ECharacterState::Dead &&
+		NewState != ECharacterState::Idle && NewState != ECharacterState::Moving &&
+		NewState != ECharacterState::KnockDown)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("状态切换被拒绝：眩晕状态只能恢复 Idle 或进入 Dead，当前请求=%s。"),
+		UE_LOG(LogTemp, Warning, TEXT("状态切换被拒绝：眩晕状态只能恢复 Idle/Moving、进入 KnockDown 或 Dead，当前请求=%s。"),
 			*UEnum::GetValueAsString(NewState));
 		return;
+	}
+
+	if (CurrentState == ECharacterState::KnockDown && NewState != ECharacterState::Dead && NewState != ECharacterState::Idle)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("状态切换被拒绝：倒地状态只能恢复 Idle 或进入 Dead，当前请求=%s。"),
+			*UEnum::GetValueAsString(NewState));
+		return;
+	}
+
+	if (CurrentState == ECharacterState::HitReact && NewState != ECharacterState::Dead &&
+		NewState != ECharacterState::Idle && NewState != ECharacterState::Moving &&
+		NewState != ECharacterState::Stunned && NewState != ECharacterState::KnockDown)
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("状态切换被拒绝：HitReact 期间忽略普通移动/攻击状态请求，当前请求=%s。"),
+			*UEnum::GetValueAsString(NewState));
+		return;
+	}
+	if (CurrentState == ECharacterState::Stunned)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(TimerHandle_Stun);
+		}
+		if (NewState == ECharacterState::Idle || NewState == ECharacterState::Moving)
+		{
+			RestoreMoveInputAfterHardControl();
+		}
+	}
+	if (CurrentState == ECharacterState::HitReact)
+	{
+		bResumeAirLargeHitAfterHitBreak = false;
+		ClearHitReaction();
+		if (NewState == ECharacterState::Dead)
+		{
+			LockMoveInputForHardControl();
+		}
+	}
+	if (CurrentState == ECharacterState::KnockDown && NewState != ECharacterState::KnockDown)
+	{
+		ClearKnockDown(NewState != ECharacterState::Dead);
+	}
+	if (NewState == ECharacterState::Dead || NewState == ECharacterState::KnockDown)
+	{
+		ClearAirLargeHitChain(true);
 	}
 
 	//更新状态
@@ -75,9 +147,15 @@ void UStateMachineComponent::SetState(ECharacterState NewState)
 	{
 		OnStateChanged.Broadcast(NewState, OldState);
 	}
+	if (NewState == ECharacterState::KnockDown)
+	{
+		StartKnockDown();
+	}
 
 	if(NewState==ECharacterState::Dead)
 	{
+		// 保留本组件持有的输入锁，组件结束时只归还这一份计数。
+		LockMoveInputForHardControl();
 		ACharacter* OwnCharacter = Cast<ACharacter>(GetOwner());
 		if (OwnCharacter) 
 		{
@@ -100,6 +178,176 @@ void UStateMachineComponent::SetState(ECharacterState NewState)
 			UE_LOG(LogTemp, Warning, TEXT("进入死亡状态时 Owner 不是 ACharacter：Owner=%s。"), *GetNameSafe(GetOwner()));
 		}
 	}
+	else if (NewState == ECharacterState::Idle && OldState == ECharacterState::KnockDown)
+	{
+		RestoreMoveInputAfterHardControl();
+	}
+}
+
+void UStateMachineComponent::RequestDamageReaction(
+	const FCombatDamageContext& DamageContext,
+	const FCombatDamageResult& DamageResult)
+{
+	FDamageReactionSelection Selection;
+	Selection.HitSize = DamageContext.HitSize;
+
+	AActor* OwnerActor = GetOwner();
+	UEscapeAbilitySystemComponent* AbilitySystem = OwnerActor
+		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
+		: nullptr;
+	BindPostureChangeDelegate();
+	const UEscapeAttributeSet* Attributes = AbilitySystem
+		? AbilitySystem->GetSet<UEscapeAttributeSet>()
+		: nullptr;
+	const float CurrentPosture = Attributes ? Attributes->GetPosture() : -1.f;
+	const float PreviousPosture = CurrentPosture >= 0.f
+		? CurrentPosture + DamageResult.ActualPostureDamage
+		: -1.f;
+	if (OwnerActor && IsValid(DamageContext.InstigatorActor) && DamageContext.InstigatorActor != OwnerActor)
+	{
+		FVector ToSource = DamageContext.InstigatorActor->GetActorLocation() - OwnerActor->GetActorLocation();
+		ToSource.Z = 0.f;
+		const FVector Forward = OwnerActor->GetActorForwardVector().GetSafeNormal2D();
+		ToSource = ToSource.GetSafeNormal2D();
+		if (!Forward.IsNearlyZero() && !ToSource.IsNearlyZero())
+		{
+			const float Angle = FMath::RadiansToDegrees(FMath::Atan2(
+				FVector::CrossProduct(Forward, ToSource).Z,
+				FVector::DotProduct(Forward, ToSource)));
+			const float AbsoluteAngle = FMath::Abs(Angle);
+			if (AbsoluteAngle <= 45.f)
+			{
+				Selection.Direction = EDamageReactionDirection::Front;
+			}
+			else if (AbsoluteAngle >= 135.f)
+			{
+				Selection.Direction = EDamageReactionDirection::Back;
+			}
+			else
+			{
+				Selection.Direction = Angle > 0.f
+					? EDamageReactionDirection::Right
+					: EDamageReactionDirection::Left;
+			}
+		}
+	}
+	if (bPostureReactionEnabled && !Attributes)
+	{
+		UE_LOG(LogTemp, Error, TEXT("受击规则配置错误：%s 启用了架势反应，但没有可读取的 EscapeAttributeSet。"),
+			*GetNameSafe(OwnerActor));
+	}
+	if (bPostureReactionEnabled && Attributes && HitBreakThreshold > 0.f &&
+		CurrentPosture > HitBreakThreshold)
+	{
+		bHitBreakTriggered = false;
+	}
+
+	if (DamageResult.bKilled || (Attributes && Attributes->GetHealth() <= 0.f) || CurrentState == ECharacterState::Dead)
+	{
+		Selection.ReactionType = EDamageReactionType::Death;
+		const bool bWasKnockedDown = CurrentState == ECharacterState::KnockDown || bPendingKnockDownDeathContext;
+		ClearAirLargeHitChain(true);
+		UAnimMontage* KnockDownDeathMontage = bWasKnockedDown
+			? GetKnockDownDeathMontage(Selection.Direction)
+			: nullptr;
+		UAnimMontage* StandingDeathMontage = bWasKnockedDown
+			? nullptr
+			: (Selection.HitSize == ECombatHitSize::Large ? LargeHitDeathMontage : NormalHitDeathMontage);
+		Selection.ReactionMontage = bWasKnockedDown ? KnockDownDeathMontage : StandingDeathMontage;
+		if (CurrentState != ECharacterState::Dead)
+		{
+			ApplyDeath();
+		}
+		bPendingKnockDownDeathContext = false;
+		if (Selection.ReactionMontage)
+		{
+			if (ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor))
+			{
+				OwnerCharacter->PlayAnimMontage(Selection.ReactionMontage);
+			}
+		}
+	}
+	else if (CurrentState == ECharacterState::KnockDown)
+	{
+		Selection.ReactionType = EDamageReactionType::KnockDown;
+		Selection.bShouldStartReaction = false;
+	}
+	else if (bPostureReactionEnabled && Attributes && DamageResult.bPostureDamageApplied &&
+		PreviousPosture > 0.f && CurrentPosture <= 0.f)
+	{
+		// 仅本次架势实际从正值降至零时击倒；已为零的后续生命伤害不重新启动倒地。
+		Selection.ReactionType = EDamageReactionType::KnockDown;
+		ClearAirLargeHitChain(true);
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(TimerHandle_Stun);
+		}
+		ClearHitReaction();
+		RestoreMoveInputAfterHardControl();
+		SetState(ECharacterState::KnockDown);
+	}
+	else if (CurrentState == ECharacterState::Stunned ||
+		(AbilitySystem && AbilitySystem->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun)))
+	{
+		Selection.ReactionType = EDamageReactionType::Stun;
+	}
+	else if (bPostureReactionEnabled && DamageResult.bPostureDamageApplied && Attributes)
+	{
+		if (HitBreakThreshold <= 0.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("受击规则配置错误：%s 启用了架势反应，但 HitBreakThreshold 未配置为正数。"),
+				*GetNameSafe(OwnerActor));
+		}
+		else
+		{
+			if (CurrentPosture < HitBreakThreshold && PreviousPosture > HitBreakThreshold && !bHitBreakTriggered)
+			{
+				Selection.ReactionType = EDamageReactionType::HitBreak;
+				Selection.ReactionMontage = HitBreakMontage;
+				bHitBreakTriggered = true;
+			}
+		}
+	}
+	else if (CurrentState == ECharacterState::HitReact)
+	{
+		Selection.ReactionType = ActiveDamageReactionType;
+		Selection.bShouldStartReaction = false;
+	}
+	if (CurrentState == ECharacterState::HitReact && Selection.ReactionType == EDamageReactionType::Hit)
+	{
+		Selection.ReactionType = ActiveDamageReactionType;
+		Selection.bShouldStartReaction = false;
+	}
+
+	if (Selection.ReactionType == EDamageReactionType::Hit)
+	{
+		const ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor);
+		const UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+		Selection.bAirborneLargeHit = Selection.HitSize == ECombatHitSize::Large && Movement &&
+			Movement->IsFalling() && AirLargeHitToAirMontage && AirLargeHitFloorLoopMontage && AirLargeHitFloorEndMontage;
+		Selection.ReactionMontage = Selection.bAirborneLargeHit
+			? AirLargeHitToAirMontage.Get()
+			: GetHitReactionMontage(Selection.HitSize, Selection.Direction);
+	}
+	if (ActiveAirLargeHitStage != EAirLargeHitStage::Inactive && Selection.ReactionType == EDamageReactionType::Hit)
+	{
+		Selection.bShouldStartReaction = false;
+	}
+	if (ActiveAirLargeHitStage != EAirLargeHitStage::Inactive && Selection.ReactionType == EDamageReactionType::HitBreak)
+	{
+		const ACharacter* OwnerCharacter = Cast<ACharacter>(OwnerActor);
+		const UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+		bResumeAirLargeHitAfterHitBreak = Movement && Movement->IsFalling();
+		ClearAirLargeHitChain(false);
+	}
+	if (Selection.bShouldStartReaction &&
+		(Selection.ReactionType == EDamageReactionType::Hit || Selection.ReactionType == EDamageReactionType::HitBreak))
+	{
+		StartHitReaction(Selection);
+	}
+
+	OnDamageReactionRequested.Broadcast(DamageContext, DamageResult);
+	OnDamageReactionSelected.Broadcast(DamageContext, DamageResult, Selection);
 }
 
 void UStateMachineComponent::ApplyStun(float Duration)
@@ -109,8 +357,29 @@ void UStateMachineComponent::ApplyStun(float Duration)
 		UE_LOG(LogTemp, Warning, TEXT("眩晕申请被拒绝：角色已经死亡，Duration=%.2f。"), Duration);
 		return;
 	}
+	if (CurrentState == ECharacterState::KnockDown)
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("眩晕申请被忽略：角色处于 KnockDown，Duration=%.2f。"), Duration);
+		return;
+	}
+	if (CurrentState == ECharacterState::Stunned)
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("眩晕申请被忽略：保留当前 Stun 状态和计时器，Duration=%.2f。"), Duration);
+		return;
+	}
+	if (Duration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("眩晕申请被拒绝：Duration 必须大于零，Duration=%.2f。"), Duration);
+		return;
+	}
 
+	ClearHitReaction();
+	if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+	{
+		OwnerCharacter->StopAnimMontage();
+	}
 	SetState(ECharacterState::Stunned);
+	LockMoveInputForHardControl();
 
 	if (UWorld* World = GetWorld()) 
 	{
@@ -119,6 +388,7 @@ void UStateMachineComponent::ApplyStun(float Duration)
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("眩晕计时器启动失败：World 为空，Duration=%.2f。"), Duration);
+		OnStunFinished();
 	}
 
 }
@@ -130,6 +400,12 @@ void UStateMachineComponent::ApplyDeath()
 		UE_LOG(LogTemp, Warning, TEXT("死亡申请被忽略：角色已经处于 Dead 状态。"));
 		return;
 	}
+	bPendingKnockDownDeathContext = CurrentState == ECharacterState::KnockDown;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
+	}
+	ClearHitReaction();
 	SetState(ECharacterState::Dead);
 }
 
@@ -138,6 +414,625 @@ void UStateMachineComponent::OnStunFinished()
 	// 只有当前还是眩晕状态才恢复（防止中途被打死）
 	if (CurrentState == ECharacterState::Stunned)
 	{
+		RestoreMoveInputAfterHardControl();
+		ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+		const bool bIsMoving = OwnerCharacter && OwnerCharacter->GetVelocity().SizeSquared2D() > 10.f;
+		SetState(bIsMoving ? ECharacterState::Moving : ECharacterState::Idle);
+	}
+}
+
+UAnimMontage* UStateMachineComponent::GetHitReactionMontage(
+	ECombatHitSize HitSize,
+	EDamageReactionDirection Direction) const
+{
+	const FHitReactionMontageSet& MontageSet = HitSize == ECombatHitSize::Large
+		? LargeHitMontages
+		: NormalHitMontages;
+	switch (Direction)
+	{
+	case EDamageReactionDirection::Back:
+		return MontageSet.Back;
+	case EDamageReactionDirection::Left:
+		return MontageSet.Left;
+	case EDamageReactionDirection::Right:
+		return MontageSet.Right;
+	case EDamageReactionDirection::Front:
+	default:
+		return MontageSet.Front;
+	}
+}
+
+void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Selection)
+{
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	const bool bReplacingHitWithHitBreak = CurrentState == ECharacterState::HitReact &&
+		ActiveDamageReactionType == EDamageReactionType::Hit &&
+		Selection.ReactionType == EDamageReactionType::HitBreak;
+	if (!OwnerCharacter || CurrentState == ECharacterState::Dead || CurrentState == ECharacterState::KnockDown ||
+		CurrentState == ECharacterState::Stunned || (CurrentState == ECharacterState::HitReact && !bReplacingHitWithHitBreak))
+	{
+		return;
+	}
+	if (bReplacingHitWithHitBreak)
+	{
+		ClearHitReaction();
+	}
+
+	ActiveDamageReactionType = Selection.ReactionType;
+	SetState(ECharacterState::HitReact);
+	if (CurrentState != ECharacterState::HitReact)
+	{
+		return;
+	}
+	LockMoveInputForHardControl();
+	if (Selection.bAirborneLargeHit)
+	{
+		StartAirLargeHitChain(false);
+	}
+
+	ActiveReactionMontage = Selection.bAirborneLargeHit ? nullptr : Selection.ReactionMontage;
+	if (ActiveReactionMontage)
+	{
+		const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveReactionMontage);
+		if (PlayDuration <= 0.f)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("受击 Montage 播放失败：Owner=%s, Reaction=%s, Montage=%s；硬直仍按配置时长结束。"),
+				*GetNameSafe(OwnerCharacter),
+				*UEnum::GetValueAsString(Selection.ReactionType),
+				*GetNameSafe(ActiveReactionMontage));
+			ActiveReactionMontage = nullptr;
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("受击 Montage 未配置：Owner=%s, Reaction=%s；硬直仍按配置时长结束。"),
+			*GetNameSafe(OwnerCharacter),
+			*UEnum::GetValueAsString(Selection.ReactionType));
+	}
+
+	const float Duration = Selection.ReactionType == EDamageReactionType::HitBreak
+		? HitBreakDuration
+		: HitReactionDuration;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			TimerHandle_HitReaction,
+			this,
+			&UStateMachineComponent::OnHitReactionFinished,
+			FMath::Max(0.01f, Duration),
+			false);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("受击硬直计时器启动失败：World 为空，立即释放 HitReact 状态。"));
+		OnHitReactionFinished();
+	}
+}
+
+void UStateMachineComponent::OnHitReactionFinished()
+{
+	if (CurrentState != ECharacterState::HitReact)
+	{
+		return;
+	}
+
+	const bool bShouldResumeAirLargeHit = bResumeAirLargeHitAfterHitBreak;
+	bResumeAirLargeHitAfterHitBreak = false;
+	ClearHitReaction();
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	const bool bIsMoving = OwnerCharacter && OwnerCharacter->GetVelocity().SizeSquared2D() > 10.f;
+	SetState(bIsMoving ? ECharacterState::Moving : ECharacterState::Idle);
+	if (bShouldResumeAirLargeHit)
+	{
+		StartAirLargeHitChain(true);
+	}
+}
+
+void UStateMachineComponent::ClearHitReaction()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimerHandle_HitReaction);
+	}
+
+	UAnimMontage* MontageToStop = ActiveReactionMontage;
+	ActiveReactionMontage = nullptr;
+	if (MontageToStop)
+	{
+		if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			OwnerCharacter->StopAnimMontage(MontageToStop);
+		}
+	}
+	if (CurrentState == ECharacterState::HitReact)
+	{
+		RestoreMoveInputAfterHardControl();
+	}
+}
+
+void UStateMachineComponent::LockMoveInputForHardControl()
+{
+	if (bHasMoveInputLock)
+	{
+		return;
+	}
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	AController* Controller = OwnerCharacter ? OwnerCharacter->GetController() : nullptr;
+	if (!Controller)
+	{
+		return;
+	}
+	MoveInputLockController = Controller;
+	bHasMoveInputLock = true;
+	Controller->SetIgnoreMoveInput(true);
+}
+
+void UStateMachineComponent::RestoreMoveInputAfterHardControl()
+{
+	if (!bHasMoveInputLock)
+	{
+		return;
+	}
+	if (AController* Controller = MoveInputLockController.Get())
+	{
+		// SetIgnoreMoveInput 是计数接口；只释放本组件加上的一份，不清除其他系统的锁。
+		Controller->SetIgnoreMoveInput(false);
+	}
+	MoveInputLockController.Reset();
+	bHasMoveInputLock = false;
+}
+
+void UStateMachineComponent::StartKnockDown()
+{
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (!OwnerCharacter || CurrentState != ECharacterState::KnockDown)
+	{
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
+		World->GetTimerManager().ClearTimer(TimerHandle_HitReaction);
+	}
+	ClearHitReaction();
+	OwnerCharacter->StopAnimMontage();
+	LockMoveInputForHardControl();
+
+	if (!KnockDownStartMontage)
+	{
+		StartKnockDownLoop();
+		return;
+	}
+
+	ActiveKnockDownMontage = KnockDownStartMontage;
+	const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveKnockDownMontage);
+	if (PlayDuration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Knock Down Start 播放失败：Owner=%s, Montage=%s。"),
+			*GetNameSafe(OwnerCharacter), *GetNameSafe(ActiveKnockDownMontage));
+		ActiveKnockDownMontage = nullptr;
+		StartKnockDownLoop();
+		return;
+	}
+
+	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		FOnMontageEnded MontageEndedDelegate;
+		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageEnded);
+		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, ActiveKnockDownMontage);
+	}
+}
+
+void UStateMachineComponent::StartKnockDownLoop()
+{
+	if (CurrentState != ECharacterState::KnockDown)
+	{
+		return;
+	}
+
+	bKnockDownLoopMinimumElapsed = false;
+	const float MinimumDuration = FMath::Max(2.f, KnockDownLoopMinimumDuration);
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			TimerHandle_KnockDownLoopMinimum,
+			this,
+			&UStateMachineComponent::OnKnockDownLoopMinimumElapsed,
+			MinimumDuration,
+			false);
+	}
+
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (!OwnerCharacter || !KnockDownLoopMontage)
+	{
+		ActiveKnockDownMontage = nullptr;
+		return;
+	}
+	PlayKnockDownLoopMontage();
+}
+
+
+void UStateMachineComponent::PlayKnockDownLoopMontage()
+{
+	if (CurrentState != ECharacterState::KnockDown || !KnockDownLoopMontage)
+	{
+		return;
+	}
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (!OwnerCharacter)
+	{
+		return;
+	}
+	ActiveKnockDownMontage = KnockDownLoopMontage;
+	const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveKnockDownMontage);
+	if (PlayDuration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Knock Down Loop 播放失败：Owner=%s, Montage=%s。"),
+			*GetNameSafe(OwnerCharacter), *GetNameSafe(ActiveKnockDownMontage));
+		ActiveKnockDownMontage = nullptr;
+		return;
+	}
+
+	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		FOnMontageEnded MontageEndedDelegate;
+		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageEnded);
+		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, ActiveKnockDownMontage);
+	}
+}
+
+void UStateMachineComponent::OnKnockDownLoopMinimumElapsed()
+{
+	if (CurrentState != ECharacterState::KnockDown)
+	{
+		return;
+	}
+	bKnockDownLoopMinimumElapsed = true;
+	TryFinishKnockDownLoop();
+}
+
+void UStateMachineComponent::OnKnockDownMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (CurrentState != ECharacterState::KnockDown || Montage != ActiveKnockDownMontage)
+	{
+		return;
+	}
+	ActiveKnockDownMontage = nullptr;
+
+	if (Montage == KnockDownStartMontage)
+	{
+		StartKnockDownLoop();
+	}
+	else if (Montage == KnockDownLoopMontage)
+	{
+		TryFinishKnockDownLoop();
+		if (CurrentState == ECharacterState::KnockDown && !ActiveKnockDownMontage)
+		{
+			PlayKnockDownLoopMontage();
+		}
+	}
+	else if (Montage == KnockDownEndMontage)
+	{
+		if (bInterrupted)
+		{
+			TryFinishKnockDownLoop();
+		}
+		else
+		{
+			SetState(ECharacterState::Idle);
+		}
+	}
+}
+
+void UStateMachineComponent::TryFinishKnockDownLoop()
+{
+	if (CurrentState != ECharacterState::KnockDown || !bKnockDownLoopMinimumElapsed)
+	{
+		return;
+	}
+
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+	if (!Movement || !Movement->IsMovingOnGround())
+	{
+		if (!IsComponentTickEnabled())
+		{
+			SetComponentTickEnabled(true);
+		}
+		return;
+	}
+
+	if (ActiveKnockDownMontage)
+	{
+		UAnimMontage* LoopMontageToStop = ActiveKnockDownMontage;
+		ActiveKnockDownMontage = nullptr;
+		if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+		{
+			Character->StopAnimMontage(LoopMontageToStop);
+		}
+	}
+
+	SetComponentTickEnabled(false);
+	if (!OwnerCharacter || !KnockDownEndMontage)
+	{
 		SetState(ECharacterState::Idle);
+		return;
+	}
+
+	ActiveKnockDownMontage = KnockDownEndMontage;
+	const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveKnockDownMontage);
+	if (PlayDuration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Knock Down End 播放失败：Owner=%s, Montage=%s；状态直接恢复 Idle。"),
+			*GetNameSafe(OwnerCharacter), *GetNameSafe(ActiveKnockDownMontage));
+		ActiveKnockDownMontage = nullptr;
+		SetState(ECharacterState::Idle);
+		return;
+	}
+
+	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		FOnMontageEnded MontageEndedDelegate;
+		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageEnded);
+		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, ActiveKnockDownMontage);
+	}
+}
+
+void UStateMachineComponent::ClearKnockDown(bool bRestoreMoveInput)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimerHandle_KnockDownLoopMinimum);
+	}
+	bKnockDownLoopMinimumElapsed = false;
+	SetComponentTickEnabled(false);
+
+	UAnimMontage* MontageToStop = ActiveKnockDownMontage;
+	ActiveKnockDownMontage = nullptr;
+	if (MontageToStop)
+	{
+		if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			OwnerCharacter->StopAnimMontage(MontageToStop);
+		}
+	}
+	if (bRestoreMoveInput)
+	{
+		RestoreMoveInputAfterHardControl();
+	}
+}
+
+UAnimMontage* UStateMachineComponent::GetKnockDownDeathMontage(EDamageReactionDirection Direction) const
+{
+	EKnockDownDeathVariant Variant = EKnockDownDeathVariant::Unspecified;
+	switch (Direction)
+	{
+	case EDamageReactionDirection::Front:
+		Variant = KnockDownDeathDirectionMapping.Front;
+		break;
+	case EDamageReactionDirection::Back:
+		Variant = KnockDownDeathDirectionMapping.Back;
+		break;
+	case EDamageReactionDirection::Left:
+		Variant = KnockDownDeathDirectionMapping.Left;
+		break;
+	case EDamageReactionDirection::Right:
+		Variant = KnockDownDeathDirectionMapping.Right;
+		break;
+	}
+
+	switch (Variant)
+	{
+	case EKnockDownDeathVariant::DeathB:
+		return KnockDownDeathBMontage;
+	case EKnockDownDeathVariant::DeathF:
+		return KnockDownDeathFMontage;
+	case EKnockDownDeathVariant::Unspecified:
+	default:
+		UE_LOG(LogTemp, Warning, TEXT("倒地死亡方向映射未配置：Owner=%s, Direction=%s。"),
+			*GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Direction));
+		return nullptr;
+	}
+}
+
+void UStateMachineComponent::StartAirLargeHitChain(bool bResumeAtFloorLoop)
+{
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+	if (!OwnerCharacter || !Movement || !AirLargeHitFloorLoopMontage || !AirLargeHitFloorEndMontage)
+	{
+		ClearAirLargeHitChain(false);
+		return;
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		SetComponentTickEnabled(true);
+	}
+	if (bResumeAtFloorLoop)
+	{
+		if (Movement->IsMovingOnGround())
+		{
+			PlayAirLargeHitStage(AirLargeHitFloorEndMontage, static_cast<uint8>(EAirLargeHitStage::FloorEnd));
+		}
+		else
+		{
+			PlayAirLargeHitStage(AirLargeHitFloorLoopMontage, static_cast<uint8>(EAirLargeHitStage::FloorLoop));
+		}
+	}
+	else if (AirLargeHitToAirMontage)
+	{
+		PlayAirLargeHitStage(AirLargeHitToAirMontage, static_cast<uint8>(EAirLargeHitStage::ToAir));
+	}
+	else
+	{
+		PlayAirLargeHitStage(AirLargeHitFloorLoopMontage, static_cast<uint8>(EAirLargeHitStage::FloorLoop));
+	}
+}
+
+void UStateMachineComponent::PlayAirLargeHitStage(UAnimMontage* Montage, uint8 Stage)
+{
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	if (!OwnerCharacter || !Montage || CurrentState == ECharacterState::Dead || CurrentState == ECharacterState::KnockDown)
+	{
+		ClearAirLargeHitChain(false);
+		return;
+	}
+
+	ActiveAirLargeHitStage = static_cast<EAirLargeHitStage>(Stage);
+	ActiveAirLargeHitMontage = Montage;
+	const float PlayDuration = OwnerCharacter->PlayAnimMontage(Montage);
+	if (PlayDuration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("空中 Large Hit Montage 播放失败：Owner=%s, Montage=%s。"),
+			*GetNameSafe(OwnerCharacter), *GetNameSafe(Montage));
+		ClearAirLargeHitChain(false);
+		return;
+	}
+
+	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		FOnMontageEnded MontageEndedDelegate;
+		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnAirLargeHitMontageEnded);
+		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, Montage);
+	}
+}
+
+void UStateMachineComponent::OnAirLargeHitMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage != ActiveAirLargeHitMontage || ActiveAirLargeHitStage == EAirLargeHitStage::Inactive)
+	{
+		return;
+	}
+	ActiveAirLargeHitMontage = nullptr;
+	if (bInterrupted)
+	{
+		ClearAirLargeHitChain(true);
+		return;
+	}
+
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+	if (!Movement)
+	{
+		ClearAirLargeHitChain(false);
+		return;
+	}
+
+	if (ActiveAirLargeHitStage == EAirLargeHitStage::ToAir)
+	{
+		if (Movement->IsMovingOnGround())
+		{
+			PlayAirLargeHitStage(AirLargeHitFloorEndMontage, static_cast<uint8>(EAirLargeHitStage::FloorEnd));
+		}
+		else
+		{
+			PlayAirLargeHitStage(AirLargeHitFloorLoopMontage, static_cast<uint8>(EAirLargeHitStage::FloorLoop));
+		}
+	}
+	else if (ActiveAirLargeHitStage == EAirLargeHitStage::FloorLoop)
+	{
+		TryProgressAirLargeHitChain();
+		if (ActiveAirLargeHitStage == EAirLargeHitStage::FloorLoop && !ActiveAirLargeHitMontage)
+		{
+			PlayAirLargeHitStage(AirLargeHitFloorLoopMontage, static_cast<uint8>(EAirLargeHitStage::FloorLoop));
+		}
+	}
+	else if (ActiveAirLargeHitStage == EAirLargeHitStage::FloorEnd)
+	{
+		ClearAirLargeHitChain(false);
+	}
+}
+
+void UStateMachineComponent::TryProgressAirLargeHitChain()
+{
+	if (ActiveAirLargeHitStage != EAirLargeHitStage::FloorLoop)
+	{
+		return;
+	}
+
+	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
+	UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+	if (!Movement || !Movement->IsMovingOnGround())
+	{
+		return;
+	}
+
+	UAnimMontage* LoopMontage = ActiveAirLargeHitMontage;
+	ActiveAirLargeHitMontage = nullptr;
+	if (LoopMontage && OwnerCharacter)
+	{
+		OwnerCharacter->StopAnimMontage(LoopMontage);
+	}
+	PlayAirLargeHitStage(AirLargeHitFloorEndMontage, static_cast<uint8>(EAirLargeHitStage::FloorEnd));
+}
+
+void UStateMachineComponent::ClearAirLargeHitChain(bool bClearResumeState)
+{
+	UAnimMontage* MontageToStop = ActiveAirLargeHitMontage;
+	ActiveAirLargeHitMontage = nullptr;
+	ActiveAirLargeHitStage = EAirLargeHitStage::Inactive;
+	if (bClearResumeState)
+	{
+		bResumeAirLargeHitAfterHitBreak = false;
+	}
+	if (MontageToStop)
+	{
+		if (ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			OwnerCharacter->StopAnimMontage(MontageToStop);
+		}
+	}
+	if (CurrentState != ECharacterState::KnockDown && IsComponentTickEnabled())
+	{
+		SetComponentTickEnabled(false);
+	}
+}
+
+void UStateMachineComponent::BindPostureChangeDelegate()
+{
+	if (!bPostureReactionEnabled || HitBreakThreshold <= 0.f)
+	{
+		return;
+	}
+	AActor* OwnerActor = GetOwner();
+	UEscapeAbilitySystemComponent* ASC = OwnerActor
+		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
+		: nullptr;
+	if (!ASC || !ASC->GetSet<UEscapeAttributeSet>())
+	{
+		return;
+	}
+	if (BoundPostureASC.Get() == ASC && PostureChangedDelegateHandle.IsValid())
+	{
+		return;
+	}
+
+	if (UEscapeAbilitySystemComponent* PreviousASC = BoundPostureASC.Get())
+	{
+		if (PostureChangedDelegateHandle.IsValid())
+		{
+			PreviousASC->GetGameplayAttributeValueChangeDelegate(UEscapeAttributeSet::GetPostureAttribute())
+				.Remove(PostureChangedDelegateHandle);
+		}
+	}
+
+	BoundPostureASC = ASC;
+	PostureChangedDelegateHandle = ASC->GetGameplayAttributeValueChangeDelegate(
+		UEscapeAttributeSet::GetPostureAttribute()).AddUObject(
+			this, &UStateMachineComponent::HandlePostureChanged);
+	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
+	if (Attributes && Attributes->GetPosture() > HitBreakThreshold)
+	{
+		bHitBreakTriggered = false;
+	}
+}
+
+void UStateMachineComponent::HandlePostureChanged(const FOnAttributeChangeData& ChangeData)
+{
+	if (ChangeData.NewValue > HitBreakThreshold)
+	{
+		bHitBreakTriggered = false;
 	}
 }

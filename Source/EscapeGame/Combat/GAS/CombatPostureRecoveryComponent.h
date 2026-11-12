@@ -27,13 +27,26 @@ public:
 	/** 通知组件目标刚受到架势伤害，刷新恢复延迟。 */
 	void NotifyPostureDamaged();
 
+	/** 处决期间暂停计时器，恢复时继续剩余等待时间。 */
+	void SetRecoveryPaused(bool bPaused);
+	/** 查询已有暂停状态，避免处决结束时解除其他来源的暂停。 */
+	bool IsRecoveryPaused() const { return bRecoveryPaused; }
+
 protected:
+	/** 组件退出世界时清理恢复延迟和周期恢复计时器。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	/** 是否暂停架势恢复；新受击创建的计时器也遵守该状态。 */
+	bool bRecoveryPaused = false;
+
+	/** 延迟结束后启动固定频率的架势恢复。 */
 	void BeginRecovery();
+	/** 执行一次架势恢复步进，并在回满或不可恢复时停止。 */
 	void RecoverPosture();
 
+	/** 从最近一次架势受击到允许恢复之间的延迟计时器。 */
 	FTimerHandle RecoveryDelayTimerHandle;
+	/** 架势恢复阶段的周期性更新计时器。 */
 	FTimerHandle RecoveryTimerHandle;
 };

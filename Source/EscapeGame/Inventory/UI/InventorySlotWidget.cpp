@@ -1,184 +1,312 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
-
 #include "Inventory/UI/InventorySlotWidget.h"
-#include"Components/Image.h"
-#include"Components/TextBlock.h"
-#include"Components/Button.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/TextBlock.h"
 #include "Inventory/InventoryComponent.h"
-#include "Character/EscapeGameCharacter.h"
-#include "Engine/Engine.h"
+#include "Inventory/ItemDefinition.h"
+#include "Inventory/UI/InventoryDragDropOperation.h"
+#include "Inventory/UI/InventoryWidgetStyle.h"
+#include "Inventory/UI/ItemToolTipWidget.h"
+
 void UInventorySlotWidget::NativeOnInitialized()
 {
-	Super::NativeOnInitialized(); // 👈 注意这里是 OnInitialized
-
+	Super::NativeOnInitialized();
 	if (SlotButton)
 	{
-		// 这里一辈子只跑一次，绝对安全！
-		SlotButton->OnClicked.AddDynamic(this, &UInventorySlotWidget::OnSlotClicked);
+		BaseStyle = SlotButton->GetStyle();
+		// PreciseClick 让 Slate 的普通点击与达到阈值后的拖拽共存。
+		SlotButton->SetClickMethod(EButtonClickMethod::PreciseClick);
+		SlotButton->OnClicked.AddUniqueDynamic(this, &UInventorySlotWidget::OnSlotClicked);
+	}
+	if (UOverlay* Overlay = Cast<UOverlay>(GetWidgetFromName(TEXT("Overlay_InventorySlot"))))
+	{
+		BadgeText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SlotBadgeText"));
+		InventoryWidgetStyle::ApplyTextStyle(BadgeText, 14);
+		UOverlaySlot* BadgeSlot = Overlay->AddChildToOverlay(BadgeText);
+		BadgeSlot->SetHorizontalAlignment(HAlign_Left);
+		BadgeSlot->SetVerticalAlignment(VAlign_Top);
+		BadgeSlot->SetPadding(FMargin(8.0f, 4.0f));
 	}
 }
 
-//设置物品基本属性
-void UInventorySlotWidget::SetItem(const FItemStack& Item) 
+void UInventorySlotWidget::InitSlot(UInventoryComponent* InComp, int32 Index)
 {
-	//如果本物件存在图片
-	CurrentItem = Item;
-	
-	
-	if (IconImage) 
+	if (OwnerComponent.Get() != InComp || SlotIndex != Index)
 	{
-		//设置图片步骤
-		if (IsValid(Item.ItemData.Icon)) 
-		{
-			//设置图标
-			IconImage->SetBrushFromTexture(Item.ItemData.Icon);
-			IconImage->SetVisibility(ESlateVisibility::Visible);
-		}
-		else 
-		{
-			//空格子
-			IconImage->SetVisibility(ESlateVisibility::Hidden);
-		}
+		++BindingRevision;
+		LastClickedIndex = INDEX_NONE;
+		LastClickTime = 0.0;
+		bDragging = false;
+		bDropTarget = false;
 	}
-	else 
-	{
-		GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, TEXT("IconImage is null!"));
-	}
-	if (CountText) 
-	{
-		if (Item.Count > 1) 
-		{
-			CountText->SetText(FText::AsNumber(Item.Count));
-			CountText->SetVisibility(ESlateVisibility::Visible);
-		}
-		else CountText->SetVisibility(ESlateVisibility::Hidden);
-	}
+	OwnerComponent = InComp;
+	SlotIndex = Index;
+	SetItem(InComp && InComp->Items.IsValidIndex(Index) ? InComp->Items[Index] : FItemStack());
+}
 
-	if (Item.Count > 0)
+void UInventorySlotWidget::ResetForPool()
+{
+	++BindingRevision;
+	OnSlotSelected.Clear();
+	OwnerComponent.Reset();
+	SlotIndex = INDEX_NONE;
+	bSelectOnly = false;
+	bSelected = false;
+	bDropTarget = false;
+	bDragging = false;
+	ShortcutNumber = 0;
+	LastClickedIndex = INDEX_NONE;
+	LastClickTime = 0.0;
+	SetItem(FItemStack());
+	SetIsEnabled(true);
+	SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UInventorySlotWidget::SetItem(const FItemStack& NewItem)
+{
+	if (CurrentItem.ItemData.ID != NewItem.ItemData.ID)
 	{
-		if (TooltipClass)
+		++BindingRevision;
+		bDragging = false;
+		bDropTarget = false;
+		LastClickTime = 0.0;
+	}
+	const bool bTooltipChanged = CurrentItem.ItemData.ID != NewItem.ItemData.ID
+		|| !CurrentItem.ItemData.ItemText.Name.EqualTo(NewItem.ItemData.ItemText.Name)
+		|| !CurrentItem.ItemData.ItemText.Description.EqualTo(NewItem.ItemData.ItemText.Description);
+	CurrentItem = NewItem;
+	const bool bOccupied = CurrentItem.Count > 0 && !CurrentItem.ItemData.ID.IsNone();
+	if (IconImage)
+	{
+		IconImage->SetBrushFromTexture(bOccupied ? CurrentItem.ItemData.Icon : nullptr);
+		IconImage->SetVisibility(bOccupied && IsValid(CurrentItem.ItemData.Icon)
+			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+	if (CountText)
+	{
+		CountText->SetText(FText::AsNumber(CurrentItem.Count));
+		CountText->SetVisibility(bOccupied && CurrentItem.Count > 1
+			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+	if (!bOccupied)
+	{
+		SetToolTip(nullptr);
+		SetToolTipText(FText::GetEmpty());
+	}
+	else if (TooltipClass)
+	{
+		if (!CachedTooltip)
 		{
-			// 正常创建逻辑
-			UItemToolTipWidget* CreatedItemTipWidget = CreateWidget<UItemToolTipWidget>(GetOwningPlayer(), TooltipClass);
-			if (CreatedItemTipWidget)
-			{
-				CreatedItemTipWidget->UpdateToolTipInfo(Item.ItemData);
-				this->SetToolTip(CreatedItemTipWidget);
-			}
+			CachedTooltip = CreateWidget<UItemToolTipWidget>(GetOwningPlayer(), TooltipClass);
 		}
-		else
+		if (CachedTooltip)
 		{
-			// 只有 Count > 0 且 Class 为空时，才是真的忘了赋值
-			UE_LOG(LogTemp, Error, TEXT("严重错误：格子有东西，但在蓝图里没设置 TooltipClass！"));
+			if (bTooltipChanged || GetToolTip() != CachedTooltip)
+			{
+				CachedTooltip->UpdateToolTipInfo(CurrentItem.ItemData);
+			}
+			SetToolTip(CachedTooltip);
 		}
 	}
 	else
 	{
-		// 格子是空的，不需要 Tip，设为 nullptr
-		this->SetToolTip(nullptr);
+		SetToolTipText(FText::Format(FText::FromString(TEXT("{0}\n{1}")),
+			CurrentItem.ItemData.ItemText.Name, CurrentItem.ItemData.ItemText.Description));
 	}
-	
+	RefreshAppearance();
+}
+
+bool UInventorySlotWidget::HasLiveItem() const
+{
+	return OwnerComponent.IsValid() && OwnerComponent->Items.IsValidIndex(SlotIndex)
+		&& OwnerComponent->Items[SlotIndex].Count > 0
+		&& !OwnerComponent->Items[SlotIndex].ItemData.ID.IsNone();
+}
+
+void UInventorySlotWidget::SetSelectionMode(bool bInSelectOnly)
+{
+	bSelectOnly = bInSelectOnly;
+}
+
+void UInventorySlotWidget::SetSelected(bool bInSelected)
+{
+	bSelected = bInSelected;
+	RefreshAppearance();
+}
+
+void UInventorySlotWidget::SetDragging(bool bInDragging)
+{
+	bDragging = bInDragging;
+	bDropTarget = false;
+	if (!bDragging)
+	{
+		SetItem(CurrentItem);
+	}
+	RefreshAppearance();
+}
+
+void UInventorySlotWidget::SetShortcutNumber(int32 Number)
+{
+	ShortcutNumber = Number;
+	RefreshAppearance();
+}
+
+void UInventorySlotWidget::RefreshAppearance()
+{
+	if (SlotButton)
+	{
+		FButtonStyle Style = BaseStyle;
+		if (bSelected || bDropTarget)
+		{
+			const FLinearColor Tint = bDropTarget ? FLinearColor(0.50f, 1.0f, 0.80f) : FLinearColor(1.3f, 1.05f, 0.5f);
+			Style.Normal.TintColor = FSlateColor(Tint);
+			Style.Hovered.TintColor = FSlateColor(Tint);
+		}
+		SlotButton->SetStyle(Style);
+	}
+	SetRenderOpacity(bDragging ? 0.4f : 1.0f);
+	if (BadgeText)
+	{
+		const FString Shortcut = ShortcutNumber > 0 ? FString::FromInt(ShortcutNumber) : FString();
+		BadgeText->SetText(FText::FromString(Shortcut + (CurrentItem.Count > 0 && CurrentItem.bMarked ? TEXT(" ★") : TEXT(""))));
+	}
 }
 
 void UInventorySlotWidget::OnSlotClicked()
 {
-	// [安全检查] 确保物品有效再使用
-	if (CurrentItem.Count > 0&&!CurrentItem.ItemData.ID.IsNone())
+	if (!OwnerComponent.IsValid() || !OwnerComponent->Items.IsValidIndex(SlotIndex))
 	{
-		UE_LOG(LogTemp, Log, TEXT("使用了物品: %s"), *CurrentItem.ItemData.ID.ToString());
-
-		// 🌟 核心逻辑：通过 OwnerComponent 调用 UseItem
-		if (OwnerComponent.IsValid())
-		{
-			// 这里的 SlotIndex 是 InitSlot 时存下来的
-			UE_LOG(LogTemp, Log, TEXT("正在请求组件执行 UseItem，槽位: %d"), this->SlotIndex);
-
-			// 📞 拨通电话，告诉组件“用掉这个东西”！
-			OwnerComponent->UseItem(this->SlotIndex);
-		}
-		else
-		{
-			// 如果 OwnerComponent 是空的，说明 InitSlot 没跑，或者指针丢了
-			UE_LOG(LogTemp, Error, TEXT("点击无效！OwnerComponent 是空的！(InitSlot 没跑？)"));
-		}
+		return;
 	}
-}
-void UInventorySlotWidget::InitSlot(UInventoryComponent* InComp, int32 InIndex)
-{
-	OwnerComponent = InComp;
-	SlotIndex = InIndex;
-
-	// 🕵️‍♀️ 侦探埋伏在这里！
-	if (InComp)
+	if (bSelectOnly)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Slot %d 初始化成功！Owner是: %s"), InIndex, *InComp->GetName());
+		const double ClickTime = FPlatformTime::Seconds();
+		const bool bDoubleClick = LastClickedIndex == SlotIndex && LastClickTime > 0.0 && ClickTime - LastClickTime <= 0.3;
+		LastClickedIndex = SlotIndex;
+		LastClickTime = bDoubleClick ? 0.0 : ClickTime;
+		OnSlotSelected.Broadcast(SlotIndex);
+		if (bDoubleClick)
+		{
+			RequestUseItem();
+		}
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("Slot %d 初始化失败！传进来的 Component 是空的！"), InIndex);
-	}
-	// 顺便刷新一下显示
-	if (InComp && InComp->Items.IsValidIndex(InIndex))
-	{
-		SetItem(InComp->Items[InIndex]);
+		OnSlotSelected.Broadcast(SlotIndex);
+		RequestUseItem();
 	}
 }
-//鼠标按下 开始拖拽
-FReply UInventorySlotWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+
+void UInventorySlotWidget::RequestUseItem()
 {
-	// 将条件合并，减少嵌套，提高可读性
-	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && CurrentItem.Count > 0) 
+	if (HasLiveItem())
 	{
-		// 拖拽逻辑：Handled() 和 DetectDrag 链式调用
-		return FReply::Handled().DetectDrag(TakeWidget(), EKeys::LeftMouseButton);
-	}
-    
-	// 如果不满足条件，直接放行，绝不牵扯 Super 和任何变量复制
-	return FReply::Unhandled();
-}
-
-void UInventorySlotWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation) 
-{
-	UInventoryDragDropOperation* DragOp = NewObject<UInventoryDragDropOperation>();
-
-	DragOp->SourceSlotIndex = this->SlotIndex;
-	DragOp->SourceComponent = this->OwnerComponent;
-
-	// 设置视觉效果 (拖动时鼠标上显示的那个图标)
-	// 这里简单粗暴地把自己作为视觉反馈，或者你可以专门做一个图标 Widget
-	DragOp->DefaultDragVisual = this;
-	DragOp->Pivot = EDragPivot::CenterCenter;
-
-	OutOperation = DragOp;
-
-	UE_LOG(LogTemp, Log, TEXT("开始拖拽物品，来自格子: %d"), SlotIndex);
-
-}
-
-bool UInventorySlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation) 
-{
-	UInventoryDragDropOperation* MyOp = Cast<UInventoryDragDropOperation>(InOperation);
-
-	// 确保是我们的背包拖拽操作，并且组件都有效
-	if (MyOp && OwnerComponent.IsValid() && MyOp->SourceComponent.IsValid())
-	{
-		// 🛑 目前只处理“同一个背包内部的交换”
-		// 如果未来要做箱子，这里判断 MyOp->SourceComponent != OwnerComponent 即可
-		if (MyOp->SourceComponent== OwnerComponent)
+		const UItemDefinition* Logic = OwnerComponent->Items[SlotIndex].ItemData.ItemLogic;
+		if (IsValid(Logic) && Logic->CanUse(OwnerComponent->GetOwner()))
 		{
-			int32 FromIndex = MyOp->SourceSlotIndex;
-			int32 ToIndex = this->SlotIndex;
-
-			UE_LOG(LogTemp, Log, TEXT("UI请求交换：从 %d 到 %d"), FromIndex, ToIndex);
-
-			// 📞 调用组件的交换逻辑
-			OwnerComponent->SwapSlots(FromIndex, ToIndex);
-
-			return true; // 告诉系统处理成功
+			OwnerComponent->UseItem(SlotIndex);
 		}
 	}
-
-	return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
 }
 
+FReply UInventorySlotWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && HasLiveItem())
+	{
+		// Unhandled 保留子按钮的点击，同时为父格子登记拖拽阈值检测。
+		return FReply::Unhandled().DetectDrag(TakeWidget(), EKeys::LeftMouseButton);
+	}
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && bSelectOnly && HasLiveItem())
+	{
+		OnSlotSelected.Broadcast(SlotIndex);
+		RequestUseItem();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
+}
+
+void UInventorySlotWidget::NativeOnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent, UDragDropOperation*& OutOperation)
+{
+	Super::NativeOnDragDetected(InGeometry, InMouseEvent, OutOperation);
+	if (!HasLiveItem())
+	{
+		return;
+	}
+	LastClickTime = 0.0;
+	UInventoryDragDropOperation* Operation = NewObject<UInventoryDragDropOperation>(this);
+	Operation->SourceSlotIndex = SlotIndex;
+	Operation->SourceComponent = OwnerComponent;
+	Operation->SourceWidget = this;
+	Operation->SourceItemId = OwnerComponent->Items[SlotIndex].ItemData.ID;
+	Operation->SourceCount = OwnerComponent->Items[SlotIndex].Count;
+	Operation->SourceBindingRevision = BindingRevision;
+	// 独立视觉副本：不把正在网格中的格子移出父容器。
+	UInventorySlotWidget* Visual = CreateWidget<UInventorySlotWidget>(GetOwningPlayer(), GetClass());
+	if (Visual)
+	{
+		Visual->SetItem(OwnerComponent->Items[SlotIndex]);
+		Visual->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Visual->SetRenderOpacity(0.9f);
+		Operation->DefaultDragVisual = Visual;
+	}
+	Operation->Pivot = EDragPivot::CenterCenter;
+	SetToolTip(nullptr);
+	SetDragging(true);
+	OutOperation = Operation;
+}
+
+void UInventorySlotWidget::NativeOnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
+{
+	Super::NativeOnDragEnter(InGeometry, InDragDropEvent, InOperation);
+	const UInventoryDragDropOperation* Operation = Cast<UInventoryDragDropOperation>(InOperation);
+	bDropTarget = Operation && Operation->SourceComponent == OwnerComponent
+		&& OwnerComponent.IsValid() && OwnerComponent->Items.IsValidIndex(SlotIndex)
+		&& Operation->SourceSlotIndex != SlotIndex;
+	RefreshAppearance();
+}
+
+void UInventorySlotWidget::NativeOnDragLeave(const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
+{
+	Super::NativeOnDragLeave(InDragDropEvent, InOperation);
+	bDropTarget = false;
+	RefreshAppearance();
+}
+
+bool UInventorySlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent, UDragDropOperation* InOperation)
+{
+	bDropTarget = false;
+	RefreshAppearance();
+	UInventoryDragDropOperation* Operation = Cast<UInventoryDragDropOperation>(InOperation);
+	if (!Operation || !OwnerComponent.IsValid() || Operation->SourceComponent != OwnerComponent
+		|| !OwnerComponent->Items.IsValidIndex(SlotIndex)
+		|| !OwnerComponent->Items.IsValidIndex(Operation->SourceSlotIndex))
+	{
+		return Super::NativeOnDrop(InGeometry, InDragDropEvent, InOperation);
+	}
+	if (!Operation->SourceWidget.IsValid()
+		|| Operation->SourceWidget->GetBindingRevision() != Operation->SourceBindingRevision)
+	{
+		return false;
+	}
+	const FItemStack& Source = OwnerComponent->Items[Operation->SourceSlotIndex];
+	// 拖拽期间使用/拾取使来源变化时，丢弃过期操作，不交换另一个物品。
+	if (Source.ItemData.ID != Operation->SourceItemId || Source.Count != Operation->SourceCount)
+	{
+		return false;
+	}
+	// SwapSlots 会同步广播刷新，排序/筛选可能在回调中重绑本控件的 SlotIndex。
+	const int32 TargetIndex = SlotIndex;
+	if (Operation->SourceSlotIndex != TargetIndex)
+	{
+		OwnerComponent->SwapSlots(Operation->SourceSlotIndex, TargetIndex);
+	}
+	if (bSelectOnly)
+	{
+		OnSlotSelected.Broadcast(TargetIndex);
+	}
+	return true;
+}

@@ -13,6 +13,7 @@ class UUserWidget;
 class UDialogueQuestSubsystem;
 class UDialogueWidget;
 class UQuestJournalWidget;
+class UCharacterAttributesMenuWidget;
 
 /**
  *  Basic PlayerController class for a third person game
@@ -67,6 +68,14 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UQuestJournalWidget> QuestJournalWidgetInstance;
 
+	/** 角色属性菜单类；在 PlayerController 蓝图默认值中指定属性菜单 WBP。 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Character Attributes")
+	TSubclassOf<UCharacterAttributesMenuWidget> CharacterAttributesMenuClass;
+
+	/** 角色属性菜单运行时实例；关闭时保留实例并从 Viewport 移除。 */
+	UPROPERTY()
+	TObjectPtr<UCharacterAttributesMenuWidget> CharacterAttributesMenuInstance;
+
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 
@@ -87,6 +96,10 @@ protected:
 
 	// 只负责 Journal 的 Visible/Collapsed 与输入模式，不查询或修改任务状态。
 	void SetQuestJournalVisibility(bool bVisible);
+
+	/** 响应属性菜单关闭请求并恢复游戏输入模式。 */
+	UFUNCTION()
+	void HandleCharacterAttributesMenuCloseRequested();
 public:
 	UFUNCTION()
 	void ToggleInventoryUI();
@@ -94,6 +107,10 @@ public:
 	// J 键最终调用入口：首次创建并初始化 Journal，后续只切换其逻辑可见状态。
 	UFUNCTION()
 	void ToggleQuestJournalUI();
+
+	/** 供现有 UI 按钮调用，创建或切换角色属性菜单。 */
+	UFUNCTION(BlueprintCallable, Category = "UI|Character Attributes")
+	void ToggleCharacterAttributesUI();
 
 
 };

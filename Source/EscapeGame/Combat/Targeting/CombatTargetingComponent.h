@@ -59,22 +59,30 @@ public:
 	FVector GetTargetRelativeDirection(const FVector& WorldDirection) const;
 
 protected:
+	/** 启动低频目标有效性检查。 */
 	virtual void BeginPlay() override;
+	/** 清理验证计时器和当前目标引用。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	/** 根据镜头夹角、距离和遮挡选择初次锁定目标。 */
 	AActor* FindBestInitialTarget() const;
+	/** 收集世界中满足战斗目标基础条件的 Actor。 */
 	TArray<AActor*> GatherValidTargets() const;
+	/** 校验候选目标的接口、存活标签和锁定距离。 */
 	bool IsValidTarget(AActor* Candidate) const;
+	/** 使用 Visibility 射线判断候选目标是否被场景遮挡。 */
 	bool IsTargetOccluded(AActor* Candidate) const;
+	/** 周期检查当前目标的存活、距离与持续遮挡状态。 */
 	void ValidateCurrentTarget();
+	/** 更新锁定目标、记录调试事件并广播变化。 */
 	void SetCurrentTarget(AActor* NewTarget);
 
 	/** 当前锁定目标。 */
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> CurrentTarget;
 
-	/** 目标上次可见时间，用于遮挡宽限。 */
+	/** 目标上次未被遮挡时的世界时间，用于计算遮挡宽限。 */
 	float LastVisibleTime = 0.f;
 
 	/** 低频验证锁定目标的计时器。 */

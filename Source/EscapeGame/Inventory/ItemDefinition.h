@@ -17,15 +17,15 @@ class ESCAPEGAME_API UItemDefinition : public UDataAsset
 
 public:
 	//是否可消耗
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Logic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "物品|使用", meta = (DisplayName = "使用后消耗"))
 	bool bConsumeOnUse = true;
 
 	// 是否可堆叠
-	UPROPERTY(EditAnywhere, Category = "Logic")
+	UPROPERTY(EditAnywhere, Category = "物品|堆叠", meta = (DisplayName = "可堆叠"))
 	bool bStackable = true;
 
 	// 最大堆叠数量
-	UPROPERTY(EditAnywhere, Category = "Logic", meta = (EditCondition = "bStackable"))
+	UPROPERTY(EditAnywhere, Category = "物品|堆叠", meta = (EditCondition = "bStackable", DisplayName = "最大堆叠数量"))
 	int32 MaxStackCount = 99;
 
 
@@ -34,8 +34,12 @@ public:
 	UFUNCTION(BlueprintNativeEvent)
 	bool OnUse(AActor* TargetActor);
 
+	/** 动画开始前检查目标是否满足该物品的使用条件，不得产生使用效果。 */
+	UFUNCTION(BlueprintNativeEvent)
+	bool CanUse(AActor* TargetActor) const;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Logic")
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "物品|使用", meta = (DisplayName = "使用冷却时间"))
 	float CoolDownTime=0.0f;
 	
 };
