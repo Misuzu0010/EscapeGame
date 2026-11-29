@@ -111,10 +111,9 @@ void UEscapeParryAbility::ActivateAbility(
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	const float StaminaBeforeCost = Attributes->GetStamina();
 	if (StaminaCost > 0.f &&
-		(!ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost) ||
+		(!ASC->ConsumeStamina(StaminaCost) ||
 		 Attributes->GetStamina() > StaminaBeforeCost - StaminaCost + KINDA_SMALL_NUMBER))
 	{
-		// 统一 Effect 可能被无敌门禁拦截数值输出；应用成功不等于实际支付成功。
 		UE_LOG(LogTemp, Warning, TEXT("Parry 激活失败：耐力消耗未成功提交，Cost=%.2f。"), StaminaCost);
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;

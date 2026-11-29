@@ -81,7 +81,7 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	if (!MontageTask || !Attributes || !FMath::IsFinite(StaminaCost) || StaminaCost < 0.f ||
 		Attributes->GetStamina() < StaminaCost ||
-		(StaminaCost > 0.f && !ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
+		(StaminaCost > 0.f && !ASC->ConsumeStamina(StaminaCost)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("跳劈未启动：播放任务创建失败或耐力支付失败。"));
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);

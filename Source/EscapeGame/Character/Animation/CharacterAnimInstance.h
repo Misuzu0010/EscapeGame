@@ -139,7 +139,8 @@ protected:
 	float HairDampingHighSpeed = 1.35f;
 
 	// --- 线程安全数据中转站 (GameThread 写入, WorkerThread 读取) ---
-	float CurrentFrameSpeed = 0.0f;
+	/** 游戏线程缓存的当前世界时间（秒），供并行动画线程安全计算跑步头发弹跳相位，避免工作线程调用 GetWorld()。 */
+	float CachedWorldTimeSeconds = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "应当移动"))
 	bool bShouldMove= false;

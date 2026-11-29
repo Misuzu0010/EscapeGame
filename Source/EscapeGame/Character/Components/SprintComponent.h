@@ -45,6 +45,10 @@ public:
 	/** Shift 与闪避接跑分别持有请求，避免松开其中一种输入误清另一种。 */
 	bool IsSprintRequested() const { return bSprintRequested || bSprintAfterDodge; }
 
+	/** 原地复活或关卡重置时清理耐力耗尽锁、冲刺请求与恢复延迟，并同步当前速度与耐力观测基线。 */
+	UFUNCTION(BlueprintCallable, Category = "Sprint")
+	void ResetForRespawn();
+
     UFUNCTION(BlueprintCallable, Category = "Sprint")
 	float GetCurrentStaminaPercent() const;
 
@@ -78,16 +82,13 @@ public:
 	float SpeedInterpRate=1.0f;
 	
 	/** 当前平滑后的移动速度，属于冲刺行为状态。 */
-	float CurrentSmoothedSpeed=0.f;
+	float CurrentSmoothedSpeed = 0.f;
 
-    /** 冲刺输入动作 (插座) */
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (AllowPrivateAccess = "true", DisplayName = "冲刺输入动作"))
-    class UInputAction* SprintAction; // <--- 加上这行！
-    // 供 Character 使用：获取目标速度
+	/** 当前是否处于耐力耗尽锁（交战态下须回耐至阈值以上或复活后解除）。 */
+	bool bStaminaDrained = false;
 
-    bool bStaminaDrained=false;//是否耗尽
-
-    float StaminaRegenDelay=0.0f;//体力恢复延迟计时器
+	/** 距离下次允许自动回耐的剩余冷却秒数（任意来源扣耐均会刷新）。 */
+	float StaminaRegenDelay = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "耐力恢复延迟"))
     float MaxStaminaRegenDelay = 1.0f; //体力恢复延迟时间
@@ -103,11 +104,11 @@ public:
 public:
 	/** GAS 能力系统缓存，负责耐力写入。 */
 	UPROPERTY()
-	class UEscapeAbilitySystemComponent* AbilitySystemComponent;
+	class UEscapeAbilitySystemComponent* AbilitySystemComponent = nullptr;
 
 	/** GAS 属性集合缓存，用于直接读取耐力，不缓存数值副本。 */
 	UPROPERTY()
-	class UEscapeAttributeSet* AbilityAttributeSet;
+	class UEscapeAttributeSet* AbilityAttributeSet = nullptr;
 
     bool bSprintRequested=false; // 玩家是否按下了 Shift
 
@@ -115,15 +116,15 @@ public:
 
     /** 当前冲刺组件所属角色。 */
     UPROPERTY()
-    class ACharacter* OwnerCharacter;
+    class ACharacter* OwnerCharacter = nullptr;
 
     /** 执行速度更新的角色移动组件。 */
     UPROPERTY()
-    class UCharacterMovementComponent* MovementComp;
+    class UCharacterMovementComponent* MovementComp = nullptr;
 
     /** 接收冲刺状态切换的状态机组件。 */
     UPROPERTY()
-    class UStateMachineComponent* StateMachine;
+    class UStateMachineComponent* StateMachine = nullptr;
 
 	/** 动作仲裁器弱引用；存在时冲刺状态互斥权及主态写回统一由仲裁器裁决。 */
 	UPROPERTY(Transient)
@@ -140,9 +141,6 @@ public:
     // 现在的 Buff 倍率 (1.0 表示没 Buff)
     float CurrentBuffMultiplier = 1.0f;
 
-    /** 速度增益的计时器句柄。 */
-    FTimerHandle TimerHandle_Buff;
-
     void StartSpeedBuff(float Duration, float Multiplier);
 
 	/** 按 Buff 类型应用或刷新速度倍率；同类只刷新计时，不重复叠加倍率。 */
@@ -151,6 +149,15 @@ public:
     bool ReturnSprintState() const{ return bIsActurallySprinting; }
 
 private:
+	/** 监听属性集耐力变化，任意来源造成耐力净减少时统一刷新回耐延迟计时器。 */
+	UFUNCTION()
+	void HandleStaminaChanged(float CurrentStamina, float MaxStamina);
+
+	/** 已订阅耐力变化回调的属性集弱引用，用于 EndPlay 安全解绑。 */
+	TWeakObjectPtr<class UEscapeAttributeSet> BoundStaminaAttributeSet;
+
+	/** 最近一次观测到的耐力值（负值表示尚未初始化观测基线），用于判定负向耐力消耗。 */
+	float LastObservedStamina = -1.f;
 	/** 最新移动输入是否非零，不能用闪避 Root Motion 产生的速度代替输入。 */
 	bool bMovementInputActive = false;
 

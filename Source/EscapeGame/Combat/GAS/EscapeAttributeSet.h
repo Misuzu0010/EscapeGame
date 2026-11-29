@@ -90,16 +90,19 @@ public:
 	FGameplayAttributeData CriticalDamage;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, CriticalDamage)
 
-	/** 属性写入前保证基础战斗数值非负。 */
+	/** 属性写入前保证全部基础战斗属性非负且满足 Current <= Max 等核心不变量。 */
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
-	/** 耐力基础值与当前值使用相同约束，避免持续恢复使基础值越过上限。 */
+	/** 与 PreAttributeChange 对称执行全属性钳制，保证基础值与当前值维持同一不变量。 */
 	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
-	/** ASC 直接修改或 Effect 更新耐力后，统一通知界面，不保留组件镜像。 */
+	/** 单一状态不变量中心：统一处理最大值收缩、UI 广播、复活死亡锁复位与 Executable 标签同步。 */
 	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
-	/** Effect 执行后完成 Clamp、派生状态和 UI/死亡事件广播。 */
+	/** 仅处理瞬时负向 Effect 事件（首次致死广播与架势受击恢复延迟刷新），避免与 PostAttributeChange 重复广播。 */
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 
 private:
+	/** 统一执行全部战斗属性的非负、有限值与上限钳制。 */
+	void ClampAttributeValue(const FGameplayAttribute& Attribute, float& NewValue) const;
+
 	/** 防止同一条生命在连续负向 Effect 下重复广播死亡事件。 */
 	bool bDeathRequestedBroadcast = false;
 };

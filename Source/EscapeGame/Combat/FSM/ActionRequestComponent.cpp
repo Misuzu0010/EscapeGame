@@ -43,18 +43,28 @@ void UActionRequestComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 void UActionRequestComponent::AdvanceFrame(float DeltaTime, uint32 AllowLatchMask, uint32 AllowEmitMask)
 {
-	// 1. 先更新连续长按时长：严格早于延迟清栈，确保消费动作不会清空架势/交互长按计时。
+	// 1. 先更新连续长按时长：严格早于延迟清栈，确保消费动作不会清空架势/交互长按计时；无输入与计时时跳过 12 槽循环。
 	const float SafeDelta = FMath::Max(0.f, DeltaTime);
-	for (uint32 Index = 1; Index < MaxRequestSlots && Index < static_cast<uint32>(HoldDurations.Num()); ++Index)
+	const uint32 HoldScanMask = RawInputMask | ActiveHoldDurationMask;
+	if (HoldScanMask != 0u)
 	{
-		const uint32 Bit = (1u << Index);
-		if ((RawInputMask & Bit) != 0u)
+		for (uint32 Index = 1; Index < MaxRequestSlots && Index < static_cast<uint32>(HoldDurations.Num()); ++Index)
 		{
-			HoldDurations[Index] += SafeDelta;
-		}
-		else
-		{
-			HoldDurations[Index] = 0.f;
+			const uint32 Bit = (1u << Index);
+			if ((HoldScanMask & Bit) == 0u)
+			{
+				continue;
+			}
+			if ((RawInputMask & Bit) != 0u)
+			{
+				HoldDurations[Index] += SafeDelta;
+				ActiveHoldDurationMask |= Bit;
+			}
+			else
+			{
+				HoldDurations[Index] = 0.f;
+				ActiveHoldDurationMask &= ~Bit;
+			}
 		}
 	}
 
@@ -65,8 +75,9 @@ void UActionRequestComponent::AdvanceFrame(float DeltaTime, uint32 AllowLatchMas
 		bPendingReset = false;
 	}
 
-	// 3. 边沿提取与屏蔽过滤：按住不连发，帧内极短点击也通过 OneShotRequestMask 保留。
-	PressedEdgeMask = (((RawInputMask & ~PrevRawInputMask) | OneShotRequestMask) & ~SuppressMask);
+	// 3. 边沿提取与屏蔽过滤：按住不连发，帧内极短点击也通过 SampledOneShotMask 保留并在帧末精确清除。
+	SampledOneShotMask = OneShotRequestMask;
+	PressedEdgeMask = (((RawInputMask & ~PrevRawInputMask) | SampledOneShotMask) & ~SuppressMask);
 	ReleasedEdgeMask = (PrevRawInputMask & ~RawInputMask);
 
 	// 4. 交互键按住防误触：持有 Interact 期间抑制攻防及架势起手，松开交互键即自然解除。
@@ -99,7 +110,8 @@ void UActionRequestComponent::AdvanceFrame(float DeltaTime, uint32 AllowLatchMas
 void UActionRequestComponent::FinalizeFrame()
 {
 	PrevRawInputMask = RawInputMask;
-	OneShotRequestMask = 0u;
+	OneShotRequestMask &= ~SampledOneShotMask;
+	SampledOneShotMask = 0u;
 	// 只要实体按键已经松开，防连发屏蔽自动清除。
 	SuppressMask &= RawInputMask;
 }
@@ -195,6 +207,7 @@ void UActionRequestComponent::ClearAllBuffers(bool bSuppressHeldInputs)
 	BufferedMask = 0u;
 	ActiveRequestMask = 0u;
 	OneShotRequestMask = 0u;
+	SampledOneShotMask = 0u;
 	bPendingReset = false;
 	if (bSuppressHeldInputs)
 	{

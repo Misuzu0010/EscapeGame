@@ -6,6 +6,8 @@
 #include "CombatWindowComponent.generated.h"
 
 class UAnimSequenceBase;
+class UEscapeAbilitySystemComponent;
+class UEscapeAttackRuntimeComponent;
 class USkeletalMeshComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCombatWindowStateChanged, FGameplayTag, WindowTag);
@@ -57,6 +59,8 @@ class ESCAPEGAME_API UCombatWindowComponent : public UActorComponent
 public:
 	UCombatWindowComponent();
 
+	virtual void OnRegister() override;
+	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -100,6 +104,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat|Window")
 	FGameplayTagContainer GetOpenWindowTags() const;
 
+	/** 非合成心跳窗口断脉超时的兜底回收秒数（防止动画停顿/跳帧导致窗口永久悬空）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Window", meta = (ClampMin = "0.05", DisplayName = "断脉超时兜底时长"))
+	float StaleWindowTimeoutSeconds = 0.25f;
+
 	/** 当某个 WindowTag 由关闭转为首次打开时广播。 */
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Window")
 	FOnCombatWindowStateChanged OnCombatWindowOpened;
@@ -109,18 +117,42 @@ public:
 	FOnCombatWindowStateChanged OnCombatWindowClosed;
 
 private:
+	/** 缓存宿主 ASC 与 AttackRuntimeComp 弱引用，避免每次窗口事件重复扫描组件列表。 */
+	void CacheOwnerComponents();
+
+	/** 获取缓存的宿主 ASC；若构造顺序导致尚未命中则在首次使用时补查一次。 */
+	UEscapeAbilitySystemComponent* ResolveOwnerASC();
+
+	/** 获取缓存的宿主攻击运行时组件。 */
+	UEscapeAttackRuntimeComponent* ResolveOwnerAttackRuntime();
+
 	/** 检查条目的来源 Montage 实例是否仍处于激活播放状态，并输出当前播放位置。 */
 	bool EvaluateEntryValidity(FActiveCombatWindowEntry& Entry, bool& bOutIsValid) const;
 
-	/** 对称向 ASC / AttackRuntime 通知窗口已关闭。 */
-	void DispatchWindowOpened(const FActiveCombatWindowEntry& Entry);
+	/** 聚合层：仅在某 WindowTag 从 0 条目变为 1 条目时通知 ASC 与窗口广播。 */
+	void DispatchTagWindowOpened(const FGameplayTag& WindowTag);
 
-	/** 对称向 ASC / AttackRuntime 通知窗口已关闭（最后一个条目退场时调用）。 */
-	void DispatchWindowClosed(const FActiveCombatWindowEntry& Entry);
+	/** 聚合层：仅在某 WindowTag 最后一条目关闭时通知 ASC 与窗口广播。 */
+	void DispatchTagWindowClosed(const FGameplayTag& WindowTag);
+
+	/** 实例层：按 MontageInstanceId 精确通知连招/近战检测窗口开始，避免同 Tag 重叠时漏发新实例事件。 */
+	void DispatchInstanceWindowOpened(const FActiveCombatWindowEntry& Entry);
+
+	/** 实例层：按 MontageInstanceId 精确通知连招/近战检测窗口关闭，避免重叠实例互相误吞或漏关。 */
+	void DispatchInstanceWindowClosed(const FActiveCombatWindowEntry& Entry, bool bAllowAttackRuntimeFallback);
 
 	/** 当前所有活跃窗口条目列表（支持同 Tag 多重叠通知引用计数）。 */
 	UPROPERTY(Transient)
 	TArray<FActiveCombatWindowEntry> ActiveWindows;
+
+	/** 缓存的宿主 ASC 弱引用。 */
+	TWeakObjectPtr<UEscapeAbilitySystemComponent> CachedASC;
+
+	/** 缓存的宿主攻击运行时组件弱引用。 */
+	TWeakObjectPtr<UEscapeAttackRuntimeComponent> CachedAttackRuntimeComp;
+
+	/** 是否已完成宿主组件缓存。 */
+	bool bOwnerComponentsCached = false;
 
 	/** 当前递增的合成心跳检测纪元编号。 */
 	uint64 CurrentHeartbeatEpoch = 1;

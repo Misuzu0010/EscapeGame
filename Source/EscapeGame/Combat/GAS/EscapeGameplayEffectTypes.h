@@ -61,3 +61,16 @@ class ESCAPEGAME_API UEscapeHealthRecoveryEffect : public UGameplayEffect
 public:
 	UEscapeHealthRecoveryEffect();
 };
+
+/**
+ * 独立耐力消耗瞬时 GameplayEffect。
+ * 仅对自身 Stamina 施加负向 Additive 修改，不经过攻击 ExecutionCalculation，因此不受 State.Status.Invincible 拦截。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeStaminaCostEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeStaminaCostEffect();
+};

@@ -675,11 +675,6 @@ FCombatDamageResult AEscapeGameCharacter::ApplyDamage_Implementation(const FComb
 	{
 		CombatArbiterComp->EnterCombatMode();
 	}
-	
-	if (result.bApplied && GetCharacterMovement())
-	{
-		GetCharacterMovement()->AddImpulse(DamageContext.HitImpulse);
-	}
 	return result;
 }
 
@@ -687,6 +682,20 @@ void AEscapeGameCharacter::RequestDamageReaction_Implementation(
 	const FCombatDamageContext& DamageContext,
 	const FCombatDamageResult& DamageResult)
 {
+	const bool bDamageOrPostureApplied = DamageResult.bApplied || DamageResult.bPostureDamageApplied;
+	if (!DamageResult.bKilled && bDamageOrPostureApplied && CombatArbiterComp)
+	{
+		CombatArbiterComp->EnterCombatMode();
+	}
+	// 受击物理击退/浮空冲量统一归位到现役 RequestDamageReaction 管线，使 AttackHitResolver 命中具备完整物理反馈。
+	if (!DamageResult.bKilled && bDamageOrPostureApplied &&
+		!DamageContext.HitImpulse.ContainsNaN() && !DamageContext.HitImpulse.IsNearlyZero())
+	{
+		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+		{
+			MoveComp->AddImpulse(DamageContext.HitImpulse, true);
+		}
+	}
 	if (StateMachineComp)
 	{
 		StateMachineComp->RequestDamageReaction(DamageContext, DamageResult);
@@ -754,6 +763,10 @@ void AEscapeGameCharacter::ResetForRespawn()
 		AbilityAttributeSet->SetHealth(AbilityAttributeSet->GetMaxHealth());
 		AbilityAttributeSet->SetStamina(AbilityAttributeSet->GetMaxStamina());
 		AbilityAttributeSet->SetPosture(AbilityAttributeSet->GetMaxPosture());
+	}
+	if (SprintComp)
+	{
+		SprintComp->ResetForRespawn();
 	}
 	if (CombatTargetingComp)
 	{

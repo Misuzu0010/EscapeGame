@@ -80,6 +80,8 @@ public:
 	bool ApplyPostureRecoveryEffect(float RecoveryAmount);
 	/** 对自身应用一次生命恢复 Effect，并通过 GAS 广播生命变化。 */
 	bool ApplyHealthRecoveryEffect(float RecoveryAmount);
+	/** 通过独立 UEscapeStaminaCostEffect 扣除自身耐力（正数输入），不受 State.Status.Invincible 无敌门禁拦截。 */
+	bool ConsumeStamina(float StaminaCost);
 	/** 通过 GAS 修改耐力，属性集统一处理范围约束及界面通知。 */
 	bool ApplyStaminaChange(float Delta);
 	/** 通过 GAS 修改最大耐力，属性集负责同步收缩当前值。 */

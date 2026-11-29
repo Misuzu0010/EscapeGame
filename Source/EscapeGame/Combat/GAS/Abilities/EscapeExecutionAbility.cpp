@@ -76,7 +76,21 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 
-	// 先占用两端，再取消其他战斗，避免取消回调重入开启新的攻击或处决。
+	// 先让目标经 TargetArbiter 进入受控 Execution 态，再加挂双方 TryReserveExecution 锁，
+	// 避免先上锁导致 TargetArbiter 拒绝进入受控态；若进入失败则不占用任何锁。
+	PlayerState.Arbiter = Player->FindComponentByClass<UCombatActionArbiterComponent>();
+	TargetState.Arbiter = Target->FindComponentByClass<UCombatActionArbiterComponent>();
+	if (UCombatActionArbiterComponent* TargetArbiter = TargetState.Arbiter.Get())
+	{
+		if (!TargetArbiter->EnterExecutionVictimState(Player))
+		{
+			CancelExecution();
+			return;
+		}
+		TargetState.bEnteredArbiterExecutionState = true;
+	}
+
+	// 再占用两端并取消其他战斗能力，避免取消回调重入开启新的攻击或处决。
 	if (!SelfASC->TryReserveExecution(this))
 	{
 		CancelExecution();
@@ -92,7 +106,7 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	LockParticipant(PlayerState, Player);
 	LockParticipant(TargetState, Target);
 	FGameplayTagContainer CombatTags;
-	CombatTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Combat")));
+	CombatTags.AddTag(EscapeGameplayTags::Ability_Combat);
 	SelfASC->CancelAbilities(&CombatTags, nullptr, this);
 	TargetASC->CancelAbilities(&CombatTags, nullptr, this);
 	if (!IsActive() || bEndingExecution)
@@ -161,15 +175,11 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 	bPlaybackReady = true;
-	if (UCombatActionArbiterComponent* PlayerArbiter = Player->FindComponentByClass<UCombatActionArbiterComponent>())
+	if (UCombatActionArbiterComponent* PlayerArbiter = PlayerState.Arbiter.Get())
 	{
 		PlayerArbiter->NotifyCombatAbilityActivated(
 			this, EMasterCombatState::Execution, EscapeGameplayTags::Ability_Combat_Execution);
-	}
-	if (UCombatActionArbiterComponent* TargetArbiter = Target->FindComponentByClass<UCombatActionArbiterComponent>())
-	{
-		TargetArbiter->EnterPassiveReactionState(
-			EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_Execution, Player, 1.f);
+		PlayerState.bEnteredArbiterExecutionState = true;
 	}
 	if (bPendingHit)
 	{
@@ -423,24 +433,35 @@ void UEscapeExecutionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 			}
 		}
 	}
-	// 先由引擎结束玩家 Task 并停播，再解除占用，避免误停恢复 AI 后的新动作。
+	// 先由引擎结束玩家 Task 并停播，再解除双方锁，随后立即退出仲裁受控态并兑现 DeathDeferred。
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-	AActor* TargetActor = TargetState.Character.Get();
-	AActor* PlayerActor = PlayerState.Character.Get();
+	UCombatActionArbiterComponent* TargetArbiter = TargetState.Arbiter.Get();
+	const bool bTargetEnteredExecution = TargetState.bEnteredArbiterExecutionState;
+	UCombatActionArbiterComponent* PlayerArbiter = PlayerState.Arbiter.Get();
+	const bool bPlayerEnteredExecution = PlayerState.bEnteredArbiterExecutionState;
 	ReleaseParticipant(TargetState);
 	ReleaseParticipant(PlayerState);
-	if (IsValid(TargetActor))
+	if (IsValid(TargetArbiter))
 	{
-		if (UCombatActionArbiterComponent* TargetArbiter = TargetActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		if (bTargetEnteredExecution)
 		{
-			TargetArbiter->ExitPassiveReactionState(EMasterCombatState::Stunned);
+			// ExitPassiveReactionState 内部会对称清理 Execution 主态并立即调用 EvaluatePassiveTransitions(0.f) 兑现延迟死亡。
+			TargetArbiter->ExitPassiveReactionState(EMasterCombatState::Execution);
+		}
+		else
+		{
+			TargetArbiter->EvaluatePendingPassiveTransitions();
 		}
 	}
-	if (IsValid(PlayerActor))
+	if (IsValid(PlayerArbiter))
 	{
-		if (UCombatActionArbiterComponent* PlayerArbiter = PlayerActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		if (bPlayerEnteredExecution)
 		{
 			PlayerArbiter->ExitPassiveReactionState(EMasterCombatState::Execution);
+		}
+		else
+		{
+			PlayerArbiter->EvaluatePendingPassiveTransitions();
 		}
 	}
 	ExecutionTarget = nullptr;

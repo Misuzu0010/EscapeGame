@@ -229,8 +229,9 @@ protected:
 	/** 切换战斗目标锁定。 */
 	void Input_ToggleLockOn();
 
-	/** 转发处决输入到 Execution Ability。 */
+	/** 转发处决输入按下与松开到 ActionRequestComponent，确保接受防连发 SuppressMask。 */
 	void Input_Execution();
+	void Input_ExecutionReleased();
 
 	// QuestAction 的输入回调：查找项目 PlayerController 并调用 ToggleQuestJournalUI。
 	void Input_ToggleQuestJournal();

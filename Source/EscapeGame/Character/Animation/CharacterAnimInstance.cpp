@@ -173,6 +173,12 @@ void UCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
     UAnimInstance::NativeUpdateAnimation(DeltaSeconds);
 
+	// 在游戏线程缓存世界时间，供 NativeThreadSafeUpdateAnimation 并行线程无锁读取。
+	if (const UWorld* World = GetWorld())
+	{
+		CachedWorldTimeSeconds = World->GetTimeSeconds();
+	}
+
     // 1. 安全提取速度，存入普通变量
     if (MovementComponent)
     {
@@ -255,11 +261,13 @@ void UCharacterAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaTime)
 {
     UAnimInstance::NativeThreadSafeUpdateAnimation(DeltaTime);
     
-    float Speed = CachedVelocity.Size2D();
-    const float SpeedAlpha=FMath::Clamp((Speed-HairRunBounceMinSpeed)/(HairRunBounceMaxSpeed-HairRunBounceMinSpeed), 0.0f, 1.0f);
-    const float TimeSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
-    const float BounceZ = FMath::Sin(TimeSeconds*HairRunBounceFrequency*TWO_PI)*HairRunBounceStrength*SpeedAlpha;
-    HairRunBounceForce=FVector(0.f,0.f,BounceZ);
+    const float Speed = CachedVelocity.Size2D();
+    const float BounceSpeedSpan = HairRunBounceMaxSpeed - HairRunBounceMinSpeed;
+    const float SpeedAlpha = (BounceSpeedSpan > KINDA_SMALL_NUMBER)
+        ? FMath::Clamp((Speed - HairRunBounceMinSpeed) / BounceSpeedSpan, 0.0f, 1.0f)
+        : (Speed >= HairRunBounceMaxSpeed ? 1.0f : 0.0f);
+    const float BounceZ = FMath::Sin(CachedWorldTimeSeconds * HairRunBounceFrequency * TWO_PI) * HairRunBounceStrength * SpeedAlpha;
+    HairRunBounceForce = FVector(0.f, 0.f, BounceZ);
     const float TargetDamping = (Speed > 10.0f) ? HairDampingHighSpeed : HairDampingLowSpeed;
     RuntimeHairDamping = FMath::FInterpTo(RuntimeHairDamping, TargetDamping, DeltaTime, 5.0f);
     float TargetPhysicsAlpha = 1.0f;
@@ -276,7 +284,7 @@ void UCharacterAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaTime)
     }
     PhysicsAlpha = FMath::FInterpTo(PhysicsAlpha, TargetPhysicsAlpha, DeltaTime, 2.0f);
     
-    if (GroundSpeed > 3.0f)
+    if (GroundSpeed > 3.0f && AuthoredRunSpeed > KINDA_SMALL_NUMBER)
     {
         // 限制倍率范围，防止动画抽搐 (0.5倍到2.0倍之间)
         LocomotionPlayRate = FMath::Clamp(GroundSpeed / AuthoredRunSpeed, 0.5f, 2.0f);

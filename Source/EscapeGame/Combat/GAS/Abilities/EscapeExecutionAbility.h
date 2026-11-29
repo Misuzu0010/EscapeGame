@@ -8,6 +8,7 @@ class UAbilityTask_PlayMontageAndWait;
 class ACharacter;
 class UAnimInstance;
 class UBrainComponent;
+class UCombatActionArbiterComponent;
 class UCombatPostureRecoveryComponent;
 class USkeletalMeshComponent;
 class UAnimSequenceBase;
@@ -20,6 +21,10 @@ struct FEscapeExecutionParticipantState
 	TWeakObjectPtr<ACharacter> Character;
 	/** 已占用的 ASC。 */
 	TWeakObjectPtr<UEscapeAbilitySystemComponent> ASC;
+	/** 参与者的动作仲裁器弱引用，用于结束释锁后对称退出处决受控态并兑现延迟死亡。 */
+	TWeakObjectPtr<UCombatActionArbiterComponent> Arbiter;
+	/** 标记本次处决是否已通过 Arbiter 将该参与者切入 Execution 主态。 */
+	bool bEnteredArbiterExecutionState = false;
 	/** 接管时的动画实例。 */
 	TWeakObjectPtr<UAnimInstance> AnimInstance;
 	/** 本次暂停的 AI Brain。 */

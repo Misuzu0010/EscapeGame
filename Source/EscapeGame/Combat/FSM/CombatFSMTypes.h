@@ -107,6 +107,20 @@ namespace CombatFSMHelpers
 		default: return EscapeGameplayTags::State_Master_Idle;
 		}
 	}
+
+	/** 返回被动受控/终态的严格单调优先级表（Dead(4) > Execution(3) > KnockDown(2) > Stunned(1) > HitReact(0)），非被动主态返回 -1。 */
+	FORCEINLINE constexpr int32 GetPassiveReactionPriority(EMasterCombatState State)
+	{
+		switch (State)
+		{
+		case EMasterCombatState::Dead: return 4;
+		case EMasterCombatState::Execution: return 3;
+		case EMasterCombatState::KnockDown: return 2;
+		case EMasterCombatState::Stunned: return 1;
+		case EMasterCombatState::HitReact: return 0;
+		default: return -1;
+		}
+	}
 }
 
 /**

@@ -29,6 +29,19 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
+	/** 在仲裁器执行两阶段原子切招预检时，忽略即将被取消的同层主动动作标签，其余硬控/封锁严格按 GAS 规则校验。 */
+	virtual bool DoesAbilitySatisfyTagRequirements(
+		const UAbilitySystemComponent& AbilitySystemComponent,
+		const FGameplayTagContainer* SourceTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		OUT FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
+	/** 供仲裁器两阶段预检查询当前活跃能力持有的动作标签集合。 */
+	const FGameplayTagContainer& GetActivationOwnedTagsForArbiter() const { return ActivationOwnedTags; }
+
+	/** 供仲裁器两阶段预检查询当前活跃能力施加的能力阻止标签集合。 */
+	const FGameplayTagContainer& GetBlockAbilitiesWithTagForArbiter() const { return BlockAbilitiesWithTag; }
+
 	/** 当前 Ability 对应的稳定标签，用于调试和能力集合筛选。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Ability", meta = (DisplayName = "能力标签"))
 	FGameplayTag AbilityTag;

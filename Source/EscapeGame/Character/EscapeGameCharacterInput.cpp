@@ -73,7 +73,7 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	BindHeld(DodgeAction, &ThisClass::Input_DodgePressed, &ThisClass::Input_DodgeReleased);
 	BindHeld(ParryAction, &ThisClass::Input_ParryPressed, &ThisClass::Input_ParryReleased);
 	Bind(LockOnAction, ETriggerEvent::Started, &ThisClass::Input_ToggleLockOn);
-	Bind(ExecutionAction, ETriggerEvent::Started, &ThisClass::Input_Execution);
+	BindHeld(ExecutionAction, &ThisClass::Input_Execution, &ThisClass::Input_ExecutionReleased);
 	Bind(UseItemAction, ETriggerEvent::Started, &ThisClass::Input_UseItem);
 	Bind(UseItemAction, ETriggerEvent::Completed, &ThisClass::Input_UseItemReleased);
 	Bind(UseItemAction, ETriggerEvent::Canceled, &ThisClass::Input_UseItemReleased);
@@ -229,6 +229,8 @@ void AEscapeGameCharacter::ResetGameplayInput()
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Stance, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Dodge, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Parry, false);
+		ActionRequestComp->SetActionHeld(ECombatActionRequest::Execution, false);
+		ActionRequestComp->SetActionHeld(ECombatActionRequest::UseItem, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Jump, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Interact, false);
 		ActionRequestComp->ClearAllBuffers(false);
@@ -477,5 +479,13 @@ void AEscapeGameCharacter::Input_Execution()
 	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true))
 	{
 		AbilitySystemComponent->SetPendingExecutionTarget(nullptr);
+	}
+}
+
+void AEscapeGameCharacter::Input_ExecutionReleased()
+{
+	if (ActionRequestComp)
+	{
+		ActionRequestComp->NotifyExecutionReleased();
 	}
 }

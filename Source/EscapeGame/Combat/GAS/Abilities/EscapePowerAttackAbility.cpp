@@ -250,7 +250,7 @@ void UEscapePowerAttackAbility::ActivateAbility(
 		ASC->ClearPowerAttackReady();
 		if (StaminaCost > 0.f)
 		{
-			ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost);
+			ASC->ConsumeStamina(StaminaCost);
 		}
 		UE_LOG(LogEscapeGame, Log, TEXT("[重击] Montage 已开始播放。角色=%s，Montage=%s。"),
 			*GetNameSafe(AvatarActor), *GetNameSafe(Montage));

@@ -77,7 +77,8 @@ void UStateMachineComponent::SetState(ECharacterState NewState)
 
 void UStateMachineComponent::SyncMirrorStateFromArbiter(ECharacterState NewMirrorState)
 {
-	if (CurrentState == NewMirrorState || CurrentState == ECharacterState::Dead)
+	// 只更新面向 AnimBP 的只读镜像，绝不干涉被动反应执行态或短路 ApplyDeath()。
+	if (CurrentState == NewMirrorState || bDeathApplied)
 	{
 		return;
 	}
@@ -90,9 +91,34 @@ void UStateMachineComponent::SyncMirrorStateFromArbiter(ECharacterState NewMirro
 	}
 }
 
+void UStateMachineComponent::ExecuteDeathShutdown()
+{
+	// 保留本组件持有的输入锁，组件结束或复活时成对归还。
+	LockMoveInputForHardControl();
+	ACharacter* OwnCharacter = Cast<ACharacter>(GetOwner());
+	if (OwnCharacter)
+	{
+		// 死亡状态是最高优先级状态，进入后立即停止角色移动，避免死亡后继续滑行或响应输入。
+		UCharacterMovementComponent* CharMoveComp = OwnCharacter->GetCharacterMovement();
+		if (CharMoveComp)
+		{
+			CharMoveComp->DisableMovement();
+			CharMoveComp->StopMovementImmediately();
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("进入死亡状态时未找到 CharacterMovementComponent：Owner=%s。"), *GetNameSafe(OwnCharacter));
+		}
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("进入死亡状态时 Owner 不是 ACharacter：Owner=%s。"), *GetNameSafe(GetOwner()));
+	}
+}
+
 void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFinishedBlockRecovery)
 {
-	if (CurrentState == NewState)
+	if (CurrentState == NewState && !(NewState == ECharacterState::Dead && !bDeathApplied))
 	{
 		UE_LOG(LogTemp, VeryVerbose, TEXT("状态切换被忽略：已经处于 %s。"), *UEnum::GetValueAsString(CurrentState));
 		return;
@@ -101,8 +127,8 @@ void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFi
 	ECharacterState OldState = CurrentState;
 
 	//状态保护逻辑
-	//如果当前是死亡状态，不能切换到其他状态
-	if (CurrentState == ECharacterState::Dead)
+	//如果已经完成真实死亡收尾，不能切换到其他状态（仅 ResetForRespawn 可解封）
+	if (bDeathApplied || (CurrentState == ECharacterState::Dead && NewState != ECharacterState::Dead))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("状态切换被拒绝：角色已经死亡，无法从 %s 切换到 %s。"),
 			*UEnum::GetValueAsString(CurrentState),
@@ -142,8 +168,9 @@ void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFi
 	{
 		return;
 	}
-	if (CurrentState == ECharacterState::Stunned)
+	if (bStunActive || CurrentState == ECharacterState::Stunned)
 	{
+		bStunActive = false;
 		if (UWorld* World = GetWorld())
 		{
 			World->GetTimerManager().ClearTimer(TimerHandle_Stun);
@@ -153,7 +180,7 @@ void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFi
 			RestoreMoveInputAfterHardControl();
 		}
 	}
-	if (CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::Block)
+	if (bHitReactionActive || CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::Block)
 	{
 		bResumeAirLargeHitAfterHitBreak = false;
 		ClearHitReaction();
@@ -162,7 +189,7 @@ void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFi
 			LockMoveInputForHardControl();
 		}
 	}
-	if (CurrentState == ECharacterState::KnockDown && NewState != ECharacterState::KnockDown)
+	if ((bKnockDownActive || CurrentState == ECharacterState::KnockDown) && NewState != ECharacterState::KnockDown)
 	{
 		ClearKnockDown(NewState != ECharacterState::Dead);
 	}
@@ -171,11 +198,11 @@ void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFi
 		ClearAirLargeHitChain(true);
 	}
 
-	//更新状态
+	//更新状态镜像
 	CurrentState = NewState;
 
 	//广播状态变化事件
-	if (OnStateChanged.IsBound()) 
+	if (OldState != NewState && OnStateChanged.IsBound())
 	{
 		OnStateChanged.Broadcast(NewState, OldState);
 	}
@@ -184,30 +211,12 @@ void UStateMachineComponent::SetStateInternal(ECharacterState NewState, bool bFi
 		StartKnockDown();
 	}
 
-	if(NewState==ECharacterState::Dead)
+	if (NewState == ECharacterState::Dead)
 	{
-		// 保留本组件持有的输入锁，组件结束时只归还这一份计数。
-		LockMoveInputForHardControl();
-		ACharacter* OwnCharacter = Cast<ACharacter>(GetOwner());
-		if (OwnCharacter) 
+		if (!bDeathApplied)
 		{
-			// 死亡状态是最高优先级状态，进入后立即停止角色移动，避免死亡后继续滑行或响应输入。
-			UCharacterMovementComponent* CharMoveComp = OwnCharacter->GetCharacterMovement();
-
-			if (CharMoveComp)
-			{
-				CharMoveComp->DisableMovement();
-				CharMoveComp->StopMovementImmediately(); // 顺便把当前的惯性也停掉，更干脆
-			}
-			else
-			{
-				UE_LOG(LogTemp, Warning, TEXT("进入死亡状态时未找到 CharacterMovementComponent：Owner=%s。"), *GetNameSafe(OwnCharacter));
-			}
-
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("进入死亡状态时 Owner 不是 ACharacter：Owner=%s。"), *GetNameSafe(GetOwner()));
+			bDeathApplied = true;
+			ExecuteDeathShutdown();
 		}
 	}
 	else if (NewState == ECharacterState::Idle && OldState == ECharacterState::KnockDown)
@@ -287,7 +296,14 @@ void UStateMachineComponent::RequestDamageReaction(
 		? (DamageResult.ActualPostureDamage / Attributes->GetMaxPosture())
 		: 0.f;
 
-	if (DamageResult.bKilled || (Attributes && Attributes->GetHealth() <= 0.f) || CurrentState == ECharacterState::Dead)
+	const bool bHasBlockReaction = (bHitReactionActive && ActiveDamageReactionType == EDamageReactionType::Block) ||
+		CurrentState == ECharacterState::Block;
+	const bool bHasHitBreakReaction = bHitReactionActive && ActiveDamageReactionType == EDamageReactionType::HitBreak;
+	const bool bHasStandaloneStun = bStunActive ||
+		(!bHitReactionActive && (CurrentState == ECharacterState::Stunned ||
+		 (AbilitySystem && AbilitySystem->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun))));
+
+	if (DamageResult.bKilled || (Attributes && Attributes->GetHealth() <= 0.f) || bDeathApplied || CurrentState == ECharacterState::Dead)
 	{
 		if (Arbiter && AbilitySystem && AbilitySystem->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred))
 		{
@@ -295,13 +311,13 @@ void UStateMachineComponent::RequestDamageReaction(
 			Arbiter->RequestDeferredDeath();
 			return;
 		}
+		const bool bWasKnockedDown = bKnockDownActive || CurrentState == ECharacterState::KnockDown || bPendingKnockDownDeathContext;
 		if (Arbiter)
 		{
 			Arbiter->EnterPassiveReactionState(
 				EDamageReactionType::Death, DamageContext.ActionTag, DamageContext.InstigatorActor, PostureRatio, false);
 		}
 		Selection.ReactionType = EDamageReactionType::Death;
-		const bool bWasKnockedDown = CurrentState == ECharacterState::KnockDown || bPendingKnockDownDeathContext;
 		ClearAirLargeHitChain(true);
 		UAnimMontage* KnockDownDeathMontage = bWasKnockedDown
 			? GetKnockDownDeathMontage(Selection.Direction)
@@ -310,7 +326,7 @@ void UStateMachineComponent::RequestDamageReaction(
 			? nullptr
 			: (Selection.HitSize == ECombatHitSize::Large ? LargeHitDeathMontage : NormalHitDeathMontage);
 		Selection.ReactionMontage = bWasKnockedDown ? KnockDownDeathMontage : StandingDeathMontage;
-		if (CurrentState != ECharacterState::Dead)
+		if (!bDeathApplied)
 		{
 			ApplyDeath();
 		}
@@ -323,7 +339,7 @@ void UStateMachineComponent::RequestDamageReaction(
 			}
 		}
 	}
-	else if (CurrentState == ECharacterState::KnockDown)
+	else if (bKnockDownActive || CurrentState == ECharacterState::KnockDown)
 	{
 		Selection.ReactionType = EDamageReactionType::KnockDown;
 		Selection.bShouldStartReaction = false;
@@ -339,6 +355,7 @@ void UStateMachineComponent::RequestDamageReaction(
 			bKnockDownArmed = false;
 			Selection.ReactionType = EDamageReactionType::KnockDown;
 			ClearAirLargeHitChain(true);
+			bStunActive = false;
 			if (UWorld* World = GetWorld())
 			{
 				World->GetTimerManager().ClearTimer(TimerHandle_Stun);
@@ -352,14 +369,15 @@ void UStateMachineComponent::RequestDamageReaction(
 			Selection.bShouldStartReaction = false;
 		}
 	}
-	else if (CurrentState == ECharacterState::Stunned ||
-		(AbilitySystem && AbilitySystem->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun)))
+	else if (bHasStandaloneStun)
 	{
+		// 独立眩晕期间不再被低等级普通受击或重复受击串扰，保留现有眩晕计时。
 		Selection.ReactionType = EDamageReactionType::Stun;
+		Selection.bShouldStartReaction = false;
 	}
-	else if (CurrentState == ECharacterState::Block)
+	else if (bHasBlockReaction)
 	{
-		// 后摇期间仍正常结算数值，但普通受击和再次弹反不重播、不续期。
+		// 被弹反后摇期间正常结算数值，但普通受击、破势与再次弹反不重播、不续期。
 		Selection.ReactionType = EDamageReactionType::Block;
 		Selection.bShouldStartReaction = false;
 	}
@@ -367,6 +385,12 @@ void UStateMachineComponent::RequestDamageReaction(
 	{
 		Selection.ReactionType = EDamageReactionType::Block;
 		Selection.ReactionMontage = BlockHitBreakMontage;
+	}
+	else if (bHasHitBreakReaction)
+	{
+		// 已处于破势硬直期间不被普通 Hit 覆盖或降级，保留当前破势硬直。
+		Selection.ReactionType = EDamageReactionType::HitBreak;
+		Selection.bShouldStartReaction = false;
 	}
 	else if (bPostureReactionEnabled && DamageResult.bPostureDamageApplied && Attributes)
 	{
@@ -385,12 +409,12 @@ void UStateMachineComponent::RequestDamageReaction(
 			}
 		}
 	}
-	else if (CurrentState == ECharacterState::HitReact)
+	else if (bHitReactionActive || CurrentState == ECharacterState::HitReact)
 	{
 		Selection.ReactionType = ActiveDamageReactionType;
 		Selection.bShouldStartReaction = false;
 	}
-	if (CurrentState == ECharacterState::HitReact && Selection.ReactionType == EDamageReactionType::Hit)
+	if ((bHitReactionActive || CurrentState == ECharacterState::HitReact) && Selection.ReactionType == EDamageReactionType::Hit)
 	{
 		Selection.ReactionType = ActiveDamageReactionType;
 		Selection.bShouldStartReaction = false;
@@ -439,24 +463,24 @@ void UStateMachineComponent::RequestDamageReaction(
 
 void UStateMachineComponent::ApplyStun(float Duration)
 {
-	if (CurrentState == ECharacterState::Dead)
+	if (!FMath::IsFinite(Duration) || Duration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("眩晕申请被拒绝：Duration 必须为有限正数，Duration=%.2f。"), Duration);
+		return;
+	}
+	if (bDeathApplied || CurrentState == ECharacterState::Dead)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("眩晕申请被拒绝：角色已经死亡，Duration=%.2f。"), Duration);
 		return;
 	}
-	if (CurrentState == ECharacterState::KnockDown)
+	if (bKnockDownActive || CurrentState == ECharacterState::KnockDown)
 	{
 		UE_LOG(LogTemp, VeryVerbose, TEXT("眩晕申请被忽略：角色处于 KnockDown，Duration=%.2f。"), Duration);
 		return;
 	}
-	if (CurrentState == ECharacterState::Stunned)
+	if (bStunActive || (CurrentState == ECharacterState::Stunned && !bHitReactionActive))
 	{
 		UE_LOG(LogTemp, VeryVerbose, TEXT("眩晕申请被忽略：保留当前 Stun 状态和计时器，Duration=%.2f。"), Duration);
-		return;
-	}
-	if (Duration <= 0.f)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("眩晕申请被拒绝：Duration 必须大于零，Duration=%.2f。"), Duration);
 		return;
 	}
 
@@ -476,10 +500,11 @@ void UStateMachineComponent::ApplyStun(float Duration)
 	{
 		OwnerCharacter->StopAnimMontage();
 	}
+	bStunActive = true;
 	SetState(ECharacterState::Stunned);
 	LockMoveInputForHardControl();
 
-	if (UWorld* World = GetWorld()) 
+	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().SetTimer(TimerHandle_Stun, this, &UStateMachineComponent::OnStunFinished, Duration, false);
 	}
@@ -488,27 +513,58 @@ void UStateMachineComponent::ApplyStun(float Duration)
 		UE_LOG(LogTemp, Warning, TEXT("眩晕计时器启动失败：World 为空，Duration=%.2f。"), Duration);
 		OnStunFinished();
 	}
-
 }
 
 void UStateMachineComponent::ApplyDeath()
 {
-	if (CurrentState == ECharacterState::Dead)
+	// 使用独立 bDeathApplied 幂等保护，绝不被 SyncMirrorStateFromArbiter 提前写入的 Dead 镜像短路。
+	if (bDeathApplied)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("死亡申请被忽略：角色已经处于 Dead 状态。"));
+		UE_LOG(LogTemp, VeryVerbose, TEXT("死亡申请被忽略：角色已完成死亡停机收尾。"));
 		return;
 	}
-	bPendingKnockDownDeathContext = CurrentState == ECharacterState::KnockDown;
+	bDeathApplied = true;
+	bPendingKnockDownDeathContext = bKnockDownActive || CurrentState == ECharacterState::KnockDown;
+	bStunActive = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
 	}
 	ClearHitReaction();
-	SetState(ECharacterState::Dead);
+	ClearKnockDown(false);
+	ClearAirLargeHitChain(true);
+	ExecuteDeathShutdown();
+
+	const ECharacterState OldState = CurrentState;
+	CurrentState = ECharacterState::Dead;
+	if (OldState != ECharacterState::Dead && OnStateChanged.IsBound())
+	{
+		OnStateChanged.Broadcast(ECharacterState::Dead, OldState);
+	}
+}
+
+void UStateMachineComponent::CancelActivePassiveReactions()
+{
+	bStunActive = false;
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
+	}
+	ClearHitReaction();
+	ClearKnockDown(true);
+	ClearAirLargeHitChain(true);
+	if (!bDeathApplied)
+	{
+		RestoreMoveInputAfterHardControl();
+	}
 }
 
 void UStateMachineComponent::ResetForRespawn()
 {
+	bDeathApplied = false;
+	bHitReactionActive = false;
+	bStunActive = false;
+	bKnockDownActive = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
@@ -542,9 +598,10 @@ void UStateMachineComponent::ResetForRespawn()
 
 void UStateMachineComponent::OnStunFinished()
 {
-	// 只有当前还是眩晕状态才恢复（防止中途被打死）
-	if (CurrentState == ECharacterState::Stunned)
+	// 只有当前仍由本组件持有眩晕态且未死亡时才恢复。
+	if (!bDeathApplied && (bStunActive || CurrentState == ECharacterState::Stunned))
 	{
+		bStunActive = false;
 		RestoreMoveInputAfterHardControl();
 		ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
 		const bool bIsMoving = OwnerCharacter && OwnerCharacter->GetVelocity().SizeSquared2D() > 10.f;
@@ -585,12 +642,16 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
 	const bool bIsBlock = Selection.ReactionType == EDamageReactionType::Block;
 	const ECharacterState ReactionState = bIsBlock ? ECharacterState::Block : ECharacterState::HitReact;
-	const bool bReplacingHitWithHitBreak = CurrentState == ECharacterState::HitReact &&
+	const bool bReplacingHitWithHitBreak = (bHitReactionActive || CurrentState == ECharacterState::HitReact) &&
 		ActiveDamageReactionType == EDamageReactionType::Hit &&
 		Selection.ReactionType == EDamageReactionType::HitBreak;
-	if (!OwnerCharacter || CurrentState == ECharacterState::Dead || CurrentState == ECharacterState::KnockDown ||
-		CurrentState == ECharacterState::Stunned || CurrentState == ECharacterState::Block ||
-		(CurrentState == ECharacterState::HitReact && !bReplacingHitWithHitBreak && !bIsBlock))
+	const bool bHasBlockReaction = (bHitReactionActive && ActiveDamageReactionType == EDamageReactionType::Block) ||
+		CurrentState == ECharacterState::Block;
+	if (!OwnerCharacter || bDeathApplied || CurrentState == ECharacterState::Dead ||
+		bKnockDownActive || CurrentState == ECharacterState::KnockDown ||
+		bStunActive || (CurrentState == ECharacterState::Stunned && !bHitReactionActive) ||
+		bHasBlockReaction ||
+		((bHitReactionActive || CurrentState == ECharacterState::HitReact) && !bReplacingHitWithHitBreak && !bIsBlock))
 	{
 		return;
 	}
@@ -610,6 +671,7 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 	{
 		return;
 	}
+	bHitReactionActive = true;
 	LockMoveInputForHardControl();
 	if (Selection.bAirborneLargeHit)
 	{
@@ -688,8 +750,9 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 
 void UStateMachineComponent::OnHitReactionFinished()
 {
-	const bool bIsBlock = CurrentState == ECharacterState::Block;
-	if (CurrentState != ECharacterState::HitReact && !bIsBlock)
+	const bool bIsBlock = (bHitReactionActive && ActiveDamageReactionType == EDamageReactionType::Block) ||
+		CurrentState == ECharacterState::Block;
+	if (bDeathApplied || (!bHitReactionActive && CurrentState != ECharacterState::HitReact && !bIsBlock))
 	{
 		return;
 	}
@@ -719,6 +782,10 @@ void UStateMachineComponent::OnHitReactionFinished()
 
 void UStateMachineComponent::ClearHitReaction()
 {
+	const bool bWasHitReaction = bHitReactionActive ||
+		CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::Block;
+	bHitReactionActive = false;
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_HitReaction);
@@ -733,7 +800,7 @@ void UStateMachineComponent::ClearHitReaction()
 			OwnerCharacter->StopAnimMontage(MontageToStop);
 		}
 	}
-	if (CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::Block)
+	if (bWasHitReaction && !bDeathApplied && !bKnockDownActive && !bStunActive)
 	{
 		RestoreMoveInputAfterHardControl();
 	}
@@ -778,11 +845,13 @@ void UStateMachineComponent::RestoreMoveInputAfterHardControl()
 void UStateMachineComponent::StartKnockDown()
 {
 	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
-	if (!OwnerCharacter || CurrentState != ECharacterState::KnockDown)
+	if (!OwnerCharacter || bDeathApplied || CurrentState != ECharacterState::KnockDown)
 	{
 		return;
 	}
 
+	bKnockDownActive = true;
+	bStunActive = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
@@ -992,6 +1061,7 @@ void UStateMachineComponent::TryFinishKnockDownLoop()
 
 void UStateMachineComponent::ClearKnockDown(bool bRestoreMoveInput)
 {
+	bKnockDownActive = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_KnockDownLoopMinimum);

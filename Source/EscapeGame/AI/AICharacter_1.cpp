@@ -201,11 +201,19 @@ FCombatDamageResult AAICharacter_1::ApplyDamage_Implementation(const FCombatDama
 	Result.ActualPostureDamage = FMath::Max(0.f, OldPosture - NewPosture);
 	Result.bPostureDamageApplied = Result.ActualPostureDamage > 0.f;
 	Result.bKilled = NewHealth <= 0.f && OldHealth > 0.f;
-	
-	if (Result.bApplied)
-	{
-		AActor* Attacker = DamageContext.InstigatorActor;
 
+	return Result;
+}
+
+void AAICharacter_1::RequestDamageReaction_Implementation(
+	const FCombatDamageContext& DamageContext,
+	const FCombatDamageResult& DamageResult)
+{
+	const bool bDamageOrPostureApplied = DamageResult.bApplied || DamageResult.bPostureDamageApplied;
+	if (!bDeathHandled && !DamageResult.bKilled && bDamageOrPostureApplied)
+	{
+		// 现役受击管线统一写黑板仇恨目标并施加击退/浮空物理冲量。
+		AActor* Attacker = DamageContext.InstigatorActor;
 		if (IsValid(Attacker) && Attacker != this)
 		{
 			if (AAIController* AIController = Cast<AAIController>(GetController()))
@@ -217,19 +225,15 @@ FCombatDamageResult AAICharacter_1::ApplyDamage_Implementation(const FCombatDama
 			}
 		}
 
-		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+		if (!DamageContext.HitImpulse.ContainsNaN() && !DamageContext.HitImpulse.IsNearlyZero())
 		{
-			MoveComp->AddImpulse(DamageContext.HitImpulse, true);
+			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+			{
+				MoveComp->AddImpulse(DamageContext.HitImpulse, true);
+			}
 		}
 	}
 
-	return Result;
-}
-
-void AAICharacter_1::RequestDamageReaction_Implementation(
-	const FCombatDamageContext& DamageContext,
-	const FCombatDamageResult& DamageResult)
-{
 	if (StateMachineComp)
 	{
 		StateMachineComp->RequestDamageReaction(DamageContext, DamageResult);

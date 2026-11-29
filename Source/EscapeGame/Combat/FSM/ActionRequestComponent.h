@@ -70,7 +70,8 @@ public:
 	void NotifyUseItemReleased() { NotifyActionReleased(ECombatActionRequest::UseItem); }
 	void NotifyBuffPressed() { NotifyActionPressed(ECombatActionRequest::Buff); }
 	void NotifyBuffReleased() { NotifyActionReleased(ECombatActionRequest::Buff); }
-	void NotifyExecutionPressed() { SubmitAIActionRequest(ECombatActionRequest::Execution); }
+	void NotifyExecutionPressed() { NotifyActionPressed(ECombatActionRequest::Execution); }
+	void NotifyExecutionReleased() { NotifyActionReleased(ECombatActionRequest::Execution); }
 	void NotifyInteractPressed() { NotifyActionPressed(ECombatActionRequest::Interact); }
 	void NotifyInteractReleased() { NotifyActionReleased(ECombatActionRequest::Interact); }
 
@@ -150,6 +151,12 @@ private:
 
 	/** 帧内瞬时点击脉冲位图（确保单帧内按下又抬起或 AI 单帧请求不漏采）。 */
 	uint32 OneShotRequestMask = 0u;
+
+	/** 本帧 AdvanceFrame 实际采样到的瞬时脉冲位图；FinalizeFrame 仅清除这些位，避免误丢帧中新增脉冲。 */
+	uint32 SampledOneShotMask = 0u;
+
+	/** 当前拥有非零长按计时的槽位位图；无按住且无活跃计时时跳过全槽位循环。 */
+	uint32 ActiveHoldDurationMask = 0u;
 
 	/** 本帧经过屏蔽筛选后的有效按下边沿位图。 */
 	uint32 PressedEdgeMask = 0u;

@@ -147,9 +147,9 @@ void UEscapeDodgeAbility::ActivateAbility(
 		return;
 	}
 
-	// Montage Task 创建成功后再扣耐力，避免基础设施创建失败仍消耗资源。
+	// Montage Task 创建成功后再通过独立耐力消耗 Effect 扣耐（不受 Invincible 拦截），避免基础设施创建失败仍消耗资源。
 	if (!HasSufficientStamina(ASC) ||
-		(StaminaCost > 0.f && !ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
+		(StaminaCost > 0.f && !ASC->ConsumeStamina(StaminaCost)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：耐力消耗非法或应用失败，Cost=%.2f。"), StaminaCost);
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);

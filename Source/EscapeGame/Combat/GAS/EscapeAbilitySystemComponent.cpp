@@ -22,6 +22,31 @@ UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 	SetIsReplicatedByDefault(false);
 }
 
+bool UEscapeAbilitySystemComponent::ConsumeStamina(float StaminaCost)
+{
+	if (!FMath::IsFinite(StaminaCost) || StaminaCost <= 0.f || !GetSet<UEscapeAttributeSet>())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("耐力消耗 Effect 应用失败：消耗量必须为有限正数且 ASC 必须拥有 EscapeAttributeSet。"));
+		return false;
+	}
+
+	FGameplayEffectContextHandle Context = MakeEffectContext();
+	Context.AddSourceObject(GetAvatarActor());
+	FGameplayEffectSpecHandle SpecHandle = MakeOutgoingSpec(
+		UEscapeStaminaCostEffect::StaticClass(), 1.f, Context);
+	if (!SpecHandle.IsValid() || !SpecHandle.Data.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("耐力消耗 Effect 应用失败：无法创建 GameplayEffectSpec。"));
+		return false;
+	}
+
+	SpecHandle.Data->SetSetByCallerMagnitude(
+		EscapeGameplayTags::Data_SetByCaller_StaminaCost,
+		-StaminaCost);
+	const FActiveGameplayEffectHandle AppliedHandle = ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+	return AppliedHandle.WasSuccessfullyApplied();
+}
+
 bool UEscapeAbilitySystemComponent::ApplyStaminaChange(float Delta)
 {
 	if (!FMath::IsFinite(Delta) || !GetSet<UEscapeAttributeSet>())
@@ -47,6 +72,14 @@ bool UEscapeAbilitySystemComponent::ApplyMaxStaminaChange(float Delta)
 
 void UEscapeAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ActiveExecutionAbility = nullptr;
+	ActiveParryAbility = nullptr;
+	ActiveLightComboAbility = nullptr;
+	PendingExecutionTarget = nullptr;
+	PendingBuffDefinition = nullptr;
+	ActiveBuffAbility = nullptr;
+	PendingBuffActionId = INDEX_NONE;
+	ActiveBuffActionId = INDEX_NONE;
 	OnPotionCommitRequested.Unbind();
 	PendingPotionInventory.Reset();
 	PendingPotionReservationId.Invalidate();
