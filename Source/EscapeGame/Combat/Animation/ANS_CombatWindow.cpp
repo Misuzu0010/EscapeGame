@@ -116,10 +116,44 @@ void UANS_CombatWindow::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Br
 
 FString UANS_CombatWindow::GetNotifyName_Implementation() const
 {
-	// 只简化轨道上的显示文字，窗口身份仍使用原有 GameplayTag。
+	// 统一在动画编辑器轨道上显示可读中文名称，窗口运行时身份仍使用原 GameplayTag。
+	if (WindowTag == EscapeGameplayTags::Window_Combat_InputLatch)
+	{
+		return TEXT("预输入采集窗口");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_Combo)
+	{
+		return TEXT("连段输入窗口");
+	}
 	if (WindowTag == EscapeGameplayTags::Window_Combat_DodgeCancel)
 	{
 		return TEXT("闪避取消窗口");
 	}
-	return WindowTag.IsValid() ? FString::Printf(TEXT("CombatWindow_%s"), *WindowTag.ToString()) : TEXT("CombatWindow_Invalid");
+	if (WindowTag == EscapeGameplayTags::Window_Combat_MoveCancel)
+	{
+		return TEXT("移动取消窗口");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_DodgeIFrame)
+	{
+		return TEXT("闪避无敌帧");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_Parry)
+	{
+		return TEXT("弹反判定窗口");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace)
+	{
+		return TEXT("攻击判定窗口");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_MeleeDetection)
+	{
+		return TEXT("近战武器检测");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_Execution)
+	{
+		return TEXT("处决判定窗口");
+	}
+	return WindowTag.IsValid()
+		? FString::Printf(TEXT("战斗窗口（%s）"), *WindowTag.ToString())
+		: TEXT("战斗窗口（未配置）");
 }

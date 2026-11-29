@@ -17,7 +17,13 @@
 #include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
 #include "Combat/GAS/Abilities/EscapeRollAbility.h"
 #include "Combat/GAS/Abilities/EscapeExecutionAbility.h"
+#include "Combat/Animation/ANS_CombatWindow.h"
+#include "Combat/Animation/ANS_ComboWindow.h"
+#include "Combat/Animation/ANS_MeleeWeaponDetection.h"
+#include "Combat/Animation/AN_ApplyBuff.h"
+#include "Combat/Animation/AN_CombatTrace.h"
 #include "Combat/Animation/AN_ExecutionHit.h"
+#include "Combat/Animation/AN_UsePotion.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Combat/Benchmark/CombatBenchmarkProfile.h"
 #include "Core/EscapeGameplayTags.h"
@@ -421,7 +427,32 @@ bool FEscapeGASExecutionContractTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Execution Ability 必须可按层级匹配 Ability.Combat 父标签。"),
 		ExecutionAbility->GetAssetTags().HasTag(EscapeGameplayTags::Ability_Combat));
 	TestTrue(TEXT("Ability.Combat 父标签必须有效。"), EscapeGameplayTags::Ability_Combat.GetTag().IsValid());
-	TestEqual(TEXT("Execution Hit Notify 名称应稳定。"), ExecutionHitNotify->GetNotifyName_Implementation(), FString(TEXT("ExecutionHit")));
+	TestEqual(TEXT("Execution Hit Notify 名称应统一为中文。"), ExecutionHitNotify->GetNotifyName_Implementation(), FString(TEXT("处决命中")));
+
+	UANS_CombatWindow* MoveCancelWindow = NewObject<UANS_CombatWindow>(GetTransientPackage());
+	MoveCancelWindow->WindowTag = EscapeGameplayTags::Window_Combat_MoveCancel;
+	TestEqual(TEXT("MoveCancel 窗口显示名应为中文。"), MoveCancelWindow->GetNotifyName_Implementation(), FString(TEXT("移动取消窗口")));
+	MoveCancelWindow->WindowTag = EscapeGameplayTags::Window_Combat_DodgeIFrame;
+	TestEqual(TEXT("DodgeIFrame 窗口显示名应为中文。"), MoveCancelWindow->GetNotifyName_Implementation(), FString(TEXT("闪避无敌帧")));
+	MoveCancelWindow->WindowTag = EscapeGameplayTags::Window_Combat_Parry;
+	TestEqual(TEXT("Parry 窗口显示名应为中文。"), MoveCancelWindow->GetNotifyName_Implementation(), FString(TEXT("弹反判定窗口")));
+
+	UANS_ComboWindow* ComboWindow = NewObject<UANS_ComboWindow>(GetTransientPackage());
+	TestEqual(TEXT("ComboWindow 显示名应为中文。"), ComboWindow->GetNotifyName_Implementation(), FString(TEXT("连段输入窗口（即时）")));
+
+	UANS_MeleeWeaponDetection* MeleeWindow = NewObject<UANS_MeleeWeaponDetection>(GetTransientPackage());
+	TestEqual(TEXT("MeleeWeaponDetection 显示名应为中文。"), MeleeWindow->GetNotifyName_Implementation(), FString(TEXT("近战武器检测")));
+
+	UAN_ApplyBuff* ApplyBuffNotify = NewObject<UAN_ApplyBuff>(GetTransientPackage());
+	TestEqual(TEXT("ApplyBuff 显示名应为中文。"), ApplyBuffNotify->GetNotifyName_Implementation(), FString(TEXT("施加增益")));
+
+	UAN_UsePotion* UsePotionNotify = NewObject<UAN_UsePotion>(GetTransientPackage());
+	TestEqual(TEXT("UsePotion 显示名应为中文。"), UsePotionNotify->GetNotifyName_Implementation(), FString(TEXT("使用药水")));
+
+	UAN_CombatTrace* TraceNotify = NewObject<UAN_CombatTrace>(GetTransientPackage());
+	TestEqual(TEXT("CombatTrace 默认显示名应为中文。"), TraceNotify->GetNotifyName_Implementation(), FString(TEXT("攻击检测（默认）")));
+	TraceNotify->DamageSourceBone = FName(TEXT("WeaponSocket"));
+	TestEqual(TEXT("CombatTrace 带插槽显示名应为中文。"), TraceNotify->GetNotifyName_Implementation(), FString(TEXT("攻击检测（WeaponSocket）")));
 
 	UEscapeAbilitySystemComponent* FirstASC = NewObject<UEscapeAbilitySystemComponent>(GetTransientPackage());
 	UEscapeAbilitySystemComponent* SecondASC = NewObject<UEscapeAbilitySystemComponent>(GetTransientPackage());

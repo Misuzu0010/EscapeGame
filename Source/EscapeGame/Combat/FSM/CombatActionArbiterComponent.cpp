@@ -661,7 +661,13 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 		}
 		if (IsWindowOpen(EscapeGameplayTags::Window_Combat_MoveCancel))
 		{
+			// MoveCancel 属于后摇收招全放开阶段，权限严格高于 DodgeCancel，同时放行回避/弹反/架势/轻重击与移动。
 			OutEmitMask |= CombatFSMHelpers::ToActionMask(ECombatActionRequest::MoveCancel) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Execution) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Dodge) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Roll) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Parry) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Stance) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::LightAttack) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::HeavyAttack) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::UseItem) |
@@ -676,6 +682,15 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 
 	case EMasterCombatState::Dodging:
 		OutLatchMask = NeutralActionMask | CombatFSMHelpers::ToActionMask(ECombatActionRequest::MoveCancel);
+		if (ComboContext.CurrentActionTag == EscapeGameplayTags::Ability_Combat_Dodge)
+		{
+			// 单次闪避期间允许直接按翻滚键或连按闪避键升格为八向翻滚（进入翻滚本体后不再自取消刷键）。
+			OutEmitMask |= CombatFSMHelpers::ToActionMask(ECombatActionRequest::Roll);
+			if (bUpgradeChainedDodgeToRoll)
+			{
+				OutEmitMask |= CombatFSMHelpers::ToActionMask(ECombatActionRequest::Dodge);
+			}
+		}
 		if (bActiveActionInBlendOut ||
 			!HasActiveMasterAbility() ||
 			IsWindowOpen(EscapeGameplayTags::Window_Combat_DodgeCancel) ||
@@ -1593,11 +1608,36 @@ bool UCombatActionArbiterComponent::TryExecuteDodgeOrRollRequest(bool bForceRoll
 
 	if (bForceRoll)
 	{
-		// RollAbility 本身会取消激活态的 DodgeAbility（或没有授予 Roll 时回退成普通 Dodge）。
+		// 当前处于单次闪避升格翻滚时，交由 RollAbility 支付耐力后自行替换 Dodge（耐力不足不误断原闪避）；
+		// 若是从攻击/弹反/翻滚尾段 MoveCancel 发起新翻滚，则由两阶段原子切招先结束旧动作。
+		const bool bUpgradingActiveDodge =
+			CurrentMasterState == EMasterCombatState::Dodging &&
+			ComboContext.CurrentActionTag == EscapeGameplayTags::Ability_Combat_Dodge;
 		bActivated = TryActivateTaggedAbility(
 			EscapeGameplayTags::Ability_Combat_Roll,
 			EMasterCombatState::Dodging,
-			bNeedsCancel && CurrentMasterState != EMasterCombatState::Dodging);
+			bNeedsCancel && !bUpgradingActiveDodge);
+
+		// 若宿主已授予 Roll 能力但前置校验失败（如耐力不足），直接失败且不静默降级为普通闪避。
+		if (!bActivated)
+		{
+			bool bHasRollAbility = false;
+			if (const UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
+			{
+				for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+				{
+					if (Spec.Ability && Spec.Ability->GetAssetTags().HasTag(EscapeGameplayTags::Ability_Combat_Roll))
+					{
+						bHasRollAbility = true;
+						break;
+					}
+				}
+			}
+			if (bHasRollAbility || bUpgradingActiveDodge)
+			{
+				return false;
+			}
+		}
 	}
 
 	if (!bActivated)

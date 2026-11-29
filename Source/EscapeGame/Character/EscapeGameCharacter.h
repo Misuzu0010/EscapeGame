@@ -110,6 +110,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input", meta = (DisplayName = "闪避输入动作"))
 	UInputAction* DodgeAction;
 
+	/** 独立翻滚输入动作（直接触发八向翻滚，与双击闪避链式翻滚共存）。 */
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (DisplayName = "翻滚输入动作"))
+	UInputAction* RollAction = nullptr;
+
 	/** 弹反输入动作。 */
 	UPROPERTY(EditAnywhere, Category = "Input", meta = (DisplayName = "弹反输入动作"))
 	UInputAction* ParryAction;
@@ -211,6 +215,10 @@ protected:
 	/** 转发闪避按下与松开到 ActionRequestComponent。 */
 	void Input_DodgePressed();
 	void Input_DodgeReleased();
+
+	/** 转发翻滚按下与松开到 ActionRequestComponent。 */
+	void Input_RollPressed();
+	void Input_RollReleased();
 
 	/** 转发弹反按下与松开到 ActionRequestComponent。 */
 	void Input_ParryPressed();

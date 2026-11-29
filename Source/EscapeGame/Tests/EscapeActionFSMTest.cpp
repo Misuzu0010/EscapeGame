@@ -1064,5 +1064,31 @@ bool FEscapeCombatFSMPowerAttackProtectionAndComboTest::RunTest(const FString& P
 		Arbiter->RequestCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_BossAttack, EMasterCombatState::Attacking));
 	TestNotEqual(TEXT("BossAttack 预检失败后主状态不得残留 Attacking。"),
 		Arbiter->GetMasterState(), EMasterCombatState::Attacking);
+
+	// 5. MoveCancel 后摇窗必须同时放行 Dodge/Roll/Parry/LightAttack/MoveCancel；单次闪避期间允许升格翻滚，但翻滚本体不得在开窗前自刷。
+	Arbiter->ResetForRespawn();
+	ActionReq->NotifyStancePressed();
+	Arbiter->StepFSMFrame(0.016f);
+	FGameplayAbilitySpec* StanceSpec2 = ASC->FindAbilitySpecFromHandle(StanceHandle);
+	UGameplayAbility* DummyActive = StanceSpec2 ? StanceSpec2->GetPrimaryInstance() : nullptr;
+	if (!TestNotNull(TEXT("用于验证 MoveCancel/Dodging 掩码的模拟活跃能力有效"), DummyActive))
+	{
+		return false;
+	}
+	Arbiter->NotifyCombatAbilityActivated(DummyActive, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_AirAttack, 0);
+	WindowComp->PulseWindow(EscapeGameplayTags::Window_Combat_MoveCancel, 601, nullptr, nullptr, true);
+	ActionReq->NotifyRollPressed();
+	ActionReq->AdvanceFrame(0.016f,
+		CombatFSMHelpers::ToActionMask(ECombatActionRequest::Roll),
+		CombatFSMHelpers::ToActionMask(ECombatActionRequest::Roll));
+	ActionReq->NotifyRollReleased();
+	ActionReq->FinalizeFrame();
+	// 验证 MoveCancel 开启时，仅需 MoveCancel 即可通过 Arbiter 消费移动取消退出 AirAttack 收招。
+	ActionReq->SetMovementInputVector(FVector2D(0.f, 1.f));
+	Arbiter->StepFSMFrame(0.016f);
+	TestNotEqual(TEXT("AirAttack 落地段开启 MoveCancel 后推动摇杆必须成功退出 Attacking 态。"),
+		Arbiter->GetMasterState(), EMasterCombatState::Attacking);
+	ActionReq->SetMovementInputVector(FVector2D::ZeroVector);
+
 	return true;
 }

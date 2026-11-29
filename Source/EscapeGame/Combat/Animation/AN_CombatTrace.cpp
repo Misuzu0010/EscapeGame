@@ -20,6 +20,6 @@ void UAN_CombatTrace::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase
 FString UAN_CombatTrace::GetNotifyName_Implementation() const
 {
 	return DamageSourceBone.IsNone()
-		? TEXT("CombatTrace_Default")
-		: FString::Printf(TEXT("CombatTrace_%s"), *DamageSourceBone.ToString());
+		? TEXT("攻击检测（默认）")
+		: FString::Printf(TEXT("攻击检测（%s）"), *DamageSourceBone.ToString());
 }

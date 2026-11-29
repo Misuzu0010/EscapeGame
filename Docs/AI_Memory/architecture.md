@@ -13,7 +13,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 | 边界 | 当前入口与职责 |
 | --- | --- |
 | 运行时模块 | [EscapeGame.Build.cs](../../Source/EscapeGame/EscapeGame.Build.cs)：角色、战斗、任务、背包、运行时 UI（已剥离全部编辑器依赖） |
-| 编辑器模块 | [EscapeGameEditor.Build.cs](../../Source/EscapeGameEditor/EscapeGameEditor.Build.cs)：Quest/Inventory/Dialogue/CharacterAttributes/BatchAnimRootMotion Builder、共享 `EscapeWidgetBlueprintBuilderUtils`、Weapon/UTA 曲线导入工具与属性默认值详情定制 |
+| 编辑器模块 | [EscapeGameEditor.Build.cs](../../Source/EscapeGameEditor/EscapeGameEditor.Build.cs)：Quest/Inventory/Dialogue/CharacterAttributes/BatchAnimRootMotion Builder、共享 `EscapeWidgetBlueprintBuilderUtils`、`MontageNotifyOrganizerLibrary` 蒙太奇中文轨道整理库、Weapon/UTA 曲线导入工具与属性默认值详情定制 |
 | 资源导入器插件 | [ResourceImporter.uplugin](../../Plugins/ResourceImporter/ResourceImporter.uplugin)：`ResourceImporterEditor` 与插件自己的工具内容 |
 | 项目与插件配置 | [EscapeGame.uproject](../../EscapeGame.uproject)：模块、引擎版本与插件开关（`FunctionalTestingEditor` 与 `UE_MCP_Bridge` 已加 `Editor` 目标白名单） |
 
@@ -23,7 +23,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 | 对象 | 持有或协调的内容 |
 | --- | --- |
-| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、以 `PlayerController` 为 `OwningObject` 创建 HUD 与组件聚合；将独立分键/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
+| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、以 `PlayerController` 为 `OwningObject` 创建 HUD 与组件聚合；将独立分键（含独立 `RollAction`/`IA_Roll`）/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
 | `AEscapeGamePlayerController` | 输入上下文、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托协调背包/属性/任务日志切换、被动受击/入战按中断策略自动中断对话与 UI |
 | `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机及死亡清理 |
 | `AEscapeMeleeEnemyCharacter` | 普通持械敌人的武器/剑鞘装配和攻击中断清理 |

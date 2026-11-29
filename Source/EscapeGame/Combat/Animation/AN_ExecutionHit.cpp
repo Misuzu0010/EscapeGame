@@ -23,5 +23,5 @@ void UAN_ExecutionHit::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBas
 
 FString UAN_ExecutionHit::GetNotifyName_Implementation() const
 {
-	return TEXT("ExecutionHit");
+	return TEXT("处决命中");
 }

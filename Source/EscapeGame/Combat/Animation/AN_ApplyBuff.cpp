@@ -46,5 +46,5 @@ void UAN_ApplyBuff::DispatchBuffCommit(
 
 FString UAN_ApplyBuff::GetNotifyName_Implementation() const
 {
-	return TEXT("ApplyBuff");
+	return TEXT("施加增益");
 }

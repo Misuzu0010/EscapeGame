@@ -52,11 +52,12 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		Bind(LookAction, ETriggerEvent::Triggered, &ThisClass::Look);
 	}
 
-	// 魂系独立分键与架势模型：R1(轻击)、R2(独立重击)、L2(按住架势)、Dodge(即时闪避)、L1(弹反) 统一经 Layer 1 入队。
+	// 魂系独立分键与架势模型：R1(轻击)、R2(独立重击)、L2(按住架势)、Dodge(即时闪避)、Roll(独立翻滚)、L1(弹反) 统一经 Layer 1 入队。
 	BindHeld(AttackAction, &ThisClass::Input_LightAttackPressed, &ThisClass::Input_LightAttackReleased);
 	BindHeld(HeavyAttackAction, &ThisClass::Input_HeavyAttackPressed, &ThisClass::Input_HeavyAttackReleased);
 	BindHeld(StanceAction, &ThisClass::Input_StancePressed, &ThisClass::Input_StanceReleased);
 	BindHeld(DodgeAction, &ThisClass::Input_DodgePressed, &ThisClass::Input_DodgeReleased);
+	BindHeld(RollAction, &ThisClass::Input_RollPressed, &ThisClass::Input_RollReleased);
 	BindHeld(ParryAction, &ThisClass::Input_ParryPressed, &ThisClass::Input_ParryReleased);
 	Bind(LockOnAction, ETriggerEvent::Started, &ThisClass::Input_ToggleLockOn);
 	BindHeld(ExecutionAction, &ThisClass::Input_Execution, &ThisClass::Input_ExecutionReleased);
@@ -154,6 +155,7 @@ void AEscapeGameCharacter::ResetGameplayInput()
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::HeavyAttack, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Stance, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Dodge, false);
+		ActionRequestComp->SetActionHeld(ECombatActionRequest::Roll, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Parry, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::Execution, false);
 		ActionRequestComp->SetActionHeld(ECombatActionRequest::UseItem, false);
@@ -270,6 +272,22 @@ void AEscapeGameCharacter::Input_DodgeReleased()
 	if (ActionRequestComp)
 	{
 		ActionRequestComp->NotifyDodgeReleased();
+	}
+}
+
+void AEscapeGameCharacter::Input_RollPressed()
+{
+	if (CanRouteCombatInput())
+	{
+		ActionRequestComp->NotifyRollPressed();
+	}
+}
+
+void AEscapeGameCharacter::Input_RollReleased()
+{
+	if (ActionRequestComp)
+	{
+		ActionRequestComp->NotifyRollReleased();
 	}
 }
 

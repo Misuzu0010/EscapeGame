@@ -95,7 +95,7 @@ void UANS_ComboWindow::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Bra
 
 FString UANS_ComboWindow::GetNotifyName_Implementation() const
 {
-	return TEXT("连段输入（即时）");
+	return TEXT("连段输入窗口（即时）");
 }
 
 #if WITH_EDITOR

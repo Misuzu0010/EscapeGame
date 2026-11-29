@@ -95,5 +95,5 @@ void UANS_MeleeWeaponDetection::BranchingPointNotifyEnd(FBranchingPointNotifyPay
 
 FString UANS_MeleeWeaponDetection::GetNotifyName_Implementation() const
 {
-	return TEXT("挥刀检测");
+	return TEXT("近战武器检测");
 }

@@ -44,5 +44,5 @@ void UAN_UsePotion::DispatchPotionCommit(
 
 FString UAN_UsePotion::GetNotifyName_Implementation() const
 {
-	return TEXT("UsePotion");
+	return TEXT("使用药水");
 }
