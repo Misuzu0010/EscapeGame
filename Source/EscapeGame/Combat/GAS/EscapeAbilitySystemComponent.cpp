@@ -479,7 +479,10 @@ AActor* UEscapeAbilitySystemComponent::ConsumePendingExecutionTarget()
 	return TargetActor;
 }
 
-bool UEscapeAbilitySystemComponent::StartBuffAction(UItemAction_Boosting* BuffDefinition)
+bool UEscapeAbilitySystemComponent::StartBuffAction(
+	UItemAction_Boosting* BuffDefinition,
+	UInventoryComponent* Inventory,
+	const FGuid& ReservationId)
 {
 	if (!IsValid(BuffDefinition) || ActiveBuffAbility || PendingBuffDefinition)
 	{
@@ -487,6 +490,8 @@ bool UEscapeAbilitySystemComponent::StartBuffAction(UItemAction_Boosting* BuffDe
 	}
 
 	PendingBuffDefinition = BuffDefinition;
+	PendingBuffInventory = Inventory;
+	PendingBuffReservationId = ReservationId;
 	PendingBuffActionId = ++NextBuffActionId;
 	const int32 RequestedActionId = PendingBuffActionId;
 	FGameplayTagContainer AbilityTags;
@@ -500,6 +505,8 @@ bool UEscapeAbilitySystemComponent::StartBuffAction(UItemAction_Boosting* BuffDe
 	if (PendingBuffActionId == RequestedActionId)
 	{
 		PendingBuffDefinition = nullptr;
+		PendingBuffInventory.Reset();
+		PendingBuffReservationId.Invalidate();
 		PendingBuffActionId = INDEX_NONE;
 	}
 	return false;
@@ -589,10 +596,14 @@ void UEscapeAbilitySystemComponent::FinishPotionAction(
 bool UEscapeAbilitySystemComponent::ConsumePendingBuffAction(
 	UEscapeBuffAbility* Ability,
 	UItemAction_Boosting*& OutDefinition,
-	int32& OutActionId)
+	int32& OutActionId,
+	UInventoryComponent*& OutInventory,
+	FGuid& OutReservationId)
 {
 	OutDefinition = nullptr;
 	OutActionId = INDEX_NONE;
+	OutInventory = nullptr;
+	OutReservationId.Invalidate();
 	if (!IsValid(Ability) || !HasPendingBuffAction() || ActiveBuffAbility)
 	{
 		return false;
@@ -600,7 +611,11 @@ bool UEscapeAbilitySystemComponent::ConsumePendingBuffAction(
 
 	OutDefinition = PendingBuffDefinition;
 	OutActionId = PendingBuffActionId;
+	OutInventory = PendingBuffInventory.Get();
+	OutReservationId = PendingBuffReservationId;
 	PendingBuffDefinition = nullptr;
+	PendingBuffInventory.Reset();
+	PendingBuffReservationId.Invalidate();
 	PendingBuffActionId = INDEX_NONE;
 	ActiveBuffAbility = Ability;
 	ActiveBuffActionId = OutActionId;

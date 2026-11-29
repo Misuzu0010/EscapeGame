@@ -250,6 +250,10 @@ private:
 	UFUNCTION()
 	void HandleConversationActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
+	// 对话参与方被销毁时的兜底自动收尾回调（覆盖尚未执行 BeginPlay 即销毁的场景）。
+	UFUNCTION()
+	void HandleConversationActorDestroyed(AActor* DestroyedActor);
+
 	// 对话参与方生命归零触发死亡广播时的自动收尾回调。
 	UFUNCTION()
 	void HandleConversationActorDeath();

@@ -95,6 +95,12 @@ void AEscapeGamePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReas
 	}
 	if (InventoryMenuInstance)
 	{
+		if (UInventoryMenuWidget* MenuWidget = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
+		{
+			MenuWidget->OnRequestCloseMenu.RemoveAll(this);
+			MenuWidget->OnRequestToggleAttributesMenu.RemoveAll(this);
+			MenuWidget->OnRequestToggleQuestJournal.RemoveAll(this);
+		}
 		InventoryMenuInstance->RemoveFromParent();
 		InventoryMenuInstance = nullptr;
 	}
@@ -223,29 +229,29 @@ void AEscapeGamePlayerController::ToggleInventoryUI()
     {
         InventoryMenuInstance = CreateWidget<UUserWidget>(this, InventoryMenuClass);
 
-        // --- 初始化 UI 数据 ---
-        // 控制器要去问控制的 Pawn：“你身上有背包组件吗？”
-        APawn* ControlledPawn = GetPawn();
-        if (ControlledPawn && InventoryMenuInstance)
+        // 通过解耦委托连接背包菜单与控制器跨菜单切换，避免 UI 强耦合控制器实现。
+        if (UInventoryMenuWidget* MenuWidget = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
         {
-            UInventoryComponent* InvComp = ControlledPawn->FindComponentByClass<UInventoryComponent>();
-            UInventoryMenuWidget* MenuWidget = Cast<UInventoryMenuWidget>(InventoryMenuInstance);
-            if (MenuWidget && InvComp)
+            MenuWidget->OnRequestCloseMenu.AddUObject(this, &AEscapeGamePlayerController::ToggleInventoryUI);
+            MenuWidget->OnRequestToggleAttributesMenu.AddUObject(this, &AEscapeGamePlayerController::ToggleCharacterAttributesUI);
+            MenuWidget->OnRequestToggleQuestJournal.AddUObject(this, &AEscapeGamePlayerController::ToggleQuestJournalUI);
+
+            APawn* ControlledPawn = GetPawn();
+            UInventoryComponent* InvComp = ControlledPawn ? ControlledPawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+            if (InvComp)
             {
                 MenuWidget->InitializeInventory(InvComp);
             }
             else
             {
-                UE_LOG(LogTemp, Warning, TEXT("背包 UI 初始化警告：MenuWidget=%s, InventoryComponent=%s, Pawn=%s。"),
-                    *GetNameSafe(MenuWidget),
+                UE_LOG(LogEscapeGame, Warning, TEXT("背包 UI 初始化警告：InventoryComponent=%s, Pawn=%s。"),
                     *GetNameSafe(InvComp),
                     *GetNameSafe(ControlledPawn));
             }
         }
-        else
+        else if (InventoryMenuInstance)
         {
-            UE_LOG(LogTemp, Warning, TEXT("背包 UI 初始化警告：ControlledPawn=%s, InventoryMenuInstance=%s。"),
-                *GetNameSafe(ControlledPawn),
+            UE_LOG(LogEscapeGame, Warning, TEXT("背包 UI 初始化警告：InventoryMenuInstance=%s 未继承 UInventoryMenuWidget。"),
                 *GetNameSafe(InventoryMenuInstance));
         }
     }
@@ -603,9 +609,14 @@ void AEscapeGamePlayerController::HandlePawnPassivePreempted(
 {
 	if (DialogueSubsystem && DialogueSubsystem->IsConversationActive())
 	{
-		DialogueSubsystem->EndConversation(ReactionType == EDamageReactionType::Death
-			? EInterruptReason::Death
-			: EInterruptReason::CombatStart);
+		if (ReactionType == EDamageReactionType::Death)
+		{
+			DialogueSubsystem->EndConversation(EInterruptReason::Death);
+		}
+		else
+		{
+			DialogueSubsystem->RequestInterruptConversation(EInterruptReason::CombatStart);
+		}
 	}
 	if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
 	{
@@ -639,6 +650,6 @@ void AEscapeGamePlayerController::HandlePawnCombatModeChanged(
 		 Participant->TriggerMode == EDialogueTriggerMode::ScriptedOnly);
 	if (!bForcedDialogue)
 	{
-		DialogueSubsystem->EndConversation(EInterruptReason::CombatStart);
+		DialogueSubsystem->RequestInterruptConversation(EInterruptReason::CombatStart);
 	}
 }

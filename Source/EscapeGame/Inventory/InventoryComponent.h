@@ -59,7 +59,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetUnreservedCountOfItem(FName ItemID) const;
 
-	/** 使用指定槽位物品：消耗品转入异步喝药事务，其他物品执行同步校验与使用。 */
+	/** 使用指定槽位物品：消耗品与增益物品转入异步蒙太奇预留事务，其他物品执行同步校验与使用。 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void UseItem(int32 SlotIndex);
 
@@ -71,6 +71,9 @@ public:
 
 	/** 为指定消耗品创建稳定 ItemID 预留并启动喝药 Ability。 */
 	bool StartConsumableUse(int32 SlotIndex);
+
+	/** 为指定增益物品创建稳定 ItemID 预留并启动 Buff Ability，确保 Notify 提交前打断可无损回滚。 */
+	bool StartBuffItemUse(int32 SlotIndex);
 
 	/** Notify 帧原子提交已预留物品的数量扣减与最终效果；一次预留最多成功提交一次。 */
 	bool CommitConsumableUse(const FGuid& ReservationId);

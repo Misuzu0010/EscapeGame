@@ -7,6 +7,7 @@
 class UAbilityTask_PlayMontageAndWait;
 class UAbilityTask_WaitMovementModeChange;
 class UAnimMontage;
+class UInventoryComponent;
 class UItemAction_Boosting;
 
 /** 负责播放 Buff 动作，并只在匹配 Notify 帧提交一次效果。 */
@@ -34,6 +35,13 @@ private:
 	/** 动作开始时捕获的 Buff 类型与效果数据。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UItemAction_Boosting> ActiveBuffDefinition;
+
+	/** 当前 Buff 动作关联的背包组件（由背包物品发起时有效，用于提交与打断回滚）。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UInventoryComponent> ActiveInventory;
+
+	/** 当前 Buff 动作持有的背包预留编号（由背包物品发起时有效）。 */
+	FGuid ActiveReservationId;
 
 	/** 当前动作选中的地面或空中 Montage。 */
 	UPROPERTY(Transient)

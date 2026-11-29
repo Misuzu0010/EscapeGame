@@ -2121,7 +2121,7 @@ bool FDialogueQuestSubsystemSaveLoadRoundTripInMemoryTest::RunTest(const FString
 	if (TestNotNull(TEXT("Active quest restored"), RestoredQuest))
 	{
 		TestEqual(TEXT("Active quest state restored"), RestoredQuest->QuestState, EQuestState::Active);
-		TestEqual(TEXT("QuestGiverNPC_ID restored"), RestoredQuest->QuestGiverNPC_ID, EscapeGameplayTags::NPC_NPC01);
+		TestEqual(TEXT("QuestGiverNPC_ID restored"), RestoredQuest->QuestGiverNPC_ID, EscapeGameplayTags::NPC_NPC01.GetTag());
 		TestEqual(TEXT("TurnInNPC_ID restored"), RestoredQuest->TurnInNPC_ID, PartnerID);
 		const FObjectiveRuntimeState* RestoredObj = RestoredQuest->ObjectiveStates.Find(ObjectiveID);
 		if (TestNotNull(TEXT("Objective runtime state restored"), RestoredObj))

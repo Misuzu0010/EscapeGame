@@ -1729,6 +1729,7 @@ void UDialogueQuestSubsystem::BindConversationLifecycleDelegates(
 		if (!BoundLifecycleActors.Contains(WeakActor))
 		{
 			TargetActor->OnEndPlay.AddUniqueDynamic(this, &UDialogueQuestSubsystem::HandleConversationActorEndPlay);
+			TargetActor->OnDestroyed.AddUniqueDynamic(this, &UDialogueQuestSubsystem::HandleConversationActorDestroyed);
 			BoundLifecycleActors.Add(WeakActor);
 		}
 
@@ -1763,9 +1764,10 @@ void UDialogueQuestSubsystem::UnbindConversationLifecycleDelegates()
 {
 	for (const TWeakObjectPtr<AActor>& ActorPtr : BoundLifecycleActors)
 	{
-		if (AActor* Actor = ActorPtr.Get(); IsValid(Actor))
+		if (AActor* Actor = ActorPtr.Get(true))
 		{
 			Actor->OnEndPlay.RemoveDynamic(this, &UDialogueQuestSubsystem::HandleConversationActorEndPlay);
+			Actor->OnDestroyed.RemoveDynamic(this, &UDialogueQuestSubsystem::HandleConversationActorDestroyed);
 		}
 	}
 	BoundLifecycleActors.Reset();
@@ -1885,6 +1887,19 @@ void UDialogueQuestSubsystem::HandleConversationActorEndPlay(AActor* Actor, cons
 		static_cast<int32>(Reason));
 
 	EndConversation(Reason);
+}
+
+void UDialogueQuestSubsystem::HandleConversationActorDestroyed(AActor* DestroyedActor)
+{
+	if (!IsConversationActive())
+	{
+		return;
+	}
+
+	UE_LOG(LogEscapeDialogue, Log,
+		TEXT("对话参与方已销毁，自动以 ForcedBySystem 结束对话。Actor=%s。"),
+		*GetNameSafe(DestroyedActor));
+	EndConversation(EInterruptReason::ForcedBySystem);
 }
 
 void UDialogueQuestSubsystem::HandleConversationActorDeath()

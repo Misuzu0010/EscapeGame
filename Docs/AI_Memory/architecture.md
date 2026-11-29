@@ -2,7 +2,7 @@
 
 更新日期：2026-11-29。
 
-本页用于恢复当前源码的职责划分。2026-11-29 已通过双 Worktree（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 的架构级收敛，并通过 Editor 冷编译、非 Editor 独立游戏目标编译与 `63/63` 无头自动化测试回归；游戏内 PIE 实机手感与视觉表现仍待实操确认。
+本页用于恢复当前源码的职责划分。2026-11-29 已连续通过两波双 Worktree 架构重构：Wave 1（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 收敛；Wave 2（`wt-dialogue-quest` + `wt-inventory-interact`）完成对话任务跨世界生命周期/存档闭环/控件池、统一世界交互协议、消耗品与增益物品统一异步预留事务及背包 UI 视图模型解耦，全量通过 Editor 冷编译、非 Editor 独立游戏目标编译与 **`75/75`** 无头自动化测试回归（`LogClass` 未初始化反射错误归零）；游戏内 PIE 实机手感与视觉表现仍待实操确认。
 
 旧结构、方案变更和阶段性判断统一参见[项目技术迭代过程](../History/project_technical_evolution.md)。当前会话与适用的 `AGENTS.md` 决定协作方式；本页不重复保存操作授权规则。
 
@@ -23,8 +23,8 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 | 对象 | 持有或协调的内容 |
 | --- | --- |
-| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载与组件聚合；将独立分键/架势/下蹲/交互请求送入 Arbiter 并支持 `ResetForRespawn` |
-| `AEscapeGamePlayerController` | 输入上下文、菜单开启门禁（战斗动作/硬控禁开）、被动受击/入战自动中断对话与 UI，协调背包和任务日志 |
+| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、以 `PlayerController` 为 `OwningObject` 创建 HUD 与组件聚合；将独立分键/架势/下蹲/交互请求送入 Arbiter 并支持 `ResetForRespawn` |
+| `AEscapeGamePlayerController` | 输入上下文、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托协调背包/属性/任务日志切换、被动受击/入战按中断策略自动中断对话与 UI |
 | `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机及死亡清理 |
 | `AEscapeMeleeEnemyCharacter` | 普通持械敌人的武器/剑鞘装配和攻击中断清理 |
 | `UActionRequestComponent` | Layer 1 输入边沿、防连发屏蔽、双门控预输入缓冲（`AllowLatch`/`AllowEmit`）、`Interact` 抑制与 AI 请求汇聚 |
@@ -35,8 +35,8 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 | `UEscapeAttackRuntimeComponent` | 单次攻击身份、活动实例、池化复用检测器、阵营防友伤过滤与目标去重（默认关 Tick，仅在活跃攻击时开启） |
 | `UStateMachineComponent` | 被动反应（含与三段动画同步的 `AirLargeHitChain`）执行层、`Arbiter` 只读镜像同步与独立 `bDeathApplied` 幂等保护；不是主动仲裁源或数值源 |
 | `USprintComponent` | 冲刺请求、速度、监听 `OnStaminaChanged` 统一刷新回耐延迟与架势移速缩放；脱战 `OutOfCombat` 跑图免耗耐力，支持 `ResetForRespawn` |
-| `UInventoryComponent` | 槽位、数量、物品使用和消耗品预留 |
-| `UDialogueQuestSubsystem` | 对话会话（受 Arbiter 交战/硬控门禁约束）、任务进度、全局旗标、配置缓存和全局追踪任务 |
+| `UInventoryComponent` | 槽位、数量、未预留库存查询（`GetUnreservedCountOfItem`）、同步物品使用与面向 `Consumable` / `BuffItem` 的统一原子预留事务（`CreateItemUseReservation` / `StartConsumableUse` / `StartBuffItemUse` / `CommitConsumableUse` / `CancelConsumableUse`） |
+| `UDialogueQuestSubsystem` | 跨世界安全的对话会话（弱引用参与方、`OnWorldBeginTearDown`/`OnWorldCleanup`/`OnEndPlay`/`OnDestroyed`/`OnDeathRequested` 自动收尾、`MaxTalkDistance` 周期距离检测、受 Arbiter 与 `FInterruptPolicy` 约束）、任务进度、全局旗标、配置缓存、全局追踪任务与 `UEscapeDialogueSaveGame` 读写闭环 |
 
 角色入口：[玩家](../../Source/EscapeGame/Character/EscapeGameCharacter.cpp)、[控制器](../../Source/EscapeGame/Character/EscapeGamePlayerController.cpp)、[敌人基类](../../Source/EscapeGame/AI/AICharacter_1.cpp)、[普通近战敌人](../../Source/EscapeGame/AI/Enemies/EscapeMeleeEnemyCharacter.h)。
 
@@ -91,42 +91,40 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 ## 5. 对话、任务与显示快照
 
-配置与运行时分离：`UDialogueDefinition` 和 `UQuestDefinition` 描述内容；`UDialogueQuestSubsystem` 持有可变状态；Widget 消费显示快照。
+配置、运行时与 UI 显示类型已分层解耦：`UDialogueDefinition` 和 `UQuestDefinition` 描述内容；`UDialogueQuestSubsystem` 持有可变状态（运行时映射对外为 `Transient, BlueprintReadOnly`）；Widget 消费显示快照与对象池。
+
+- 类型头分层：[EscapeQuestTypes.h](../../Source/EscapeGame/Dialogue/EscapeQuestTypes.h)（任务静态/显示快照结构、`FDialogueCondition` 与统一本地化真源 `EscapeQuestText::GetQuestStateDisplayText`）、[EscapeDialogueRuntimeTypes.h](../../Source/EscapeGame/Dialogue/EscapeDialogueRuntimeTypes.h)（`LogEscapeDialogue`、显式初始化全部 7 个布尔位的 `FInterruptPolicy`、运行时与无损存档记录）及伞形兼容头 [EscapeDialogueTypes.h](../../Source/EscapeGame/Dialogue/EscapeDialogueTypes.h)。
+- [DialogueParticipantComponent.h](../../Source/EscapeGame/Dialogue/DialogueParticipantComponent.h) 与 [DialogueNPC.cpp](../../Source/EscapeGame/Dialogue/DialogueNPC.cpp)：8 个布尔配置项全部显式初始化（`bCanTalk = true`），新增 `MaxTalkDistance`，移除空 `Tick`，`CanInteract` 校验 `bCanInteract && bCanTalk && !IsConversationActive()`。
 
 | 数据 | 稳定标识与内容 |
 | --- | --- |
-| `ActiveSession` | 当前对话参与者、DialogueID、CurrentNodeID 与会话状态 |
-| `DialogueRuntimeMap` | 以 DialogueID 为键，记录节点与选项访问进度 |
+| `ActiveSession` | 当前对话参与者、DialogueID、CurrentNodeID、生效 `InterruptPolicy` 与会话状态 |
+| `DialogueRuntimeMap` | 以 DialogueID 为键，记录节点/选项访问进度、`BranchFlags` 与 `LastTalkPartnerID` |
 | `QuestRuntimeMap` | 以 QuestID 为键，记录任务状态与目标进度 |
 | `GlobalFlagMap` | 以 FlagID 为键，保存跨对象共享旗标 |
 | 配置缓存 | `LoadedDialogueDefinitions`、`LoadedQuestDefinitions` |
-| 追踪任务 | `TrackedGameplayTag`；与 Journal 的 `SelectedQuestID` 分开 |
+| 追踪任务 | `TrackedGameplayTag`；与 Journal 的 `SelectedQuestID` 分开，任务进入终态时自动置空并广播 |
 
 [DialogueQuestSubsystem.cpp](../../Source/EscapeGame/Dialogue/DialogueQuestSubsystem.cpp) 已包含以下实际实现：
 
-- `StartConversation` / `EndConversation`、查询节点、筛选选项、`SelectOption` 及效果分发。
-- `EvaluateCondition` 支持 `GlobalFlagIs`、`DialogueNodeSeen` 和 `QuestStateIs`，不能推断所有枚举都已支持。
-- `ApplyEffect` 支持 `SetGlobalFlag`、`CloseDialogue`、`StartQuest` 与 `AddObjectiveProgress`，不再是单纯日志占位。
-- `BuildQuestDisplayData` 合并定义与进度；`GetTrackedQuestDisplayData`、`GetQuestDisplayDataList` 提供只读显示快照。
-- `SetTrackedQuest` 校验任务存在、状态与快照，实际切换后广播 `OnTrackedQuestChanged`。
-
-`OnQuestRuntimeChanged` 携带 QuestID；Widget 收到事件后重新查询快照。源码中尚不支持的效果会进入警告分支，不应把枚举和字段当作已实现功能。
-
-`UEscapeDialogueSaveGame` 是已有存档容器；本次所读 Subsystem 没有完整 Save/Load 映射，奖励与完整剧情联动也不能认定已经交付。
+- **跨世界安全与自动中断**：`Initialize`/`Deinitialize` 监听 `FWorldDelegates::OnWorldBeginTearDown` 与 `OnWorldCleanup`；以 `TWeakObjectPtr` 持有参与方与发起者并对称绑定/解绑 `OnEndPlay`、`OnDestroyed`（PendingKill 安全解绑）与 `UEscapeAttributeSet::OnDeathRequested`；支持 `MaxTalkDistance > 0` 的 0.2s 周期超距中断及 `RequestInterruptConversation` 策略拦截。
+- **节点进入与防卡死**：统一 `EnterDialogueNode` 负责写入已看记录、执行 `OnEnterEffects` 并广播 `OnDialogueNodeChanged`；`GetAvailableOptions` 按 `SortOrder` 升序稳定排序；提供 `AdvanceOrCloseConversation()` 与 `SkipConversation()` 消除无选项节点卡死。
+- **条件与效果闭环**：`EvaluateCondition` 统一支持 `EConditionCompareMode`，支持 `GlobalFlagIs`（缺键按 `false`）、`QuestStateIs`（缺键按 `NotStarted`）、`DialogueNodeSeen`（支持跨对话扫描）、`ObjectiveCompleted` 与 `HasItem`；`ApplyEffect` 支持 `SetGlobalFlag`、`CloseDialogue`、`StartQuest`（不裸写无定义追踪标签）、`AddObjectiveProgress`（支持 `UQuestDefinition::bAutoComplete`）、`SetQuestState`（终态自动清追踪）、`GiveItem`/`RemoveItem`/`SaveGame`。
+- **存档闭环**：[EscapeDialogueSaveGame.h](../../Source/EscapeGame/Dialogue/EscapeDialogueSaveGame.h) 补充 `TrackedQuestID` 与 `FDialogueSaveRecord` 的 `BranchFlags`/`LastTalkPartnerID`，`UDialogueQuestSubsystem` 提供 `WriteStateToSaveGame` / `ReadStateFromSaveGame` / `SaveStateToSlot` / `LoadStateFromSlot`（读档先以 `ForcedBySystem` 结束进行中对话并剔除指向终态任务的追踪标签）。
 
 ## 6. 任务与菜单 UI
 
 ```text
 Subsystem 状态变化
-  → QuestID 事件
-  → Widget 查询 FQuestDisplayData
-  → 任务行 / 目标行显示数据
+  → QuestID / DialogueNode 事件
+  → Widget 按需过滤并查询 FQuestDisplayData / FDialogueNode
+  → 对象池复用行控件（Collapsed / SelfHitTestInvisible）
 ```
 
-- [QuestJournalWidget.cpp](../../Source/EscapeGame/UI/QuestJournalWidget.cpp)：缓存任务快照、Dirty 刷新、创建任务行、恢复本地选择及右栏预览；追踪按钮调用 `SetTrackedQuest`。
-- [QuestTrackerWidget.h](../../Source/EscapeGame/UI/QuestTrackerWidget.h)：HUD 自动追踪与 Journal 手动预览的显示边界。
-- [QuestListRowWidget.h](../../Source/EscapeGame/UI/QuestListRowWidget.h)：任务行显示与选择事件。
-- [QuestObjectiveRowWidget.h](../../Source/EscapeGame/UI/QuestObjectiveRowWidget.h)：目标文字与数量显示。
+- [DialogueWidget.cpp](../../Source/EscapeGame/UI/DialogueWidget.cpp) / [DialogueOptionWidget.cpp](../../Source/EscapeGame/UI/DialogueOptionWidget.cpp)：弱引用持有 Subsystem，单次绑定按钮，接入 `OptionWidgetPool` 对象池、`OnDialogueNodeChanged`/`OnConversationEnded` 监听与 `NativeDestruct` 对称解绑，绑定可选 `Button_Skip`/`Image_SpeakerPortrait`/`Image_ContinueIndicator` 并支持无选项键盘推进。
+- [QuestJournalWidget.cpp](../../Source/EscapeGame/UI/QuestJournalWidget.cpp)：缓存任务快照、Dirty 刷新、池化复用 `QuestRows`、恢复本地选择及右栏预览；追踪按钮调用 `SetTrackedQuest`。
+- [QuestTrackerWidget.h](../../Source/EscapeGame/UI/QuestTrackerWidget.h)：HUD 自动追踪模式下按 `ChangedQuestID` 过滤无关任务刷新、接入 `ObjectiveRowPool` 池化复用目标行，并与 Journal 手动预览保持边界。
+- [QuestListRowWidget.h](../../Source/EscapeGame/UI/QuestListRowWidget.h) / [QuestObjectiveRowWidget.h](../../Source/EscapeGame/UI/QuestObjectiveRowWidget.h)：直接依赖轻量头 `EscapeQuestTypes.h`，共享 `EscapeQuestText::GetQuestStateDisplayText`（统一 `ReadyToTurnIn` 为“可交付”）。
 
 Journal 普通关闭使用 `Collapsed` 并保留缓存；退出生命周期才解绑。不能用 `IsInViewport` 代替逻辑打开状态，也不应在 Tick 中重新构建整个任务列表。
 
@@ -134,15 +132,16 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 
 ## 7. 背包、物品与交互
 
-[InventoryComponent.h](../../Source/EscapeGame/Inventory/InventoryComponent.h) 用 `TArray<FItemStack>` 保存槽位，提供堆叠、添加/移除、交换、拆分、丢弃数量与玩家标记。变化通过 `OnInventoryUpdated` 通知 Menu、Hotbar 和 Slot。
+[InventoryComponent.h](../../Source/EscapeGame/Inventory/InventoryComponent.h) 用 `TArray<FItemStack>` 保存槽位，提供堆叠、添加/移除、交换、拆分、未预留库存查询（`GetUnreservedCountOfItem`）、可丢弃数量与玩家标记。变化通过 `OnInventoryUpdated` 通知 Menu、Hotbar 和 Slot。
 
-- 普通物品使用经 `UItemDefinition::OnUse` 多态分发；物品显示数据来自 `FItemData` 与 DataTable。
-- `Consumable` 使用包含 `StartConsumableUse`、`CommitConsumableUse`、`CancelConsumableUse` 的动画事务。
-- 预留使用 FGuid 标识动作、ItemID 标识物品，数量锁定不依赖可交换的 SlotIndex；普通移除和丢弃也要扣除预留量。
-- 喝药提交帧由动画通知发送，效果与库存事务归 Ability / Inventory；不能从“物品已经配置”推断使用和扣数量已验收。
-- [ItemAction_Healing.cpp](../../Source/EscapeGame/Inventory/Items/ItemAction_Healing.cpp) 等 ItemAction 读取当前 GAS 属性；旧组件调用不能作为新功能模板。
-
-交互组件当前名为 [UInteractComponent](../../Source/EscapeGame/Interaction/InteractComponent.h)。拾取和门分别通过接口接入 [PickupData](../../Source/EscapeGame/Interaction/PickupData.cpp) 与 [InteractDoor](../../Source/EscapeGame/Interaction/InteractDoor.cpp)，由对象检查数据、库存和钥匙条件。
+- **数据契约**：[ItemData.h](../../Source/EscapeGame/Inventory/ItemData.h) 声明 `LogEscapeInventory`，`FItemData::ItemType` 显式默认初始化为 `EItemType::Key`（根除未初始化 `EnumProperty` 启动错误），保留既有 DataTable 序列化字段并通过 `UItemDefinition`（`ItemLogic`）作为物品行为单一真源。
+- **统一异步蒙太奇预留事务**：`Consumable`（`StartConsumableUse` -> `ASC::StartPotionAction` -> `UEscapeDrinkPotionAbility`）与 `BuffItem`（`StartBuffItemUse` -> `ASC::StartBuffAction` -> `UEscapeBuffAbility`）共享同一套 `FGuid` 预留机制（`CreateItemUseReservation` / `ReserveItemForAsyncUse` / `CommitConsumableUse` / `CancelConsumableUse`）：
+  - 发起前统一校验 `GetUnreservedCountOfItem > 0`（防单份物品双花）、角色非 `Dead` 与 `ItemLogic->CanUse`；
+  - 提交帧先验证实物库存并优先从 `PreferredSlotIndex` 扣减（槽位变动时倒序回退），扣减成功后再经 `UItemDefinition::ApplyCommittedEffect` 落地实际效果（`UItemAction_Boosting` 重写为直接调用 `ApplyBuff`）；
+  - 蒙太奇在 Notify 帧前被打断或激活失败时由 `CancelConsumableUse` 无损回滚预留。
+- **道具行为门禁**：[ItemAction_Healing.cpp](../../Source/EscapeGame/Inventory/Items/ItemAction_Healing.cpp)、[ItemAction_RestoreStamina.cpp](../../Source/EscapeGame/Inventory/Items/ItemAction_RestoreStamina.cpp)、[ItemAction_EnhanceStamina.cpp](../../Source/EscapeGame/Inventory/Items/ItemAction_EnhanceStamina.cpp) 与 [ItemAction_Boosting.cpp](../../Source/EscapeGame/Inventory/Items/ItemAction_Boosting.cpp) 均已补齐 `CanUse_Implementation` 准入校验并接入 `LogEscapeInventory`。
+- **背包 UI 与 HUD**：纯 C++ 筛选/排序视图模型已抽离至 [InventoryViewTypes.h](../../Source/EscapeGame/Inventory/UI/InventoryViewTypes.h)（`FInventoryFilterState` 与强类型枚举）；[InventoryMenuWidget.h](../../Source/EscapeGame/Inventory/UI/InventoryMenuWidget.h) 通过 `OnRequestCloseMenu` / `OnRequestToggleAttributesMenu` / `OnRequestToggleQuestJournal` 与控制器解耦；[InventoryWidgetStyle.cpp](../../Source/EscapeGame/Inventory/UI/InventoryWidgetStyle.cpp) 缓存软路径贴图查询；[InventoryHotbarWidget.cpp](../../Source/EscapeGame/Inventory/UI/InventoryHotbarWidget.cpp) 补齐 `1..5` 快捷键编号；[GameHUDWidget.cpp](../../Source/EscapeGame/UI/GameHUDWidget.cpp) 重绑定前对称解绑旧 `AttributeSetRef`。
+- **统一世界交互协议**：[InteractableInterface.cpp](../../Source/EscapeGame/Interfaces/InteractableInterface.cpp) 与 [PickupInterface.cpp](../../Source/EscapeGame/Interfaces/PickupInterface.cpp) 提供默认 C++ `_Implementation` 修复 `CanInteract`/`CanPickUp` 默认返回 `false` 陷阱；[PickupData.cpp](../../Source/EscapeGame/Interaction/PickupData.cpp) 双实现 `IInteractableInterface` 与兼容 `IPickupInterface` 并移除 `ECC_Visibility` 阻挡防遮挡镜头与索敌；[InteractDoor.cpp](../../Source/EscapeGame/Interaction/InteractDoor.cpp) 经 `Execute_CanInteract` 与 `GetUnreservedCountOfItem` 阻断已开门二次扣钥匙；[InteractComponent.cpp](../../Source/EscapeGame/Interaction/InteractComponent.cpp)（`LogEscapeInteraction`）提供 `FindBestInteractableActor()` 去重、准入过滤、距离平方升序+朝向点积排序及真实返回值校验。
 
 ## 8. 动画、布料与工具
 
@@ -167,10 +166,10 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 
 ## 10. 当前验证边界
 
-截至 2026-11-29（完成 `refactor/wave1-core-integration` 双 Worktree 架构级重构：`wt-build-editor` + `wt-combat-core`）：
-- **Editor 冷编译**：`Tools/build/Build-Cold.ps1`（`EscapeGameEditor Win64 Development`）退出码 `0`（最新增量构建 `9.18s`）。
-- **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（最新增量构建 `14.06s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界阻断已解除。
-- **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`63/63` 全部通过（`0` 失败）**，包含新增的架势原子切招、被动单调优先级与死亡不短路、重生清 `Executable` 与二次致死不变量、无敌帧独立耐力消耗 4 项架构回归用例。
-- **尚未覆盖边界**：本轮未修改任何 `.uasset`，PIE 实机战斗手感、武器收拔刀与下蹲动画衔接、Boss 三阶段、处决配对、Benchmark 与存档闭环仍待独立运行验收。
+截至 2026-11-29（完成 Wave 1 `refactor/wave1-core-integration` + Wave 2 `refactor/wave2-full-integration` 四路 Worktree 架构级重构：`wt-build-editor` + `wt-combat-core` + `wt-dialogue-quest` + `wt-inventory-interact`）：
+- **Editor 冷编译**：`Tools/build/Build-Cold.ps1`（`EscapeGameEditor Win64 Development`）退出码 `0`（最新构建 `18.06s`，本项目源码 `0` 错 `0` 警）。
+- **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（最新构建 `22.27s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界持续保持纯净。
+- **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`75/75` 全部通过（`0` 失败）**，在 Wave 1 63 项回归基础上新增 12 项覆盖 M6/M7 架构不变量的单元测试（对话未开始/不等比较、`bAutoComplete` 与终态清追踪、`OnEnterEffects` 与无选项推进、参与方销毁自动收尾、内存存档无损往返、背包堆叠/拆分/丢弃/标记、预留防双花与源槽位优先扣减、预留取消回滚、`BuffItem` 异步预留提交与取消回滚、道具 `CanUse` 满血满耐门禁、`FInventoryFilterState` 纯视图模型过滤排序、门单次扣钥匙与 `APickupData`/`UInteractComponent` 统一交互优先级），且启动日志中 `FInterruptPolicy` 与 `FItemData::ItemType` 的 `LogClass` 未初始化属性错误归零（`0` 条）。
+- **尚未覆盖边界**：Wave 1 与 Wave 2 全程未修改任何 `.uasset` / `.umap` 文件（相对基线 `refactor/baseline-2026-11-27` 为 `0` 资产变更）；PIE 实机战斗手感、武器收拔刀与下蹲动画衔接、Boss 三阶段、处决配对、对话/任务/背包 UI 实机视觉与交互体验仍待独立运行验收。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

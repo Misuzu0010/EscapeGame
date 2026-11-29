@@ -758,4 +758,80 @@ bool FEscapeInteractionWorldActorsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeInventoryBuffItemAsyncReservationTest,
+	"EscapeGame.Inventory.Reservation.BuffItemAsyncReserveCommitAndCancelRollback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FEscapeInventoryBuffItemAsyncReservationTest::RunTest(const FString& Parameters)
+{
+	FInventoryInteractTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功创建独立测试世界。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	APawn* TestPawn = Fixture.SpawnTestActor<APawn>();
+	if (!TestNotNull(TEXT("应成功生成测试 Pawn。"), TestPawn))
+	{
+		return false;
+	}
+
+	UEscapeAbilitySystemComponent* ASC = NewObject<UEscapeAbilitySystemComponent>(TestPawn);
+	USprintComponent* SprintComp = NewObject<USprintComponent>(TestPawn);
+	UInventoryComponent* Inventory = NewObject<UInventoryComponent>(TestPawn);
+	ASC->RegisterComponent();
+	SprintComp->RegisterComponent();
+	Inventory->RegisterComponent();
+	ASC->InitializeAbilityActorInfo(TestPawn, TestPawn);
+	Inventory->Items.SetNum(Inventory->InventoryCapacity);
+
+	UItemAction_Boosting* BoostLogic = NewObject<UItemAction_Boosting>(TestPawn);
+	BoostLogic->bConsumeOnUse = true;
+	BoostLogic->bStackable = true;
+	BoostLogic->MaxStackCount = 10;
+	BoostLogic->SpeedMultiplier = 1.6f;
+	BoostLogic->Duration = 10.0f;
+
+	const FItemData BoostData = MakeTestItemData(
+		TEXT("Buff_SwiftOil"), EItemType::BuffItem, TEXT("疾风涂油"), TEXT("提升移动速度"), BoostLogic);
+	Inventory->Items[0].ItemData = BoostData;
+	Inventory->Items[0].Count = 1;
+	Inventory->Items[2].ItemData = BoostData;
+	Inventory->Items[2].Count = 1;
+
+	// 1. 当未授予 Buff Ability 时直接 UseItem/StartBuffItemUse，应回滚预留且不扣减库存（避免动画未生效先丢道具）。
+	TestFalse(TEXT("未授予 Buff Ability 时 StartBuffItemUse 应返回 false 并回滚预留。"),
+		Inventory->StartBuffItemUse(0));
+	TestEqual(TEXT("失败回滚后未预留数量应保持为 2。"),
+		Inventory->GetUnreservedCountOfItem(TEXT("Buff_SwiftOil")), 2);
+	TestEqual(TEXT("失败回滚后原槽位数量不得被提前扣减。"), Inventory->Items[0].Count, 1);
+
+	// 2. 预留槽位 0 的 BuffItem，再取消，验证不丢数量。
+	FGuid CancelReservationId;
+	TestTrue(TEXT("ReserveItemForAsyncUse 应对 BuffItem 槽位 0 创建预留成功。"),
+		Inventory->ReserveItemForAsyncUse(0, CancelReservationId));
+	TestEqual(TEXT("预留 1 份后未预留数量应减至 1。"),
+		Inventory->GetUnreservedCountOfItem(TEXT("Buff_SwiftOil")), 1);
+	Inventory->CancelConsumableUse(CancelReservationId);
+	TestEqual(TEXT("取消预留后未预留数量应恢复为 2。"),
+		Inventory->GetUnreservedCountOfItem(TEXT("Buff_SwiftOil")), 2);
+
+	// 3. 预留槽位 0 后在提交帧 CommitConsumableUse，应优先扣减槽位 0 且通过 ApplyCommittedEffect 触发 ApplyBuff。
+	FGuid CommitReservationId;
+	TestTrue(TEXT("再次为槽位 0 创建预留应成功。"),
+		Inventory->ReserveItemForAsyncUse(0, CommitReservationId));
+	TestTrue(TEXT("CommitConsumableUse 应原子提交 BuffItem 扣减并应用效果。"),
+		Inventory->CommitConsumableUse(CommitReservationId));
+	TestTrue(TEXT("提交后槽位 0 应优先被扣空。"), Inventory->Items[0].IsEmpty());
+	TestEqual(TEXT("提交后备用槽位 2 应保持不变。"), Inventory->Items[2].Count, 1);
+	TestEqual(TEXT("提交后 BuffItem 总数量应为 1。"),
+		Inventory->GetTotalCountOfItem(TEXT("Buff_SwiftOil")), 1);
+	TestFalse(TEXT("同一预留编号不得二次提交。"),
+		Inventory->CommitConsumableUse(CommitReservationId));
+
+	return true;
+}
+
 #endif

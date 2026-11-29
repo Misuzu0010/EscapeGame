@@ -179,12 +179,20 @@ public:
 	/** 专用动画 Notify 转发；由处决 Ability 校验来源并单次结算。 */
 	void NotifyExecutionHit(class USkeletalMeshComponent* SourceMesh, class UAnimSequenceBase* Animation);
 
-	/** 请求启动一项 Buff 动作；Buff Ability 从待执行上下文读取配置。 */
-	bool StartBuffAction(class UItemAction_Boosting* BuffDefinition);
+	/** 请求启动一项 Buff 动作；若来自背包物品则一并透传背包与预留编号参与原子提交/取消事务。 */
+	bool StartBuffAction(
+		class UItemAction_Boosting* BuffDefinition,
+		UInventoryComponent* Inventory = nullptr,
+		const FGuid& ReservationId = FGuid());
 	/** 供 Buff Ability 在激活前校验是否存在待执行动作。 */
 	bool HasPendingBuffAction() const;
-	/** 消费待执行 Buff 配置并注册当前 Ability 与动作编号。 */
-	bool ConsumePendingBuffAction(class UEscapeBuffAbility* Ability, class UItemAction_Boosting*& OutDefinition, int32& OutActionId);
+	/** 消费待执行 Buff 配置（及可选背包预留）并注册当前 Ability 与动作编号。 */
+	bool ConsumePendingBuffAction(
+		class UEscapeBuffAbility* Ability,
+		class UItemAction_Boosting*& OutDefinition,
+		int32& OutActionId,
+		UInventoryComponent*& OutInventory,
+		FGuid& OutReservationId);
 	/** 将单次 Buff Notify 转发给当前动作 Ability。 */
 	bool NotifyBuffCommit(class USkeletalMeshComponent* SourceMesh, class UAnimSequenceBase* Animation, int32 MontageInstanceId);
 	/** 仅允许当前动作 Ability 清除对应的活动 Buff 上下文。 */
@@ -229,6 +237,12 @@ private:
 	/** 等待 Buff Ability 消费的 Buff 配置。 */
 	UPROPERTY(Transient)
 	TObjectPtr<class UItemAction_Boosting> PendingBuffDefinition;
+
+	/** 等待 Buff Ability 消费的背包组件弱引用（非背包直接触发时为空）。 */
+	TWeakObjectPtr<UInventoryComponent> PendingBuffInventory;
+
+	/** 等待 Buff Ability 消费的背包预留编号（非背包直接触发时无效）。 */
+	FGuid PendingBuffReservationId;
 
 	/** 当前占用 Buff 动作入口的 Ability。 */
 	UPROPERTY(Transient)

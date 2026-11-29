@@ -7,6 +7,7 @@
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Inventory/InventoryComponent.h"
 #include "Inventory/Items/ItemAction_Boosting.h"
 
 UEscapeBuffAbility::UEscapeBuffAbility()
@@ -28,7 +29,10 @@ void UEscapeBuffAbility::ActivateAbility(
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
 	// 用原生指针接收输出参数，成功后再写入受 GC 跟踪的成员。
 	UItemAction_Boosting* BuffDefinition = nullptr;
-	if (!ActorInfo || !ASC || !ASC->ConsumePendingBuffAction(this, BuffDefinition, ActiveBuffActionId))
+	UInventoryComponent* BuffInventory = nullptr;
+	FGuid BuffReservationId;
+	if (!ActorInfo || !ASC ||
+		!ASC->ConsumePendingBuffAction(this, BuffDefinition, ActiveBuffActionId, BuffInventory, BuffReservationId))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Buff 动作启动失败：缺少待执行的 Buff 定义或 ASC。"));
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -36,6 +40,8 @@ void UEscapeBuffAbility::ActivateAbility(
 	}
 
 	ActiveBuffDefinition = BuffDefinition;
+	ActiveInventory = BuffInventory;
+	ActiveReservationId = BuffReservationId;
 
 	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
 	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
@@ -119,7 +125,16 @@ bool UEscapeBuffAbility::NotifyBuffCommit(
 	}
 
 	bCommitAttempted = true;
-	const bool bApplied = ActiveBuffDefinition && ActiveBuffDefinition->ApplyBuff(Character);
+	bool bApplied = false;
+	if (IsValid(ActiveInventory) && ActiveReservationId.IsValid())
+	{
+		// 来自背包物品的 Buff 动作通过统一预留事务扣减库存并调用 ApplyCommittedEffect -> ApplyBuff。
+		bApplied = ActiveInventory->CommitConsumableUse(ActiveReservationId);
+	}
+	else
+	{
+		bApplied = ActiveBuffDefinition && ActiveBuffDefinition->ApplyBuff(Character);
+	}
 	if (!bApplied)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Buff Notify 提交失败：ActionId=%d, Definition=%s。"),
@@ -191,8 +206,15 @@ void UEscapeBuffAbility::OnEscapeAbilityEnd(
 	{
 		ASC->FinishBuffAction(this, ActiveBuffActionId);
 	}
+	if (IsValid(ActiveInventory) && ActiveReservationId.IsValid())
+	{
+		// 若在 Notify 帧前被打断或提前取消，则释放未提交预留、恢复背包可用数量；已提交则为空操作。
+		ActiveInventory->CancelConsumableUse(ActiveReservationId);
+	}
 
 	ActiveBuffDefinition = nullptr;
+	ActiveInventory = nullptr;
+	ActiveReservationId.Invalidate();
 	ActiveBuffMontage = nullptr;
 	ActiveBuffActionId = INDEX_NONE;
 	ActiveMontageInstanceId = INDEX_NONE;

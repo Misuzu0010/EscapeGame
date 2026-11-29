@@ -221,84 +221,52 @@ void AEscapeGameCharacter::BeginPlay()
 		EquipWeapon(DefaultWeaponDefinition);
 	}
 
-    // ==========================================
-    // 🛠️ 【基础调试】核心挂载组件状态大排查
-    // ==========================================
-    UE_LOG(LogTemp, Warning, TEXT("=========== 香子兰组件体检开始 ==========="));
+	// 基础组件初始化状态诊断，避免运行时刷屏级 Warning。
+	if (!StateMachineComp)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 StateMachineComp：Character=%s。"), *GetNameSafe(this));
+	}
+	if (!SprintComp)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 SprintComp：Character=%s。"), *GetNameSafe(this));
+	}
+	if (!AbilityAttributeSet)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 AbilityAttributeSet，角色无法读取战斗属性。Character=%s。"), *GetNameSafe(this));
+	}
+	if (!InventoryComp)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 InventoryComp：Character=%s。"), *GetNameSafe(this));
+	}
 
-    if (StateMachineComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 状态机组件挂载成功！类名: %s"), *StateMachineComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！StateMachineComp 是空指针(nullptr)喵！"));
-    }
-
-    if (SprintComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 冲刺组件挂载成功！类名: %s"), *SprintComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！SprintComp 是空指针(nullptr)喵！"));
-    }
-
-    if (AbilityAttributeSet)
-    {
-        UE_LOG(LogTemp, Log, TEXT("战斗属性集已创建：%s"), *AbilityAttributeSet->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("战斗属性集为空，角色无法读取战斗属性。"));
-    }
-
-    if (InventoryComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 背包组件挂载成功！类名: %s"), *InventoryComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！InventoryComp 是空指针(nullptr)喵！"));
-    }
-
-    UE_LOG(LogTemp, Warning, TEXT("========================================"));
-
-
-    // ==========================================
-    // 基础业务逻辑层：本地玩家创建 UI
-    // ==========================================
-    UE_LOG(LogTemp, Warning, TEXT("HUD诊断：IsLocallyControlled=%s, HUDWidgetClass=%s, Controller=%s"),
-        IsLocallyControlled() ? TEXT("true") : TEXT("false"),
-        HUDWidgetClass ? *HUDWidgetClass->GetName() : TEXT("None"),
-        GetController() ? *GetController()->GetName() : TEXT("None"));
-
-    if (IsLocallyControlled() && HUDWidgetClass)
-    {
-        AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController());
-        UGameHUDWidget* HUD = CreateWidget<UGameHUDWidget>(GetWorld(), HUDWidgetClass);
-        if (HUD)
-        {
-            UE_LOG(LogTemp, Warning, TEXT("HUD诊断：CreateWidget 成功，准备 AddToViewport。Widget=%s"), *HUD->GetName());
-            HUD->AddToViewport(); //
-            UE_LOG(LogTemp, Warning, TEXT("HUD诊断：AddToViewport 已执行，准备 InitializeGASWidget。"));
+	// 本地玩家创建 HUD，并以 PlayerController 作为 OwningObject 确保快捷栏等子控件可获取 OwningPlayer/Pawn。
+	if (IsLocallyControlled() && HUDWidgetClass)
+	{
+		AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController());
+		UGameHUDWidget* HUD = PC
+			? CreateWidget<UGameHUDWidget>(PC, HUDWidgetClass)
+			: CreateWidget<UGameHUDWidget>(GetWorld(), HUDWidgetClass);
+		if (HUD)
+		{
+			HUD->AddToViewport();
 			HUD->InitializeGASWidget(AbilityAttributeSet, InventoryComp);
-        }
-        else
-        {
-            UE_LOG(LogTemp, Error, TEXT("HUD诊断：CreateWidget 失败。请检查 HUDWidgetClass 是否继承自 GameHUDWidget。"));
-        }
+		}
+		else
+		{
+			UE_LOG(LogEscapeGame, Error, TEXT("HUD 创建失败：请检查 HUDWidgetClass 是否继承自 UGameHUDWidget。Class=%s。"),
+				*GetNameSafe(HUDWidgetClass));
+		}
 
-        if (PC && InteractComp)
-        {
-            // 当组件喊话时 -> 自动调用控制器的 ToggleInventoryUI
-            InteractComp->OnRequestToggleInventory.AddDynamic(PC, &AEscapeGamePlayerController::ToggleInventoryUI); //
-        }
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("HUD诊断：跳过 HUD 创建。原因可能是非本地控制角色，或 HUDWidgetClass 未配置。"));
-    }
+		if (PC && InteractComp)
+		{
+			InteractComp->OnRequestToggleInventory.AddUniqueDynamic(PC, &AEscapeGamePlayerController::ToggleInventoryUI);
+		}
+	}
+	else if (IsLocallyControlled())
+	{
+		UE_LOG(LogEscapeGame, Warning, TEXT("跳过 HUD 创建：本地玩家角色未配置 HUDWidgetClass。Character=%s。"),
+			*GetNameSafe(this));
+	}
 }
 
 UAbilitySystemComponent* AEscapeGameCharacter::GetAbilitySystemComponent() const

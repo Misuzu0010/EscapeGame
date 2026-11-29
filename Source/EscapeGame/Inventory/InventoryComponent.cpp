@@ -6,6 +6,7 @@
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/ItemDefinition.h"
+#include "Inventory/Items/ItemAction_Boosting.h"
 
 UInventoryComponent::UInventoryComponent()
 {
@@ -305,6 +306,12 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 		return;
 	}
 
+	if (ItemStack.ItemData.ItemType == EItemType::BuffItem || LogicAsset->IsA<UItemAction_Boosting>())
+	{
+		StartBuffItemUse(SlotIndex);
+		return;
+	}
+
 	const FName ItemId = ItemStack.ItemData.ID;
 	if (GetUnreservedCountOfItem(ItemId) <= 0)
 	{
@@ -430,6 +437,49 @@ bool UInventoryComponent::StartConsumableUse(int32 SlotIndex)
 	}
 
 	if (ASC->StartPotionAction(this, ReservationId))
+	{
+		return true;
+	}
+
+	CancelConsumableUse(ReservationId);
+	return false;
+}
+
+bool UInventoryComponent::StartBuffItemUse(int32 SlotIndex)
+{
+	if (!Items.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	const FItemStack& Stack = Items[SlotIndex];
+	UItemAction_Boosting* BoostingLogic = Cast<UItemAction_Boosting>(Stack.ItemData.ItemLogic);
+	if (!IsValid(BoostingLogic))
+	{
+		UE_LOG(LogEscapeInventory, Warning,
+			TEXT("启动增益物品动作失败：Slot=%d, ItemID=%s 的 ItemLogic=%s 不是 UItemAction_Boosting。"),
+			SlotIndex, *Stack.ItemData.ID.ToString(), *GetNameSafe(Stack.ItemData.ItemLogic));
+		return false;
+	}
+
+	AActor* OwnerActor = GetOwner();
+	UEscapeAbilitySystemComponent* ASC = OwnerActor
+		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
+		: nullptr;
+	if (!ASC)
+	{
+		UE_LOG(LogEscapeInventory, Warning, TEXT("启动增益物品动作失败：Owner=%s 缺少 EscapeAbilitySystemComponent。"),
+			*GetNameSafe(OwnerActor));
+		return false;
+	}
+
+	FGuid ReservationId;
+	if (!CreateItemUseReservation(SlotIndex, ReservationId))
+	{
+		return false;
+	}
+
+	if (ASC->StartBuffAction(BoostingLogic, this, ReservationId))
 	{
 		return true;
 	}
