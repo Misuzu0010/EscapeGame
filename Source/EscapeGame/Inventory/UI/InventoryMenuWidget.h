@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Inventory/ItemData.h"
 #include "Inventory/UI/InventorySlotWidgetPool.h"
+#include "Inventory/UI/InventoryViewTypes.h"
 #include "Styling/SlateTypes.h"
 #include "TimerManager.h"
 #include "InventoryMenuWidget.generated.h"
@@ -34,6 +35,15 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void InitializeInventory(UInventoryComponent* InventoryComp);
+
+	/** 请求关闭背包菜单委托；未绑定时回退到 PlayerController::ToggleInventoryUI。 */
+	FSimpleMulticastDelegate OnRequestCloseMenu;
+
+	/** 请求切换角色属性菜单委托；未绑定时回退到 PlayerController::ToggleCharacterAttributesUI。 */
+	FSimpleMulticastDelegate OnRequestToggleAttributesMenu;
+
+	/** 请求切换任务日志菜单委托；未绑定时回退到 PlayerController::ToggleQuestJournalUI。 */
+	FSimpleMulticastDelegate OnRequestToggleQuestJournal;
 
 protected:
 	/** 兼容现有蓝图的第一个分类页签，功能为装备筛选。 */
@@ -150,20 +160,10 @@ private:
 	int32 SelectedIndex = INDEX_NONE;
 	/** 选中身份校验，外部交换或耗尽时清除过期选择。 */
 	FName SelectedItemId;
-	/** 当前分类；INDEX_NONE 表示全部，再点已选分类恢复全部。 */
-	int32 ActiveCategory = INDEX_NONE;
-	/** 显示排序：原槽位、名称、类型、数量降序。 */
-	int32 SortMode = 0;
-	/** 类型筛选，零为全部，其余与 EItemType 顺序对应。 */
-	int32 TypeFilter = 0;
-	/** 数量筛选：全部、单件、堆叠。 */
-	int32 QuantityFilter = 0;
-	/** 标记筛选：全部、已标记、未标记。 */
-	int32 MarkFilter = 0;
-	/** 已去除首尾空格的搜索词。 */
-	FString SearchQuery;
-	/** 确认动作：零无动作，一拆分，二丢弃。 */
-	int32 PendingAction = 0;
+	/** 分类、排序、细分筛选与搜索的纯数据状态模型。 */
+	FInventoryFilterState FilterState;
+	/** 数量确认弹窗锁定的待执行动作。 */
+	EInventoryPendingModalAction PendingAction = EInventoryPendingModalAction::None;
 	/** 确认时锁定的来源槽位。 */
 	int32 PendingIndex = INDEX_NONE;
 	/** 确认时锁定的物品快照，防止外部更新后误操作。 */
@@ -179,11 +179,10 @@ private:
 	void QueueGridScrollRefresh();
 	void ApplyGridScrollOffset();
 	UFUNCTION() void HandleGridScrolled(float CurrentOffset);
-	bool MatchesFilters(const FItemStack& Stack) const;
 	void SetCategory(int32 Category);
 	void RefreshSelection();
 	void SetStatus(const FString& Message);
-	void OpenAmountDialog(int32 Action);
+	void OpenAmountDialog(EInventoryPendingModalAction Action);
 	void CloseAmountDialog();
 	const FItemStack* GetSelectedStack() const;
 

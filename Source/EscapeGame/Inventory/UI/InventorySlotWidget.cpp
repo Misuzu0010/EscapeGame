@@ -79,10 +79,10 @@ void UInventorySlotWidget::SetItem(const FItemStack& NewItem)
 		|| !CurrentItem.ItemData.ItemText.Name.EqualTo(NewItem.ItemData.ItemText.Name)
 		|| !CurrentItem.ItemData.ItemText.Description.EqualTo(NewItem.ItemData.ItemText.Description);
 	CurrentItem = NewItem;
-	const bool bOccupied = CurrentItem.Count > 0 && !CurrentItem.ItemData.ID.IsNone();
+	const bool bOccupied = CurrentItem.IsValidStack();
 	if (IconImage)
 	{
-		IconImage->SetBrushFromTexture(bOccupied ? CurrentItem.ItemData.Icon : nullptr);
+		IconImage->SetBrushFromTexture(bOccupied ? CurrentItem.ItemData.Icon.Get() : nullptr);
 		IconImage->SetVisibility(bOccupied && IsValid(CurrentItem.ItemData.Icon)
 			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
@@ -122,9 +122,9 @@ void UInventorySlotWidget::SetItem(const FItemStack& NewItem)
 
 bool UInventorySlotWidget::HasLiveItem() const
 {
-	return OwnerComponent.IsValid() && OwnerComponent->Items.IsValidIndex(SlotIndex)
-		&& OwnerComponent->Items[SlotIndex].Count > 0
-		&& !OwnerComponent->Items[SlotIndex].ItemData.ID.IsNone();
+	return OwnerComponent.IsValid()
+		&& OwnerComponent->Items.IsValidIndex(SlotIndex)
+		&& OwnerComponent->Items[SlotIndex].IsValidStack();
 }
 
 void UInventorySlotWidget::SetSelectionMode(bool bInSelectOnly)
