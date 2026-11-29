@@ -1,8 +1,5 @@
-#include "EditorTools/CharacterAttributesWidgetBuilderLibrary.h"
+#include "CharacterAttributesWidgetBuilderLibrary.h"
 
-#if WITH_EDITOR
-
-#include "AssetToolsModule.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -16,28 +13,21 @@
 #include "Components/ScaleBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
-#include "EditorTools/CharacterAttributeRowWidget.h"
-#include "EditorTools/CharacterEquipmentSlotWidget.h"
 #include "Engine/Texture2D.h"
-#include "FileHelpers.h"
-#include "IAssetTools.h"
-#include "EditorTools/CharacterAttributesMenuWidget.h"
+#include "EscapeWidgetBlueprintBuilderUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
 #include "Math/Box2D.h"
-#include "Misc/PackageName.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
+#include "UI/CharacterAttributeRowWidget.h"
+#include "UI/CharacterAttributesMenuWidget.h"
+#include "UI/CharacterEquipmentSlotWidget.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintFactory.h"
-
-#endif
 
 namespace CharacterAttributesWidgetBuilder
 {
 	const TCHAR* DefaultAssetDirectory = TEXT("/Game/UI/Attributes");
-
-#if WITH_EDITOR
+	const TCHAR* ContextLabel = TEXT("character attributes");
 
 	// Match the source background exactly. The outer ScaleBox preserves this aspect ratio.
 	constexpr float DesignWidth = 1536.0f;
@@ -123,109 +113,57 @@ namespace CharacterAttributesWidgetBuilder
 		FVector2D Size;
 		TObjectPtr<UTexture2D> RowSkinTexture;
 		const TCHAR* PreviewName;
+		/** 对应 UCharacterAttributesMenuWidget 中由 BindWidget 强制绑定的数值文本控件名。 */
+		const TCHAR* ValueTextWidgetName;
 	};
-
-	UTexture2D* LoadRequiredTexture(const TCHAR* ObjectPath, FString& OutError)
-	{
-		UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, ObjectPath);
-		if (!Texture)
-		{
-			OutError = FString::Printf(TEXT("Required character attributes texture is missing: %s"), ObjectPath);
-		}
-		return Texture;
-	}
 
 	bool LoadRequiredTextures(FCharacterAttributesTextures& OutTextures, FString& OutError)
 	{
-		OutTextures.MenuBackground = LoadRequiredTexture(MenuBackgroundTexturePath, OutError);
+		auto LoadTex = [&OutError](const TCHAR* Path)
+		{
+			return EscapeWidgetBuilderUtils::LoadRequiredTexture(Path, OutError, ContextLabel);
+		};
+
+		OutTextures.MenuBackground = LoadTex(MenuBackgroundTexturePath);
 		if (!OutTextures.MenuBackground) return false;
-		OutTextures.AttributePanel = LoadRequiredTexture(AttributePanelTexturePath, OutError);
+		OutTextures.AttributePanel = LoadTex(AttributePanelTexturePath);
 		if (!OutTextures.AttributePanel) return false;
-		OutTextures.CloseButton = LoadRequiredTexture(CloseButtonTexturePath, OutError);
+		OutTextures.CloseButton = LoadTex(CloseButtonTexturePath);
 		if (!OutTextures.CloseButton) return false;
-		OutTextures.CommonRarity = LoadRequiredTexture(CommonRarityTexturePath, OutError);
+		OutTextures.CommonRarity = LoadTex(CommonRarityTexturePath);
 		if (!OutTextures.CommonRarity) return false;
-		OutTextures.Helmet = LoadRequiredTexture(HelmetSlotTexturePath, OutError);
+		OutTextures.Helmet = LoadTex(HelmetSlotTexturePath);
 		if (!OutTextures.Helmet) return false;
-		OutTextures.MainWeapon = LoadRequiredTexture(MainWeaponSlotTexturePath, OutError);
+		OutTextures.MainWeapon = LoadTex(MainWeaponSlotTexturePath);
 		if (!OutTextures.MainWeapon) return false;
-		OutTextures.Chest = LoadRequiredTexture(ChestSlotTexturePath, OutError);
+		OutTextures.Chest = LoadTex(ChestSlotTexturePath);
 		if (!OutTextures.Chest) return false;
-		OutTextures.Gloves = LoadRequiredTexture(GlovesSlotTexturePath, OutError);
+		OutTextures.Gloves = LoadTex(GlovesSlotTexturePath);
 		if (!OutTextures.Gloves) return false;
-		OutTextures.Legs = LoadRequiredTexture(LegsSlotTexturePath, OutError);
+		OutTextures.Legs = LoadTex(LegsSlotTexturePath);
 		if (!OutTextures.Legs) return false;
-		OutTextures.Offhand = LoadRequiredTexture(OffhandSlotTexturePath, OutError);
+		OutTextures.Offhand = LoadTex(OffhandSlotTexturePath);
 		if (!OutTextures.Offhand) return false;
-		OutTextures.Amulet = LoadRequiredTexture(AmuletSlotTexturePath, OutError);
+		OutTextures.Amulet = LoadTex(AmuletSlotTexturePath);
 		if (!OutTextures.Amulet) return false;
-		OutTextures.RelicBelt = LoadRequiredTexture(RelicBeltSlotTexturePath, OutError);
+		OutTextures.RelicBelt = LoadTex(RelicBeltSlotTexturePath);
 		if (!OutTextures.RelicBelt) return false;
-		OutTextures.Boots = LoadRequiredTexture(BootsSlotTexturePath, OutError);
+		OutTextures.Boots = LoadTex(BootsSlotTexturePath);
 		if (!OutTextures.Boots) return false;
-		OutTextures.RingLeft = LoadRequiredTexture(RingLeftSlotTexturePath, OutError);
+		OutTextures.RingLeft = LoadTex(RingLeftSlotTexturePath);
 		if (!OutTextures.RingLeft) return false;
-		OutTextures.RingRight = LoadRequiredTexture(RingRightSlotTexturePath, OutError);
+		OutTextures.RingRight = LoadTex(RingRightSlotTexturePath);
 		if (!OutTextures.RingRight) return false;
-		OutTextures.CriticalRateRow = LoadRequiredTexture(CriticalRateRowTexturePath, OutError);
+		OutTextures.CriticalRateRow = LoadTex(CriticalRateRowTexturePath);
 		if (!OutTextures.CriticalRateRow) return false;
-		OutTextures.CriticalDamageRow = LoadRequiredTexture(CriticalDamageRowTexturePath, OutError);
+		OutTextures.CriticalDamageRow = LoadTex(CriticalDamageRowTexturePath);
 		if (!OutTextures.CriticalDamageRow) return false;
-		OutTextures.HealthRow = LoadRequiredTexture(HealthRowTexturePath, OutError);
+		OutTextures.HealthRow = LoadTex(HealthRowTexturePath);
 		if (!OutTextures.HealthRow) return false;
-		OutTextures.AttackRow = LoadRequiredTexture(AttackRowTexturePath, OutError);
+		OutTextures.AttackRow = LoadTex(AttackRowTexturePath);
 		if (!OutTextures.AttackRow) return false;
-		OutTextures.DefenseRow = LoadRequiredTexture(DefenseRowTexturePath, OutError);
+		OutTextures.DefenseRow = LoadTex(DefenseRowTexturePath);
 		return OutTextures.DefenseRow != nullptr;
-	}
-
-	UWidgetBlueprint* LoadOrCreateWidgetBlueprint(
-		const FString& AssetDirectory,
-		const FString& AssetName,
-		UClass* ParentClass,
-		FString& OutError)
-	{
-		const FString ObjectPath = FString::Printf(TEXT("%s/%s.%s"), *AssetDirectory, *AssetName, *AssetName);
-		UWidgetBlueprint* Blueprint = LoadObject<UWidgetBlueprint>(nullptr, *ObjectPath);
-		if (!Blueprint)
-		{
-			UWidgetBlueprintFactory* Factory = NewObject<UWidgetBlueprintFactory>();
-			Factory->ParentClass = ParentClass;
-
-			IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-			Blueprint = Cast<UWidgetBlueprint>(AssetTools.CreateAsset(
-				AssetName,
-				AssetDirectory,
-				UWidgetBlueprint::StaticClass(),
-				Factory));
-		}
-
-		if (!Blueprint)
-		{
-			OutError = FString::Printf(TEXT("Could not create Widget Blueprint: %s"), *ObjectPath);
-			return nullptr;
-		}
-
-		if (Blueprint->ParentClass != ParentClass)
-		{
-			Blueprint->Modify();
-			Blueprint->ParentClass = ParentClass;
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-		}
-
-		return Blueprint;
-	}
-
-	FSlateBrush MakeTextureBrush(UTexture2D* Texture)
-	{
-		FSlateBrush Brush;
-		Brush.DrawAs = ESlateBrushDrawType::Image;
-		Brush.SetResourceObject(Texture);
-		if (Texture)
-		{
-			Brush.SetImageSize(FVector2D(Texture->GetSizeX(), Texture->GetSizeY()));
-		}
-		return Brush;
 	}
 
 	FSlateBrush MakeCroppedTextureBrush(
@@ -233,7 +171,7 @@ namespace CharacterAttributesWidgetBuilder
 		const FVector2D& SourcePosition,
 		const FVector2D& SourceSize)
 	{
-		FSlateBrush Brush = MakeTextureBrush(Texture);
+		FSlateBrush Brush = EscapeWidgetBuilderUtils::MakeTextureBrush(Texture);
 		if (!Texture)
 		{
 			return Brush;
@@ -258,7 +196,7 @@ namespace CharacterAttributesWidgetBuilder
 		Image->bIsVariable = true;
 		if (Texture)
 		{
-			Image->SetBrush(MakeTextureBrush(Texture));
+			Image->SetBrush(EscapeWidgetBuilderUtils::MakeTextureBrush(Texture));
 		}
 		Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Image;
@@ -288,60 +226,12 @@ namespace CharacterAttributesWidgetBuilder
 		Text->SetText(PreviewText);
 		Text->SetJustification(Justification);
 		Text->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.87f, 0.68f, 1.0f)));
+		Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 
 		FSlateFontInfo Font = Text->GetFont();
 		Font.Size = FontSize;
 		Text->SetFont(Font);
 		return Text;
-	}
-
-	void FillOverlaySlot(UOverlaySlot* Slot, const FMargin& Padding = FMargin(0.0f))
-	{
-		if (!Slot)
-		{
-			return;
-		}
-
-		Slot->SetHorizontalAlignment(HAlign_Fill);
-		Slot->SetVerticalAlignment(VAlign_Fill);
-		Slot->SetPadding(Padding);
-	}
-
-	UCanvasPanelSlot* AddToCanvas(
-		UCanvasPanel* Canvas,
-		UWidget* Widget,
-		const FVector2D& Position,
-		const FVector2D& Size,
-		const int32 ZOrder = 0)
-	{
-		UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Widget);
-		Slot->SetAnchors(FAnchors(0.0f));
-		Slot->SetAlignment(FVector2D::ZeroVector);
-		Slot->SetPosition(Position);
-		Slot->SetSize(Size);
-		Slot->SetZOrder(ZOrder);
-		return Slot;
-	}
-
-	void AddFillToCanvas(UCanvasPanel* Canvas, UWidget* Widget, const int32 ZOrder = 0)
-	{
-		UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Widget);
-		Slot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		Slot->SetAlignment(FVector2D::ZeroVector);
-		Slot->SetOffsets(FMargin(0.0f));
-		Slot->SetZOrder(ZOrder);
-	}
-
-	FButtonStyle MakeTransparentButtonStyle()
-	{
-		FButtonStyle Style;
-		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Disabled.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.SetNormalPadding(FMargin(0.0f));
-		Style.SetPressedPadding(FMargin(0.0f));
-		return Style;
 	}
 
 	bool BuildEquipmentSlotTree(UWidgetBlueprint* Blueprint, FString& OutError)
@@ -352,9 +242,7 @@ namespace CharacterAttributesWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		USizeBox* Root = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
@@ -365,7 +253,7 @@ namespace CharacterAttributesWidgetBuilder
 			UButton::StaticClass(),
 			TEXT("Button_Slot"));
 		SlotButton->bIsVariable = true;
-		SlotButton->SetStyle(MakeTransparentButtonStyle());
+		SlotButton->SetStyle(EscapeWidgetBuilderUtils::MakeTransparentButtonStyle());
 		Root->SetContent(SlotButton);
 
 		UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>(
@@ -380,20 +268,22 @@ namespace CharacterAttributesWidgetBuilder
 			ContentSlot->SetPadding(FMargin(0.0f));
 		}
 
-		FillOverlaySlot(Content->AddChildToOverlay(MakeImage(
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Content->AddChildToOverlay(MakeImage(
 			WidgetTree,
 			TEXT("Image_RarityFrame"))));
-		FillOverlaySlot(Content->AddChildToOverlay(MakeImage(
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Content->AddChildToOverlay(MakeImage(
 			WidgetTree,
 			TEXT("Image_SlotTypePlaceholder"))));
 
 		UImage* ItemIcon = MakeImage(WidgetTree, TEXT("Image_ItemIcon"));
 		ItemIcon->SetVisibility(ESlateVisibility::Collapsed);
-		FillOverlaySlot(Content->AddChildToOverlay(ItemIcon));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Content->AddChildToOverlay(ItemIcon));
 
 		UImage* SelectionHighlight = MakeImage(WidgetTree, TEXT("Image_SelectionHighlight"));
 		SelectionHighlight->SetVisibility(ESlateVisibility::Collapsed);
-		FillOverlaySlot(Content->AddChildToOverlay(SelectionHighlight));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Content->AddChildToOverlay(SelectionHighlight));
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 
@@ -405,9 +295,7 @@ namespace CharacterAttributesWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(
 			UOverlay::StaticClass(),
@@ -415,7 +303,7 @@ namespace CharacterAttributesWidgetBuilder
 		Root->bIsVariable = true;
 		WidgetTree->RootWidget = Root;
 
-		FillOverlaySlot(Root->AddChildToOverlay(MakeImage(
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Root->AddChildToOverlay(MakeImage(
 			WidgetTree,
 			TEXT("Image_RowSkin"))));
 
@@ -425,7 +313,7 @@ namespace CharacterAttributesWidgetBuilder
 			FText::FromString(TEXT("Attribute")),
 			12,
 			ETextJustify::Center);
-		FillOverlaySlot(Root->AddChildToOverlay(AttributeName), FMargin(194.0f, 20.0f, 14.0f, 78.0f));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Root->AddChildToOverlay(AttributeName), FMargin(194.0f, 20.0f, 14.0f, 78.0f));
 
 		UTextBlock* AttributeValue = MakeText(
 			WidgetTree,
@@ -433,18 +321,9 @@ namespace CharacterAttributesWidgetBuilder
 			FText::FromString(TEXT("—")),
 			18,
 			ETextJustify::Center);
-		FillOverlaySlot(Root->AddChildToOverlay(AttributeValue), FMargin(194.0f, 57.0f, 14.0f, 30.0f));
-		return true;
-	}
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Root->AddChildToOverlay(AttributeValue), FMargin(194.0f, 57.0f, 14.0f, 30.0f));
 
-	bool CompileWidgetBlueprint(UWidgetBlueprint* Blueprint, const FString& AssetName, FString& OutError)
-	{
-		FKismetEditorUtilities::CompileBlueprint(Blueprint);
-		if (!Blueprint->GeneratedClass || Blueprint->Status == BS_Error)
-		{
-			OutError = FString::Printf(TEXT("Widget Blueprint failed to compile: %s"), *AssetName);
-			return false;
-		}
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 
@@ -511,9 +390,7 @@ namespace CharacterAttributesWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		UCanvasPanel* RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(
 			UCanvasPanel::StaticClass(),
@@ -527,7 +404,7 @@ namespace CharacterAttributesWidgetBuilder
 		Dimmer->bIsVariable = true;
 		Dimmer->SetBrushColor(FLinearColor(0.005f, 0.01f, 0.025f, 0.82f));
 		Dimmer->SetVisibility(ESlateVisibility::HitTestInvisible);
-		AddFillToCanvas(RootCanvas, Dimmer, 0);
+		EscapeWidgetBuilderUtils::AddFillToCanvas(RootCanvas, Dimmer, 0);
 
 		UScaleBox* MenuScale = WidgetTree->ConstructWidget<UScaleBox>(
 			UScaleBox::StaticClass(),
@@ -535,7 +412,7 @@ namespace CharacterAttributesWidgetBuilder
 		MenuScale->bIsVariable = true;
 		MenuScale->SetStretch(EStretch::ScaleToFit);
 		MenuScale->SetStretchDirection(EStretchDirection::Both);
-		AddFillToCanvas(RootCanvas, MenuScale, 1);
+		EscapeWidgetBuilderUtils::AddFillToCanvas(RootCanvas, MenuScale, 1);
 
 		USizeBox* DesignCanvasSize = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
@@ -556,7 +433,7 @@ namespace CharacterAttributesWidgetBuilder
 		DesignLayout->bIsVariable = true;
 		DesignCanvasSize->SetContent(DesignLayout);
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			DesignLayout,
 			MakeImage(WidgetTree, TEXT("Image_MenuBackground"), Textures.MenuBackground),
 			FVector2D::ZeroVector,
@@ -567,20 +444,20 @@ namespace CharacterAttributesWidgetBuilder
 			UCanvasPanel::StaticClass(),
 			TEXT("Canvas_EquipmentArea"));
 		EquipmentArea->bIsVariable = true;
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			DesignLayout,
 			EquipmentArea,
 			FVector2D::ZeroVector,
 			FVector2D(1073.0f, DesignHeight),
 			2);
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			EquipmentArea,
 			MakeImage(WidgetTree, TEXT("Image_CentralOrnament")),
 			FVector2D(272.0f, 125.0f),
 			FVector2D(640.0f, 800.0f),
 			0);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			EquipmentArea,
 			MakeImage(WidgetTree, TEXT("Image_CharacterPortrait")),
 			FVector2D(360.0f, 235.0f),
@@ -621,7 +498,7 @@ namespace CharacterAttributesWidgetBuilder
 
 			SlotWidget->SlotPlaceholderTexture = Layout.PlaceholderTexture;
 			SlotWidget->SlotRarityFrameTexture = Textures.CommonRarity;
-			AddToCanvas(
+			EscapeWidgetBuilderUtils::AddToCanvas(
 				EquipmentArea,
 				SlotWidget,
 				Layout.Position,
@@ -633,7 +510,7 @@ namespace CharacterAttributesWidgetBuilder
 			UCanvasPanel::StaticClass(),
 			TEXT("Canvas_AttributeArea"));
 		AttributeArea->bIsVariable = true;
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			DesignLayout,
 			AttributeArea,
 			FVector2D(1073.0f, 120.0f),
@@ -644,7 +521,7 @@ namespace CharacterAttributesWidgetBuilder
 			UCanvasPanel::StaticClass(),
 			TEXT("Canvas_AttributePanelChrome"));
 		AttributePanelChrome->bIsVariable = true;
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			AttributeArea,
 			AttributePanelChrome,
 			FVector2D::ZeroVector,
@@ -653,7 +530,7 @@ namespace CharacterAttributesWidgetBuilder
 
 		// attribute_panel_00001_ is an exact composition of the five row source images.
 		// Draw only its frame and parchment chrome here; the child widgets below own the rows.
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			AttributePanelChrome,
 			MakeCroppedImage(
 				WidgetTree,
@@ -664,7 +541,7 @@ namespace CharacterAttributesWidgetBuilder
 			FVector2D(0.0f, 0.0f),
 			FVector2D(392.0f, 123.0f),
 			0);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			AttributePanelChrome,
 			MakeCroppedImage(
 				WidgetTree,
@@ -675,7 +552,7 @@ namespace CharacterAttributesWidgetBuilder
 			FVector2D(0.0f, 123.0f),
 			FVector2D(38.0f, 669.0f),
 			0);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			AttributePanelChrome,
 			MakeCroppedImage(
 				WidgetTree,
@@ -686,7 +563,7 @@ namespace CharacterAttributesWidgetBuilder
 			FVector2D(353.0f, 123.0f),
 			FVector2D(39.0f, 669.0f),
 			0);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			AttributePanelChrome,
 			MakeCroppedImage(
 				WidgetTree,
@@ -698,12 +575,26 @@ namespace CharacterAttributesWidgetBuilder
 			FVector2D(392.0f, 48.0f),
 			0);
 
+		// UCharacterAttributesMenuWidget 强制绑定的顶部攻击力总览数值文本。
+		UTextBlock* AttackPowerText = MakeText(
+			WidgetTree,
+			TEXT("AttackPowerNum"),
+			FText::FromString(TEXT("—")),
+			22,
+			ETextJustify::Center);
+		EscapeWidgetBuilderUtils::AddToCanvas(
+			AttributeArea,
+			AttackPowerText,
+			FVector2D(48.0f, 64.0f),
+			FVector2D(296.0f, 36.0f),
+			2);
+
 		const TArray<FAttributeRowLayout> AttributeRowLayouts = {
-			{ TEXT("Row_CriticalRate"), FVector2D(38.0f, 123.0f), FVector2D(315.0f, 132.0f), Textures.CriticalRateRow, TEXT("Critical Rate") },
-			{ TEXT("Row_CriticalDamage"), FVector2D(38.0f, 253.0f), FVector2D(315.0f, 136.0f), Textures.CriticalDamageRow, TEXT("Critical Damage") },
-			{ TEXT("Row_Health"), FVector2D(38.0f, 387.0f), FVector2D(315.0f, 135.0f), Textures.HealthRow, TEXT("Health") },
-			{ TEXT("Row_Attack"), FVector2D(38.0f, 520.0f), FVector2D(315.0f, 135.0f), Textures.AttackRow, TEXT("Attack") },
-			{ TEXT("Row_Defense"), FVector2D(38.0f, 653.0f), FVector2D(315.0f, 139.0f), Textures.DefenseRow, TEXT("Defense") }
+			{ TEXT("Row_CriticalRate"), FVector2D(38.0f, 123.0f), FVector2D(315.0f, 132.0f), Textures.CriticalRateRow, TEXT("Critical Rate"), TEXT("CirtNum") },
+			{ TEXT("Row_CriticalDamage"), FVector2D(38.0f, 253.0f), FVector2D(315.0f, 136.0f), Textures.CriticalDamageRow, TEXT("Critical Damage"), TEXT("CritDamageNum") },
+			{ TEXT("Row_Health"), FVector2D(38.0f, 387.0f), FVector2D(315.0f, 135.0f), Textures.HealthRow, TEXT("Health"), TEXT("LifeNum") },
+			{ TEXT("Row_Attack"), FVector2D(38.0f, 520.0f), FVector2D(315.0f, 135.0f), Textures.AttackRow, TEXT("Attack"), TEXT("AttackNum") },
+			{ TEXT("Row_Defense"), FVector2D(38.0f, 653.0f), FVector2D(315.0f, 139.0f), Textures.DefenseRow, TEXT("Defense"), TEXT("DefenseNum") }
 		};
 		const TSubclassOf<UCharacterAttributeRowWidget> AttributeRowClass(
 			AttributeRowBlueprint->GeneratedClass.Get());
@@ -726,13 +617,28 @@ namespace CharacterAttributesWidgetBuilder
 
 			RowWidget->RowSkinTexture = Layout.RowSkinTexture;
 			RowWidget->PreviewAttributeName = FText::FromString(Layout.PreviewName);
-			RowWidget->PreviewAttributeValue = FText::FromString(TEXT("—"));
-			AddToCanvas(
+			// 实际数值由同级 BindWidget 文本控件直接刷新显示，避免子行默认占位符重叠残影。
+			RowWidget->PreviewAttributeValue = FText::GetEmpty();
+			EscapeWidgetBuilderUtils::AddToCanvas(
 				AttributeArea,
 				RowWidget,
 				Layout.Position,
 				Layout.Size,
 				1);
+
+			// 按行皮肤内部数值区对齐（左偏 194、顶偏 57、右留 14、底留 30），挂载 UCharacterAttributesMenuWidget 必需的 BindWidget 文本。
+			UTextBlock* ValueText = MakeText(
+				WidgetTree,
+				FName(Layout.ValueTextWidgetName),
+				FText::FromString(TEXT("—")),
+				18,
+				ETextJustify::Center);
+			EscapeWidgetBuilderUtils::AddToCanvas(
+				AttributeArea,
+				ValueText,
+				FVector2D(Layout.Position.X + 194.0f, Layout.Position.Y + 57.0f),
+				FVector2D(Layout.Size.X - 208.0f, Layout.Size.Y - 87.0f),
+				2);
 		}
 
 		UBorder* IdentityPanel = WidgetTree->ConstructWidget<UBorder>(
@@ -740,7 +646,7 @@ namespace CharacterAttributesWidgetBuilder
 			TEXT("Panel_Identity"));
 		IdentityPanel->bIsVariable = true;
 		IdentityPanel->SetVisibility(ESlateVisibility::Collapsed);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			DesignLayout,
 			IdentityPanel,
 			FVector2D(439.0f, 956.0f),
@@ -751,7 +657,7 @@ namespace CharacterAttributesWidgetBuilder
 			UButton::StaticClass(),
 			TEXT("Button_Close"));
 		CloseButton->bIsVariable = true;
-		CloseButton->SetStyle(MakeTransparentButtonStyle());
+		CloseButton->SetStyle(EscapeWidgetBuilderUtils::MakeTransparentButtonStyle());
 		UImage* CloseIcon = MakeImage(WidgetTree, TEXT("Image_CloseIcon"), Textures.CloseButton);
 		CloseButton->SetContent(CloseIcon);
 		if (UButtonSlot* CloseIconSlot = Cast<UButtonSlot>(CloseIcon->Slot))
@@ -760,16 +666,16 @@ namespace CharacterAttributesWidgetBuilder
 			CloseIconSlot->SetVerticalAlignment(VAlign_Fill);
 			CloseIconSlot->SetPadding(FMargin(0.0f));
 		}
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			DesignLayout,
 			CloseButton,
 			FVector2D(1408.0f, 40.0f),
 			FVector2D(84.0f, 84.0f),
 			5);
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
-
-#endif
 }
 
 bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgets()
@@ -789,12 +695,12 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 	const FString& AssetDirectory,
 	FString& OutError)
 {
-#if WITH_EDITOR
 	OutError.Reset();
-	if (!FPackageName::IsValidLongPackageName(AssetDirectory)
-		|| !AssetDirectory.StartsWith(TEXT("/Game/")))
+	if (!EscapeWidgetBuilderUtils::ValidateGameAssetDirectory(
+		AssetDirectory,
+		CharacterAttributesWidgetBuilder::ContextLabel,
+		OutError))
 	{
-		OutError = FString::Printf(TEXT("Invalid character attributes asset directory: %s"), *AssetDirectory);
 		return false;
 	}
 
@@ -804,14 +710,14 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 		return false;
 	}
 
-	UWidgetBlueprint* EquipmentSlotBlueprint = CharacterAttributesWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* EquipmentSlotBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_EquipmentSlot"),
 		UCharacterEquipmentSlotWidget::StaticClass(),
 		OutError);
 	if (!EquipmentSlotBlueprint
 		|| !CharacterAttributesWidgetBuilder::BuildEquipmentSlotTree(EquipmentSlotBlueprint, OutError)
-		|| !CharacterAttributesWidgetBuilder::CompileWidgetBlueprint(
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
 			EquipmentSlotBlueprint,
 			TEXT("WBP_EquipmentSlot"),
 			OutError)
@@ -824,14 +730,14 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 		return false;
 	}
 
-	UWidgetBlueprint* AttributeRowBlueprint = CharacterAttributesWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* AttributeRowBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_AttributeRow"),
 		UCharacterAttributeRowWidget::StaticClass(),
 		OutError);
 	if (!AttributeRowBlueprint
 		|| !CharacterAttributesWidgetBuilder::BuildAttributeRowTree(AttributeRowBlueprint, OutError)
-		|| !CharacterAttributesWidgetBuilder::CompileWidgetBlueprint(
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
 			AttributeRowBlueprint,
 			TEXT("WBP_AttributeRow"),
 			OutError)
@@ -845,7 +751,7 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 		return false;
 	}
 
-	UWidgetBlueprint* MenuBlueprint = CharacterAttributesWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* MenuBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_CharacterAttributesMenu"),
 		UCharacterAttributesMenuWidget::StaticClass(),
@@ -857,7 +763,7 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 			AttributeRowBlueprint,
 			Textures,
 			OutError)
-		|| !CharacterAttributesWidgetBuilder::CompileWidgetBlueprint(
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
 			MenuBlueprint,
 			TEXT("WBP_CharacterAttributesMenu"),
 			OutError))
@@ -865,19 +771,9 @@ bool UCharacterAttributesWidgetBuilderLibrary::BuildCharacterAttributesWidgetsAt
 		return false;
 	}
 
-	TArray<UPackage*> PackagesToSave;
-	PackagesToSave.Add(EquipmentSlotBlueprint->GetOutermost());
-	PackagesToSave.Add(AttributeRowBlueprint->GetOutermost());
-	PackagesToSave.Add(MenuBlueprint->GetOutermost());
-	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, false))
-	{
-		OutError = FString::Printf(TEXT("Could not save character attributes Widget Blueprints under: %s"), *AssetDirectory);
-		return false;
-	}
-
-	return true;
-#else
-	OutError = TEXT("Character attributes Widget Builder is only available in Unreal Editor builds.");
-	return false;
-#endif
+	return EscapeWidgetBuilderUtils::SaveAssetPackages(
+		{ EquipmentSlotBlueprint, AttributeRowBlueprint, MenuBlueprint },
+		AssetDirectory,
+		CharacterAttributesWidgetBuilder::ContextLabel,
+		OutError);
 }

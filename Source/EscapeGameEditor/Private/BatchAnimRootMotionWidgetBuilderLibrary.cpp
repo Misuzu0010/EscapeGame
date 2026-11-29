@@ -1,15 +1,14 @@
 #include "BatchAnimRootMotionWidgetBuilderLibrary.h"
 
-#if WITH_EDITOR
 #include "BatchAnimRootMotionEditorWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
-#include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Components/CheckBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "WidgetBlueprint.h"
@@ -73,9 +72,3 @@ bool UBatchAnimRootMotionWidgetBuilderLibrary::BuildBatchAnimRootMotionWidget(UW
 		&& WidgetBlueprint->WidgetTree->FindWidget(TEXT("ForceRootLockValue")) != nullptr
 		&& WidgetBlueprint->WidgetTree->FindWidget(TEXT("UseNormalizedRootMotionScaleValue")) != nullptr;
 }
-#else
-bool UBatchAnimRootMotionWidgetBuilderLibrary::BuildBatchAnimRootMotionWidget(UWidgetBlueprint* WidgetBlueprint)
-{
-	return false;
-}
-#endif

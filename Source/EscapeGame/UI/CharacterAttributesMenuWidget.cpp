@@ -1,4 +1,4 @@
-#include "EditorTools/CharacterAttributesMenuWidget.h"
+#include "UI/CharacterAttributesMenuWidget.h"
 
 #include "Combat/GAS/EscapeAttributeSet.h"
 

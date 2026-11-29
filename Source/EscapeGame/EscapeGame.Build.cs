@@ -18,50 +18,29 @@ public class EscapeGame : ModuleRules
 			"AIModule",
 			"UMG",
 			"SlateCore",
-			"Slate",
 			"Niagara",
-			"NiagaraCore",
-			"NiagaraShader",
-			"VectorVM",
 			"GameplayTags",
 			"GameplayAbilities",
-			"GameplayTasks",
+			"GameplayTasks"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"AnimGraphRuntime",
+			"Slate",
 			"Json",
 			"JsonUtilities"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] {
-			"RenderCore",
-			"RHI",
-			"Projects",
-			"AnimGraphRuntime"
-		});
-
-		if (Target.bBuildEditor == true)
-		{
-			PrivateDependencyModuleNames.AddRange(new string[] {
-				"Blutility",
-				"EditorScriptingUtilities",
-				"NiagaraEditor",
-				"UnrealEd",
-				"AssetTools",
-				"AssetRegistry",
-				"ContentBrowser",
-				"DesktopPlatform",
-				"UMGEditor"
-			});
-		}
-
 		PublicIncludePaths.AddRange(new string[] {
 			"EscapeGame",
 			"EscapeGame/AI",
+			"EscapeGame/Camera",
 			"EscapeGame/Character",
 			"EscapeGame/Character/Animation",
 			"EscapeGame/Character/Components",
 			"EscapeGame/Combat",
 			"EscapeGame/Core",
 			"EscapeGame/Dialogue",
-			"EscapeGame/EditorTools",
 			"EscapeGame/Interaction",
 			"EscapeGame/Interfaces",
 			"EscapeGame/Inventory",

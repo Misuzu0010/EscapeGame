@@ -1,6 +1,5 @@
 #include "QuestJournalWidgetBuilderLibrary.h"
 
-#include "AssetToolsModule.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
@@ -13,17 +12,16 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/Texture2D.h"
-#include "FileHelpers.h"
-#include "IAssetTools.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Misc/PackageName.h"
+#include "EscapeWidgetBlueprintBuilderUtils.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Styling/SlateTypes.h"
 #include "UI/QuestTrackerWidget.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintFactory.h"
 
 namespace QuestJournalWidgetBuilder
 {
+	const TCHAR* ContextLabel = TEXT("QuestJournal");
+
 	constexpr float ReferenceWidth = 2048.0f;
 	constexpr float ReferenceHeight = 1152.0f;
 	constexpr float HalfReferenceWidth = ReferenceWidth * 0.5f;
@@ -108,149 +106,32 @@ namespace QuestJournalWidgetBuilder
 		return true;
 	}
 
-	UTexture2D* LoadRequiredTexture(const TCHAR* ObjectPath, FString& OutError)
-	{
-		UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, ObjectPath);
-		if (!Texture)
-		{
-			OutError = FString::Printf(
-				TEXT("Required QuestJournal texture is missing: %s"),
-				ObjectPath);
-		}
-		return Texture;
-	}
-
 	bool LoadRequiredTextures(FQuestJournalTextures& OutTextures, FString& OutError)
 	{
-		OutTextures.Menu = LoadRequiredTexture(MenuTexturePath, OutError);
-		if (!OutTextures.Menu
-			|| !ValidateTextureSize(
-				OutTextures.Menu,
-				ReferenceWidth,
-				ReferenceHeight,
-				MenuTexturePath,
-				OutError))
+		auto LoadAndValidate = [&OutError](const TCHAR* Path, const float ExpectedW, const float ExpectedH) -> UTexture2D*
 		{
-			return false;
-		}
+			UTexture2D* Texture = EscapeWidgetBuilderUtils::LoadRequiredTexture(Path, OutError, ContextLabel);
+			if (!Texture || !ValidateTextureSize(Texture, ExpectedW, ExpectedH, Path, OutError))
+			{
+				return nullptr;
+			}
+			return Texture;
+		};
 
-		OutTextures.Panel = LoadRequiredTexture(PanelTexturePath, OutError);
-		if (!OutTextures.Panel
-			|| !ValidateTextureSize(
-				OutTextures.Panel,
-				PanelWidth,
-				PanelHeight,
-				PanelTexturePath,
-				OutError))
-		{
-			return false;
-		}
-
-		OutTextures.Sidebar = LoadRequiredTexture(SidebarTexturePath, OutError);
-		if (!OutTextures.Sidebar
-			|| !ValidateTextureSize(
-				OutTextures.Sidebar,
-				SidebarWidth,
-				SidebarHeight,
-				SidebarTexturePath,
-				OutError))
-		{
-			return false;
-		}
-
-		OutTextures.SidebarSub = LoadRequiredTexture(SidebarSubTexturePath, OutError);
-		if (!OutTextures.SidebarSub
-			|| !ValidateTextureSize(
-				OutTextures.SidebarSub,
-				SidebarSubWidth,
-				SidebarSubHeight,
-				SidebarSubTexturePath,
-				OutError))
-		{
-			return false;
-		}
-
-		OutTextures.MissionNormal = LoadRequiredTexture(MissionNormalTexturePath, OutError);
-		if (!OutTextures.MissionNormal
-			|| !ValidateTextureSize(
-				OutTextures.MissionNormal,
-				MissionNormalWidth,
-				MissionNormalHeight,
-				MissionNormalTexturePath,
-				OutError))
-		{
-			return false;
-		}
-
-		OutTextures.MissionHover = LoadRequiredTexture(MissionHoverTexturePath, OutError);
-		if (!OutTextures.MissionHover
-			|| !ValidateTextureSize(
-				OutTextures.MissionHover,
-				MissionHoverWidth,
-				MissionHoverHeight,
-				MissionHoverTexturePath,
-				OutError))
-		{
-			return false;
-		}
-
-		OutTextures.MissionSelected = LoadRequiredTexture(MissionSelectedTexturePath, OutError);
-		return OutTextures.MissionSelected
-			&& ValidateTextureSize(
-				OutTextures.MissionSelected,
-				MissionSelectedWidth,
-				MissionSelectedHeight,
-				MissionSelectedTexturePath,
-				OutError);
-	}
-
-	UWidgetBlueprint* LoadOrCreateWidgetBlueprint(
-		const FString& AssetDirectory,
-		const FString& AssetName,
-		UClass* ParentClass,
-		FString& OutError)
-	{
-		const FString ObjectPath = FString::Printf(
-			TEXT("%s/%s.%s"),
-			*AssetDirectory,
-			*AssetName,
-			*AssetName);
-		UWidgetBlueprint* Blueprint = LoadObject<UWidgetBlueprint>(nullptr, *ObjectPath);
-		if (!Blueprint)
-		{
-			UWidgetBlueprintFactory* Factory = NewObject<UWidgetBlueprintFactory>();
-			Factory->ParentClass = ParentClass;
-
-			IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-			Blueprint = Cast<UWidgetBlueprint>(AssetTools.CreateAsset(
-				AssetName,
-				AssetDirectory,
-				UWidgetBlueprint::StaticClass(),
-				Factory));
-		}
-
-		if (!Blueprint)
-		{
-			OutError = FString::Printf(
-				TEXT("Could not create QuestJournal Widget Blueprint: %s"),
-				*ObjectPath);
-			return nullptr;
-		}
-
-		if (Blueprint->ParentClass != ParentClass)
-		{
-			const FString ActualParentName = Blueprint->ParentClass
-				? Blueprint->ParentClass->GetPathName()
-				: TEXT("None");
-			OutError = FString::Printf(
-				TEXT("QuestJournal Widget Blueprint has an incompatible parent class: %s (expected: %s, actual: %s)"),
-				*ObjectPath,
-				*ParentClass->GetPathName(),
-				*ActualParentName);
-			return nullptr;
-		}
-
-		return Blueprint;
+		OutTextures.Menu = LoadAndValidate(MenuTexturePath, ReferenceWidth, ReferenceHeight);
+		if (!OutTextures.Menu) return false;
+		OutTextures.Panel = LoadAndValidate(PanelTexturePath, PanelWidth, PanelHeight);
+		if (!OutTextures.Panel) return false;
+		OutTextures.Sidebar = LoadAndValidate(SidebarTexturePath, SidebarWidth, SidebarHeight);
+		if (!OutTextures.Sidebar) return false;
+		OutTextures.SidebarSub = LoadAndValidate(SidebarSubTexturePath, SidebarSubWidth, SidebarSubHeight);
+		if (!OutTextures.SidebarSub) return false;
+		OutTextures.MissionNormal = LoadAndValidate(MissionNormalTexturePath, MissionNormalWidth, MissionNormalHeight);
+		if (!OutTextures.MissionNormal) return false;
+		OutTextures.MissionHover = LoadAndValidate(MissionHoverTexturePath, MissionHoverWidth, MissionHoverHeight);
+		if (!OutTextures.MissionHover) return false;
+		OutTextures.MissionSelected = LoadAndValidate(MissionSelectedTexturePath, MissionSelectedWidth, MissionSelectedHeight);
+		return OutTextures.MissionSelected != nullptr;
 	}
 
 	UImage* MakeImage(
@@ -263,15 +144,6 @@ namespace QuestJournalWidgetBuilder
 		Image->bIsVariable = bIsVariable;
 		Image->SetBrushFromTexture(Texture, true);
 		return Image;
-	}
-
-	FSlateBrush MakeTextureBrush(UTexture2D* Texture, const FVector2D ImageSize)
-	{
-		FSlateBrush Brush;
-		Brush.DrawAs = ESlateBrushDrawType::Image;
-		Brush.SetResourceObject(Texture);
-		Brush.SetImageSize(ImageSize);
-		return Brush;
 	}
 
 	UTextBlock* MakeText(
@@ -297,30 +169,8 @@ namespace QuestJournalWidgetBuilder
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
 		Button->bIsVariable = true;
-
-		FButtonStyle Style = Button->GetStyle();
-		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Disabled.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Button->SetStyle(Style);
+		Button->SetStyle(EscapeWidgetBuilderUtils::MakeTransparentButtonStyle(false));
 		return Button;
-	}
-
-	UCanvasPanelSlot* AddToCanvas(
-		UCanvasPanel* Canvas,
-		UWidget* Widget,
-		const FVector2D Position,
-		const FVector2D Size,
-		const int32 ZOrder)
-	{
-		UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Widget);
-		Slot->SetAnchors(FAnchors(0.0f));
-		Slot->SetAlignment(FVector2D::ZeroVector);
-		Slot->SetPosition(Position);
-		Slot->SetSize(Size);
-		Slot->SetZOrder(ZOrder);
-		return Slot;
 	}
 
 	bool BuildQuestListRowTree(
@@ -337,9 +187,7 @@ namespace QuestJournalWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		USizeBox* Root = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
@@ -372,7 +220,7 @@ namespace QuestJournalWidgetBuilder
 			TEXT("Image_NormalBackground"),
 			Textures.MissionNormal,
 			true);
-		AddToCanvas(Canvas, NormalBackground, NormalPosition, NormalSize, 0);
+		EscapeWidgetBuilderUtils::AddToCanvas(Canvas, NormalBackground, NormalPosition, NormalSize, 0);
 
 		UImage* HoverBackground = MakeImage(
 			WidgetTree,
@@ -380,7 +228,7 @@ namespace QuestJournalWidgetBuilder
 			Textures.MissionHover,
 			true);
 		HoverBackground->SetVisibility(ESlateVisibility::Collapsed);
-		AddToCanvas(Canvas, HoverBackground, HoverPosition, HoverSize, 1);
+		EscapeWidgetBuilderUtils::AddToCanvas(Canvas, HoverBackground, HoverPosition, HoverSize, 1);
 
 		UImage* SelectedBackground = MakeImage(
 			WidgetTree,
@@ -388,9 +236,9 @@ namespace QuestJournalWidgetBuilder
 			Textures.MissionSelected,
 			true);
 		SelectedBackground->SetVisibility(ESlateVisibility::Collapsed);
-		AddToCanvas(Canvas, SelectedBackground, FVector2D::ZeroVector, SelectedSize, 2);
+		EscapeWidgetBuilderUtils::AddToCanvas(Canvas, SelectedBackground, FVector2D::ZeroVector, SelectedSize, 2);
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			MakeTransparentButton(WidgetTree, TEXT("Button_SelectQuest")),
 			FVector2D::ZeroVector,
@@ -409,12 +257,12 @@ namespace QuestJournalWidgetBuilder
 			TEXT("CanvasPanel_QuestTextContent"));
 		TextContent->bIsVariable = true;
 		TextContent->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-		AddToCanvas(Canvas, TextContent, ContentPosition, ContentSize, 4);
+		EscapeWidgetBuilderUtils::AddToCanvas(Canvas, TextContent, ContentPosition, ContentSize, 4);
 
 		UVerticalBox* TextBox = WidgetTree->ConstructWidget<UVerticalBox>(
 			UVerticalBox::StaticClass(),
 			TEXT("VerticalBox_QuestText"));
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			TextContent,
 			TextBox,
 			FVector2D::ZeroVector,
@@ -430,6 +278,8 @@ namespace QuestJournalWidgetBuilder
 			TEXT("Text_QuestDescription"),
 			18,
 			true));
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 
@@ -450,9 +300,7 @@ namespace QuestJournalWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		USizeBox* DisplayRoot = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
@@ -480,13 +328,13 @@ namespace QuestJournalWidgetBuilder
 			TEXT("CanvasPanel_QuestJournalMaster"));
 		MasterRoot->SetContent(MasterCanvas);
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			MasterCanvas,
 			MakeImage(WidgetTree, TEXT("Image_MenuBackground"), Textures.Menu),
 			FVector2D::ZeroVector,
 			FVector2D(ReferenceWidth, ReferenceHeight),
 			0);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			MasterCanvas,
 			MakeImage(WidgetTree, TEXT("Image_LeftPanel"), Textures.Panel),
 			LeftPanelPosition,
@@ -509,8 +357,8 @@ namespace QuestJournalWidgetBuilder
 		const FVector2D ThumbImageSize(
 			Textures.SidebarSub->GetSizeX(),
 			Textures.SidebarSub->GetSizeY());
-		const FSlateBrush TrackBrush = MakeTextureBrush(Textures.Sidebar, TrackImageSize);
-		const FSlateBrush ThumbBrush = MakeTextureBrush(Textures.SidebarSub, ThumbImageSize);
+		const FSlateBrush TrackBrush = EscapeWidgetBuilderUtils::MakeTextureBrushWithSize(Textures.Sidebar, TrackImageSize);
+		const FSlateBrush ThumbBrush = EscapeWidgetBuilderUtils::MakeTextureBrushWithSize(Textures.SidebarSub, ThumbImageSize);
 		FSlateBrush NoDrawBrush;
 		NoDrawBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
 		FScrollBarStyle ScrollBarStyle = FScrollBarStyle::GetDefault();
@@ -525,7 +373,7 @@ namespace QuestJournalWidgetBuilder
 		QuestListScroll->SetWidgetBarStyle(ScrollBarStyle);
 		QuestListScroll->SetScrollbarThickness(ThumbImageSize);
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			MasterCanvas,
 			QuestListScroll,
 			LeftPanelPosition,
@@ -548,12 +396,14 @@ namespace QuestJournalWidgetBuilder
 			return false;
 		}
 		Tracker->bIsVariable = true;
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			MasterCanvas,
 			Tracker,
 			TrackerPosition,
 			FVector2D(TrackerWidth, TrackerHeight),
 			2);
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 }
@@ -576,12 +426,11 @@ bool UQuestJournalWidgetBuilderLibrary::BuildQuestJournalWidgetAtPath(
 	FString& OutError)
 {
 	OutError.Reset();
-	if (!FPackageName::IsValidLongPackageName(AssetDirectory)
-		|| !AssetDirectory.StartsWith(TEXT("/Game/")))
+	if (!EscapeWidgetBuilderUtils::ValidateGameAssetDirectory(
+		AssetDirectory,
+		QuestJournalWidgetBuilder::ContextLabel,
+		OutError))
 	{
-		OutError = FString::Printf(
-			TEXT("Invalid QuestJournal asset directory: %s"),
-			*AssetDirectory);
 		return false;
 	}
 
@@ -611,59 +460,50 @@ bool UQuestJournalWidgetBuilderLibrary::BuildQuestJournalWidgetAtPath(
 		return false;
 	}
 
-	UWidgetBlueprint* RowBlueprint = QuestJournalWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* RowBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_QuestListRow"),
 		UUserWidget::StaticClass(),
-		OutError);
+		OutError,
+		EscapeWidgetBuilderUtils::EParentMismatchPolicy::Reject,
+		TEXT("QuestJournal Widget Blueprint"));
 	if (!RowBlueprint
 		|| !QuestJournalWidgetBuilder::BuildQuestListRowTree(
 			RowBlueprint,
 			Textures,
+			OutError)
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
+			RowBlueprint,
+			TEXT("WBP_QuestListRow"),
 			OutError))
 	{
 		return false;
 	}
 
-	FKismetEditorUtilities::CompileBlueprint(RowBlueprint);
-	if (!RowBlueprint->GeneratedClass || RowBlueprint->Status == BS_Error)
-	{
-		OutError = TEXT("WBP_QuestListRow failed to compile.");
-		return false;
-	}
-
-	UWidgetBlueprint* JournalBlueprint = QuestJournalWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* JournalBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_QuestJournal"),
 		UUserWidget::StaticClass(),
-		OutError);
+		OutError,
+		EscapeWidgetBuilderUtils::EParentMismatchPolicy::Reject,
+		TEXT("QuestJournal Widget Blueprint"));
 	if (!JournalBlueprint
 		|| !QuestJournalWidgetBuilder::BuildQuestJournalTree(
 			JournalBlueprint,
 			Textures,
 			TrackerBlueprint->GeneratedClass,
+			OutError)
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
+			JournalBlueprint,
+			TEXT("WBP_QuestJournal"),
 			OutError))
 	{
 		return false;
 	}
 
-	FKismetEditorUtilities::CompileBlueprint(JournalBlueprint);
-	if (!JournalBlueprint->GeneratedClass || JournalBlueprint->Status == BS_Error)
-	{
-		OutError = TEXT("WBP_QuestJournal failed to compile.");
-		return false;
-	}
-
-	TArray<UPackage*> PackagesToSave;
-	PackagesToSave.Add(RowBlueprint->GetOutermost());
-	PackagesToSave.Add(JournalBlueprint->GetOutermost());
-	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, false))
-	{
-		OutError = FString::Printf(
-			TEXT("Could not save QuestJournal Widget Blueprints under: %s"),
-			*AssetDirectory);
-		return false;
-	}
-
-	return true;
+	return EscapeWidgetBuilderUtils::SaveAssetPackages(
+		{ RowBlueprint, JournalBlueprint },
+		AssetDirectory,
+		QuestJournalWidgetBuilder::ContextLabel,
+		OutError);
 }

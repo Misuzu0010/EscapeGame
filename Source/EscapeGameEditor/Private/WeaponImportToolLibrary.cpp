@@ -1,30 +1,127 @@
-#include "EditorTools/WeaponImportToolLibrary.h"
+#include "WeaponImportToolLibrary.h"
 
-#include "Core/EscapeGameplayTags.h"
-#include "Combat/WeaponDefinition.h"
-#include "HAL/FileManager.h"
-#include "Misc/PackageName.h"
-#include "Misc/Paths.h"
-
-#if WITH_EDITOR
 #include "AssetImportTask.h"
-#include "AssetToolsModule.h"
-#include "FileHelpers.h"
-#include "IAssetTools.h"
-#include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Combat/WeaponDefinition.h"
+#include "Core/EscapeGameplayTags.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "FileHelpers.h"
+#include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionTextureSample.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "UObject/Package.h"
-#endif
 
 namespace WeaponImportTool
 {
-#if WITH_EDITOR
+	/** 武器链式导入的事务守卫：全程追踪新建资产对象，未显式 Commit 则统一回滚清理。 */
+	struct FWeaponImportTransaction
+	{
+		/** 本次导入链中新创建的全部资产对象弱引用列表。 */
+		TArray<TWeakObjectPtr<UObject>> CreatedAssets;
+
+		/** 事务是否已全部构建并落盘保存成功。 */
+		bool bCommitted = false;
+
+		void TrackAsset(UObject* Asset)
+		{
+			if (Asset)
+			{
+				CreatedAssets.AddUnique(TWeakObjectPtr<UObject>(Asset));
+			}
+		}
+
+		void TrackAssets(const TArray<UObject*>& Assets)
+		{
+			for (UObject* Asset : Assets)
+			{
+				TrackAsset(Asset);
+			}
+		}
+
+		void Commit()
+		{
+			bCommitted = true;
+		}
+
+		void Rollback(FWeaponImportResult* OutResult = nullptr)
+		{
+			if (bCommitted || CreatedAssets.IsEmpty())
+			{
+				return;
+			}
+
+			TArray<UObject*> ValidAssets;
+			ValidAssets.Reserve(CreatedAssets.Num());
+			for (const TWeakObjectPtr<UObject>& WeakAsset : CreatedAssets)
+			{
+				if (UObject* Asset = WeakAsset.Get())
+				{
+					ValidAssets.AddUnique(Asset);
+				}
+			}
+
+			int32 RolledBackCount = 0;
+			TSet<UPackage*> PackagesToClean;
+			for (UObject* Asset : ValidAssets)
+			{
+				if (UPackage* Package = Asset->GetOutermost())
+				{
+					PackagesToClean.Add(Package);
+				}
+
+				// 必须先于清除 RF_Public|RF_Standalone 通知 AssetRegistry 移除记录，避免下次 CreateUniqueAssetName 生成 _1 后缀。
+				FAssetRegistryModule::AssetDeleted(Asset);
+
+				// 移除公开/独立标记并迁入瞬态包，立即释放原包名占位并交由 GC 回收。
+				Asset->ClearFlags(RF_Public | RF_Standalone);
+				Asset->SetFlags(RF_Transient);
+				Asset->Rename(
+					nullptr,
+					GetTransientPackage(),
+					REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional | REN_ForceNoResetLoaders);
+				Asset->MarkAsGarbage();
+				++RolledBackCount;
+			}
+
+			// 清理未落盘临时包的脏标记与占位状态，杜绝半成品脏包残留。
+			for (UPackage* Package : PackagesToClean)
+			{
+				if (Package && Package != GetTransientPackage())
+				{
+					Package->SetDirtyFlag(false);
+					Package->ClearFlags(RF_Public | RF_Standalone);
+					Package->SetFlags(RF_Transient);
+					Package->MarkAsGarbage();
+				}
+			}
+
+			CreatedAssets.Reset();
+
+			if (OutResult)
+			{
+				OutResult->StaticMeshObjectPath.Reset();
+				OutResult->MaterialObjectPath.Reset();
+				OutResult->WeaponDefinitionObjectPath.Reset();
+				OutResult->AddMessage(FString::Printf(
+					TEXT("Rolled back %d uncommitted weapon import asset(s) after failure."),
+					RolledBackCount));
+			}
+		}
+
+		~FWeaponImportTransaction()
+		{
+			Rollback(nullptr);
+		}
+	};
+
 	FString BuildAssetPackageName(const FString& DestinationPath, const FString& AssetName)
 	{
 		return DestinationPath / AssetName;
@@ -70,13 +167,19 @@ namespace WeaponImportTool
 		return true;
 	}
 
-	UObject* ImportSingleAsset(const FString& Filename, const FString& DestinationPath, FWeaponImportResult& Result, const UClass* ExpectedClass = nullptr)
+	UObject* ImportSingleAsset(
+		const FString& Filename,
+		const FString& DestinationPath,
+		FWeaponImportResult& Result,
+		TArray<UObject*>& OutImportedAssets,
+		const UClass* ExpectedClass = nullptr)
 	{
 		UAssetImportTask* ImportTask = NewObject<UAssetImportTask>();
 		ImportTask->Filename = Filename;
 		ImportTask->DestinationPath = DestinationPath;
 		ImportTask->bAutomated = true;
 		ImportTask->bReplaceExisting = false;
+		// 全程禁止单步自动落盘，待整条武器导入链全部成功后再统一保存。
 		ImportTask->bSave = false;
 
 		TArray<UAssetImportTask*> Tasks;
@@ -93,6 +196,7 @@ namespace WeaponImportTool
 		}
 
 		UObject* FirstImportedObject = nullptr;
+		UObject* MatchedObject = nullptr;
 		for (const FString& ImportedObjectPath : ImportTask->ImportedObjectPaths)
 		{
 			UObject* ImportedObject = LoadObject<UObject>(nullptr, *ImportedObjectPath);
@@ -101,21 +205,26 @@ namespace WeaponImportTool
 				continue;
 			}
 
+			OutImportedAssets.AddUnique(ImportedObject);
+
 			if (!FirstImportedObject)
 			{
 				FirstImportedObject = ImportedObject;
 			}
 
-			if (!ExpectedClass || ImportedObject->IsA(ExpectedClass))
+			if (!MatchedObject && (!ExpectedClass || ImportedObject->IsA(ExpectedClass)))
 			{
-				return ImportedObject;
+				MatchedObject = ImportedObject;
 			}
 		}
 
 		if (ExpectedClass)
 		{
-			Result.AddMessage(FString::Printf(TEXT("Imported asset did not match expected class %s: %s"), *ExpectedClass->GetName(), *Filename));
-			return nullptr;
+			if (!MatchedObject)
+			{
+				Result.AddMessage(FString::Printf(TEXT("Imported asset did not match expected class %s: %s"), *ExpectedClass->GetName(), *Filename));
+			}
+			return MatchedObject;
 		}
 
 		if (!FirstImportedObject)
@@ -130,6 +239,7 @@ namespace WeaponImportTool
 		const FString& DestinationPath,
 		const FString& AssetBaseName,
 		UTexture2D* DiffuseTexture,
+		FWeaponImportTransaction& Transaction,
 		FWeaponImportResult& Result
 	)
 	{
@@ -172,6 +282,8 @@ namespace WeaponImportTool
 			Result.AddMessage(FString::Printf(TEXT("Material create failed: %s"), *MaterialName));
 			return nullptr;
 		}
+
+		Transaction.TrackAsset(Material);
 
 		UMaterialExpressionTextureSample* TextureSample =
 			NewObject<UMaterialExpressionTextureSample>(Material);
@@ -232,6 +344,7 @@ namespace WeaponImportTool
 		FName AttachSocketName,
 		FName TraceStartSocketName,
 		FName TraceEndSocketName,
+		FWeaponImportTransaction& Transaction,
 		FWeaponImportResult& Result
 	)
 	{
@@ -275,6 +388,8 @@ namespace WeaponImportTool
 			return nullptr;
 		}
 
+		Transaction.TrackAsset(WeaponDefinition);
+
 		WeaponDefinition->WeaponMesh = ImportedMesh;
 		WeaponDefinition->AttachSocketName = AttachSocketName;
 		WeaponDefinition->TraceStartSocketName = TraceStartSocketName;
@@ -308,7 +423,6 @@ namespace WeaponImportTool
 
 		ImportedMesh->MarkPackageDirty();
 	}
-#endif
 
 	bool IsValidGameDestinationPath(const FString& DestinationPath)
 	{
@@ -416,42 +530,68 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 
 	const FString LightmapTextureFile = WeaponImportTool::FindFirstTextureByKeyword(SourceFolder, TEXT("Lightmap"));
 
-#if WITH_EDITOR
+	WeaponImportTool::FWeaponImportTransaction Transaction;
 	UTexture2D* ImportedLightmapTexture = nullptr;
 
-	UObject* ImportedMeshObject = WeaponImportTool::ImportSingleAsset(ObjFile, DestinationPath, Result, UStaticMesh::StaticClass());
+	TArray<UObject*> MeshImportedObjects;
+	UObject* ImportedMeshObject = WeaponImportTool::ImportSingleAsset(
+		ObjFile,
+		DestinationPath,
+		Result,
+		MeshImportedObjects,
+		UStaticMesh::StaticClass());
+	Transaction.TrackAssets(MeshImportedObjects);
+
 	UStaticMesh* ImportedMesh = Cast<UStaticMesh>(ImportedMeshObject);
 	if (!ImportedMesh)
 	{
 		Result.AddMessage(TEXT("OBJ did not import as Static Mesh."));
+		Transaction.Rollback(&Result);
 		return Result;
 	}
 
-	UObject* ImportedDiffuseObject = WeaponImportTool::ImportSingleAsset(DiffuseTextureFile, DestinationPath, Result, UTexture2D::StaticClass());
+	TArray<UObject*> DiffuseImportedObjects;
+	UObject* ImportedDiffuseObject = WeaponImportTool::ImportSingleAsset(
+		DiffuseTextureFile,
+		DestinationPath,
+		Result,
+		DiffuseImportedObjects,
+		UTexture2D::StaticClass());
+	Transaction.TrackAssets(DiffuseImportedObjects);
+
 	UTexture2D* DiffuseTexture = Cast<UTexture2D>(ImportedDiffuseObject);
 	if (!DiffuseTexture)
 	{
 		Result.AddMessage(TEXT("Diffuse texture did not import as Texture2D."));
+		Transaction.Rollback(&Result);
 		return Result;
 	}
 
 	if (!LightmapTextureFile.IsEmpty())
 	{
+		WeaponImportTool::FWeaponImportTransaction LightmapTransaction;
 		FWeaponImportResult LightmapResult;
+		TArray<UObject*> LightmapImportedObjects;
 		UObject* ImportedLightmapObject = WeaponImportTool::ImportSingleAsset(
 			LightmapTextureFile,
 			DestinationPath,
 			LightmapResult,
+			LightmapImportedObjects,
 			UTexture2D::StaticClass()
 		);
+		LightmapTransaction.TrackAssets(LightmapImportedObjects);
 
 		ImportedLightmapTexture = Cast<UTexture2D>(ImportedLightmapObject);
 		if (ImportedLightmapTexture)
 		{
+			Transaction.TrackAssets(LightmapImportedObjects);
+			LightmapTransaction.Commit();
 			Result.AddMessage(FString::Printf(TEXT("Imported optional Lightmap Texture: %s"), *ImportedLightmapTexture->GetPathName()));
 		}
 		else
 		{
+			// 可选 Lightmap 导入失败或类型不匹配时立即清理其副产物，不影响主流程继续。
+			LightmapTransaction.Rollback();
 			const FString LightmapMessage = LightmapResult.Messages.Num() > 0 ?
 				WeaponImportTool::JoinMessages(LightmapResult.Messages) :
 				TEXT("import returned no Texture2D");
@@ -463,11 +603,13 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 		DestinationPath,
 		AssetBaseName,
 		DiffuseTexture,
+		Transaction,
 		Result
 	);
 
 	if (!Material)
 	{
+		Transaction.Rollback(&Result);
 		return Result;
 	}
 
@@ -481,11 +623,13 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 		AttachSocketName,
 		TraceStartSocketName,
 		TraceEndSocketName,
+		Transaction,
 		Result
 	);
 
 	if (!WeaponDefinition)
 	{
+		Transaction.Rollback(&Result);
 		return Result;
 	}
 
@@ -515,19 +659,12 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 
 	if (!WeaponImportTool::SaveDirtyPackagesForAssets(AssetsToSave, Result))
 	{
+		Transaction.Rollback(&Result);
 		return Result;
 	}
 
+	Transaction.Commit();
 	Result.bSucceeded = true;
 	Result.AddMessage(TEXT("Weapon import complete. Check Static Mesh sockets and assign DA_Weapon_* to DefaultWeaponDefinition."));
-	return Result;
-#else
-	(void)AttachSocketName;
-	(void)TraceStartSocketName;
-	(void)TraceEndSocketName;
-	(void)LightmapTextureFile;
-	Result.AddMessage(TEXT("Weapon import tool can only run in UE Editor."));
-#endif
-
 	return Result;
 }

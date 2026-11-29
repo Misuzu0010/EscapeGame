@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 #include "UObject/Class.h"
@@ -14,7 +14,7 @@ bool FCharacterAttributesWidgetBuilderContractTest::RunTest(const FString& Param
 {
 	UClass* BuilderClass = FindObject<UClass>(
 		nullptr,
-		TEXT("/Script/EscapeGame.CharacterAttributesWidgetBuilderLibrary"));
+		TEXT("/Script/EscapeGameEditor.CharacterAttributesWidgetBuilderLibrary"));
 	TestNotNull(TEXT("Character attributes Widget Builder class is registered"), BuilderClass);
 
 	if (BuilderClass)

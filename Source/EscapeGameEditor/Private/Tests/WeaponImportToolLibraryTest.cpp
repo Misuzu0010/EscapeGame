@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
-#include "EditorTools/WeaponImportToolLibrary.h"
+#include "WeaponImportToolLibrary.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FWeaponImportToolInvalidSourceTest,

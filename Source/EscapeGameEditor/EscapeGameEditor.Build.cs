@@ -16,10 +16,13 @@ public class EscapeGameEditor : ModuleRules
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
+			"AssetRegistry",
 			"AssetTools",
 			"DesktopPlatform",
+			"EditorScriptingUtilities",
 			"EscapeGame",
 			"GameplayAbilities",
+			"GameplayTags",
 			"InputCore", // 数值编辑控件的键盘处理需要链接 EKeys。
 			"PythonScriptPlugin",
 			"PropertyEditor",
