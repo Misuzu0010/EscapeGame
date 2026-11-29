@@ -1,8 +1,10 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Dialogue/EscapeDialogueTypes.h"
+#include "Dialogue/EscapeQuestTypes.h"
 
 #include "QuestJournalWidget.generated.h"
 
@@ -30,17 +32,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void InitializeQuestJournal(UDialogueQuestSubsystem* NewQuestSubsystem);
 
-	/** 显示常驻的 Journal；只有缓存为脏时才重建任务行。 */
+	/** 显示常驻的 Journal；只有缓存为脏时才刷新任务行池。 */
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void ShowQuestJournal();
 
-	/** 使用 Collapsed 隐藏 Journal，保留动态任务行、快照缓存和 Subsystem 委托。 */
+	/** 使用 Collapsed 隐藏 Journal，保留动态任务行池、快照缓存和 Subsystem 委托。 */
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void HideQuestJournal();
 
 	/**
-	 * 从 Subsystem 获取最新快照，完成过滤、排序、动态行重建和选择恢复。
-	 * 这是完整重建入口，不应该在 Tick 中调用。
+	 * 从 Subsystem 获取最新快照，完成过滤、排序、池化行复用和选择恢复。
+	 * 这是完整刷新入口，不应该在 Tick 中调用。
 	 */
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void RefreshQuestJournal();
@@ -51,18 +53,18 @@ public:
 
 	/**
 	 * UI 层向外发送的追踪命令。
-	 * 规则层 SetTrackedQuest 由开发者实现后，应消费本事件并执行合法性校验；UI 不直接写 TrackedGameplayTag。
+	 * 规则层 SetTrackedQuest 消费本事件并执行合法性校验；UI 不直接写 TrackedGameplayTag。
 	 */
 	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务请求事件"))
 	FOnQuestJournalTrackRequested OnTrackQuestRequested;
 
 protected:
-	/** Widget 真正退出生命周期时解绑所有外部委托；普通关闭使用 Collapsed，不会走这里。 */
+	/** Widget 真正退出生命周期时解绑子系统、右栏 Tracker 及池内所有任务行委托。 */
 	virtual void NativeDestruct() override;
 
 	/**
 	 * WBP_QuestJournal 左栏中的动态任务容器。
-	 * 每次完整刷新先 ClearChildren，再按排序后的显示快照创建 WBP_QuestRow。
+	 * 通过 QuestRows 池化复用 WBP_QuestRow，多余行折叠并重置显示。
 	 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UVerticalBox> VerticalBox_QuestList;
@@ -97,7 +99,7 @@ private:
 	/** 从当前 Subsystem 解绑任务变化事件，并清空弱引用。 */
 	void UnbindQuestSubsystem();
 
-	/** 列表重建后按“旧选择 -> 全局追踪 -> 第一项”的顺序恢复有效选择。 */
+	/** 列表刷新后按“旧选择 -> 全局追踪 -> 第一项”的顺序恢复有效选择。 */
 	void RestoreSelection();
 
 	/** 应用新的选择 ID，同时更新所有任务行的选中视觉和右栏预览。 */
@@ -109,7 +111,6 @@ private:
 	/** 在当前 UI 快照缓存中按稳定 QuestID 查找任务；不直接访问 QuestRuntimeMap。 */
 	const FQuestDisplayData* FindCachedQuestData(FGameplayTag QuestID) const;
 
-
 	/**
 	 * 任务数据源的弱引用。
 	 * Journal 不拥有 GameInstanceSubsystem；使用弱引用可在外部生命周期结束后安全判空。
@@ -117,14 +118,14 @@ private:
 	TWeakObjectPtr<UDialogueQuestSubsystem> QuestSubsystem;
 
 	/**
-	 * 本次成功创建的动态任务行实例。
-	 * UPROPERTY 保证 GC 能追踪这些 UObject；数组用于按 QuestID 更新选中视觉。
+	 * 池化复用的动态任务行实例列表。
+	 * UPROPERTY 保证 GC 能追踪这些 UObject；超出可见任务数的行设为 Collapsed 并重置状态。
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UQuestListRowWidget>> QuestRows;
 
 	/**
-	 * 当前已经成功生成任务行的显示快照。
+	 * 当前所有可见任务行的显示快照缓存（仅包含本轮可见任务）。
 	 * 它只是 UI 缓存，不是任务真相；任务真相始终位于 UDialogueQuestSubsystem。
 	 */
 	TArray<FQuestDisplayData> CachedQuestList;
@@ -136,8 +137,8 @@ private:
 	FGameplayTag SelectedQuestID;
 
 	/**
-	 * true 表示 Subsystem 在上次重建后发生了任务变化，或某个任务行创建失败需要重试。
-	 * Journal 关闭时只设置该标记；下次打开才进行完整重建。
+	 * true 表示 Subsystem 在上次刷新后发生了任务变化，或某个任务行创建失败需要重试。
+	 * Journal 关闭时只设置该标记；下次打开才进行完整刷新。
 	 */
 	bool bQuestListDirty = true;
 

@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Dialogue/EscapeDialogueTypes.h"
+#include "Dialogue/EscapeQuestTypes.h"
 
 #include "QuestObjectiveRowWidget.generated.h"
 

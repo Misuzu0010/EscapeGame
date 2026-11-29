@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
-#include "Dialogue/EscapeDialogueTypes.h"
+#include "Dialogue/EscapeDialogueRuntimeTypes.h"
 #include "EscapeDialogueSaveGame.generated.h"
 
 // 对话与任务系统的存档对象。
@@ -49,4 +49,8 @@ public:
 	// 主要用于存档列表显示和调试。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save", meta = (DisplayName = "存档时间"))
 	FDateTime SaveTimestamp;
+
+	// 保存时 HUD 当前追踪的任务标识；读档时经任务状态校验后恢复，若任务已进入终态或无效则置空。
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Save", meta = (DisplayName = "当前追踪任务标识"))
+	FGameplayTag TrackedQuestID;
 };
