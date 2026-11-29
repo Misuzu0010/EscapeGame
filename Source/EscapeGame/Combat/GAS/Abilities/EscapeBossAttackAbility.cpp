@@ -1,23 +1,27 @@
 #include "Combat/GAS/Abilities/EscapeBossAttackAbility.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "AIController.h"
+#include "Animation/AnimMontage.h"
+#include "BehaviorTree/BlackboardComponent.h"
+#include "Combat/Attack/EscapeAttackHitResolver.h"
+#include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
-#include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/GAS/EscapeCombatTraceLibrary.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Interfaces/EscapeCombatDamageable.h"
-#include "AbilitySystemInterface.h"
-#include "AIController.h"
-#include "BehaviorTree/BlackboardComponent.h"
 
 UEscapeBossAttackAbility::UEscapeBossAttackAbility()
 {
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_BossAttack);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_BossAttack);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
+}
+
+void UEscapeBossAttackAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, AttackMontage);
 }
 
 void UEscapeBossAttackAbility::ActivateAbility(
@@ -26,6 +30,10 @@ void UEscapeBossAttackAbility::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
+	bAttackTraceWindowActive = false;
+	AttackWindowSegmentIndex = 0;
+	EndActiveWindowAttack();
+
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
 	if (!ActorInfo || !ASC || AttackMontage.IsNull())
 	{
@@ -33,7 +41,7 @@ void UEscapeBossAttackAbility::ActivateAbility(
 		return;
 	}
 
-	UAnimMontage* Montage = AttackMontage.LoadSynchronous();
+	UAnimMontage* Montage = ResolvePreloadedMontage(AttackMontage);
 	if (!Montage)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Boss Attack 激活失败：Montage 加载失败。"));
@@ -45,8 +53,7 @@ void UEscapeBossAttackAbility::ActivateAbility(
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatTraceRequested);
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowEnd);
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, Montage, FMath::Max(0.1f, PlayRate));
+	MontageTask = CreateAbilityMontageTask(Montage, FMath::Max(0.1f, PlayRate), NAME_None, true, 1.f, 0.f, true);
 	if (!MontageTask)
 	{
 		UnbindCombatDelegates();
@@ -59,22 +66,25 @@ void UEscapeBossAttackAbility::ActivateAbility(
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeBossAttackAbility::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeBossAttackAbility::HandleMontageCancelled);
 	MontageTask->ReadyForActivation();
+	if (IsActive() && !IsEndingEscapeAbility())
+	{
+		// 统一同步 Boss 仲裁器主状态，使硬控抢占与行为树闭环完全同构。
+		NotifyArbiterAbilityActivated(EMasterCombatState::Attacking);
+	}
 }
 
-void UEscapeBossAttackAbility::EndAbility(
+void UEscapeBossAttackAbility::OnEscapeAbilityEnd(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
+	bAttackTraceWindowActive = false;
 	UnbindCombatDelegates();
-	if (MontageTask)
-	{
-		MontageTask->EndTask();
-		MontageTask = nullptr;
-	}
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	EndActiveWindowAttack();
+	// 走基类 TaskOwnerEnded 停播路径，修复旧 EndTask() 跳过 Montage 停播的缺陷。
+	StopAbilityMontageTask(MontageTask);
 }
 
 void UEscapeBossAttackAbility::UnbindCombatDelegates()
@@ -87,9 +97,33 @@ void UEscapeBossAttackAbility::UnbindCombatDelegates()
 	}
 }
 
+UEscapeAttackRuntimeComponent* UEscapeBossAttackAbility::GetBossAttackRuntime() const
+{
+	AActor* BossActor = GetEscapeAvatarActor();
+	return BossActor ? BossActor->FindComponentByClass<UEscapeAttackRuntimeComponent>() : nullptr;
+}
+
+void UEscapeBossAttackAbility::EndActiveWindowAttack()
+{
+	if (ActiveWindowAttackHandle.IsValid())
+	{
+		if (UEscapeAttackRuntimeComponent* Runtime = GetBossAttackRuntime())
+		{
+			Runtime->EndAttack(ActiveWindowAttackHandle);
+		}
+		ActiveWindowAttackHandle = FEscapeAttackHandle();
+	}
+}
+
 void UEscapeBossAttackAbility::HandleCombatWindowBegin(FGameplayTag WindowTag)
 {
-	bAttackTraceWindowActive = WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace;
+	// 仅响应 AttackTrace 窗口，避免同蒙太奇中的其他窗口（如霸体/取消窗）将判定开关误覆写为 false。
+	if (WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace)
+	{
+		bAttackTraceWindowActive = true;
+		EndActiveWindowAttack();
+		++AttackWindowSegmentIndex;
+	}
 }
 
 void UEscapeBossAttackAbility::HandleCombatWindowEnd(FGameplayTag WindowTag)
@@ -97,22 +131,26 @@ void UEscapeBossAttackAbility::HandleCombatWindowEnd(FGameplayTag WindowTag)
 	if (WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace)
 	{
 		bAttackTraceWindowActive = false;
+		EndActiveWindowAttack();
 	}
 }
 
 void UEscapeBossAttackAbility::HandleMontageCompleted()
 {
-	if (CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
 }
 
-void UEscapeBossAttackAbility::HandleMontageBlendOut() {}
+void UEscapeBossAttackAbility::HandleMontageBlendOut()
+{
+	NotifyArbiterBlendOut();
+}
 
 void UEscapeBossAttackAbility::HandleMontageInterrupted()
 {
-	if (CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
@@ -120,7 +158,7 @@ void UEscapeBossAttackAbility::HandleMontageInterrupted()
 
 void UEscapeBossAttackAbility::HandleMontageCancelled()
 {
-	if (CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
@@ -128,12 +166,12 @@ void UEscapeBossAttackAbility::HandleMontageCancelled()
 
 void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone)
 {
-	if (!bAttackTraceWindowActive)
+	if (!IsActive() || IsEndingEscapeAbility() || !bAttackTraceWindowActive)
 	{
 		return;
 	}
 
-	// 攻击目标来自行为树维护的黑板键，Ability 本身不参与目标选择决策。
+	// 攻击目标来自行为树维护的黑板键，保留 AN_CombatTrace 作为现存 Boss 蒙太奇的候选喂入器。
 	AActor* BossActor = GetEscapeAvatarActor();
 	APawn* BossPawn = Cast<APawn>(BossActor);
 	AAIController* AIController = BossPawn ? Cast<AAIController>(BossPawn->GetController()) : nullptr;
@@ -147,12 +185,8 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		return;
 	}
 
-	IAbilitySystemInterface* TargetInterface = Cast<IAbilitySystemInterface>(TargetActor);
-	UEscapeAbilitySystemComponent* TargetASC = TargetInterface
-		? Cast<UEscapeAbilitySystemComponent>(TargetInterface->GetAbilitySystemComponent())
-		: nullptr;
 	UEscapeAbilitySystemComponent* OwnerASC = GetEscapeAbilitySystemComponent();
-	if (!OwnerASC || !TargetASC)
+	if (!OwnerASC)
 	{
 		return;
 	}
@@ -204,48 +238,41 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		return;
 	}
 
-	// 距离、角度与 Sweep 均确认命中后才允许弹反，避免攻击尚未碰到目标就触发成功。
-	if (TargetASC->TryHandleIncomingAttack(BossActor, EscapeGameplayTags::Ability_Combat_BossAttack))
+	FEscapeAttackContext Context;
+	Context.Attacker = BossActor;
+	Context.DamageCauser = BossActor;
+	Context.SourceASC = OwnerASC;
+	Context.ActionTag = AbilityTag;
+	Context.IncomingAttackTag = EscapeGameplayTags::Ability_Combat_BossAttack;
+	Context.DamageMultiplier = DamageMultiplier;
+	Context.PostureDamage = PostureDamage;
+	Context.HitSize = HitSize;
+	Context.bRestrictToTarget = true;
+	Context.RestrictedTarget = TargetActor;
+
+	// 优先走统一 UEscapeAttackRuntimeComponent -> FEscapeAttackHitResolver 结算管线（含去重、防友伤、弹反与受击反应）。
+	if (UEscapeAttackRuntimeComponent* Runtime = GetBossAttackRuntime())
+	{
+		if (!ActiveWindowAttackHandle.IsValid())
+		{
+			ActiveWindowAttackHandle = Runtime->CreateAttack(Context, AttackWindowSegmentIndex);
+		}
+		if (ActiveWindowAttackHandle.IsValid())
+		{
+			Runtime->SubmitDirectHitCandidate(ActiveWindowAttackHandle, TargetHit);
+			return;
+		}
+	}
+
+	// 兼容极简测试 Pawn（无 AttackRuntimeComp 时仍直接走唯一 FEscapeAttackHitResolver 结算）。
+	if (UEscapeAttackRuntimeComponent::AreCombatActorsFriendly(BossActor, TargetActor))
 	{
 		return;
 	}
-
-	// 根据 Effect 前后属性差构造实际结果，兼容无敌、Clamp 和零剩余架势等情况。
-	const UEscapeAttributeSet* TargetAttributes = TargetASC->GetSet<UEscapeAttributeSet>();
-	const float OldHealth = TargetAttributes ? TargetAttributes->GetHealth() : 0.f;
-	const float OldPosture = TargetAttributes ? TargetAttributes->GetPosture() : 0.f;
-	if (OwnerASC->ApplyAttackEffectToTarget(TargetASC, DamageMultiplier, PostureDamage, 0.f) && TargetAttributes)
+	FEscapeAttackCandidate Candidate;
+	Candidate.Hit = TargetHit;
+	FEscapeAttackHitResolver::Resolve(Context, Candidate, [this]()
 	{
-		const float ActualHealthDamage = FMath::Max(0.f, OldHealth - TargetAttributes->GetHealth());
-		const float ActualPostureDamage = FMath::Max(0.f, OldPosture - TargetAttributes->GetPosture());
-		if (ActualHealthDamage <= 0.f && ActualPostureDamage <= 0.f)
-		{
-			return;
-		}
-
-		FEscapeCombatHitResolvedData HitData;
-		HitData.TargetActor = TargetActor;
-		HitData.ActionTag = AbilityTag;
-		HitData.DamageResult.bApplied = ActualHealthDamage > 0.f;
-		HitData.DamageResult.ActualDamage = ActualHealthDamage;
-		HitData.DamageResult.bKilled = TargetAttributes->GetHealth() <= 0.f && OldHealth > 0.f;
-		HitData.DamageResult.ActualPostureDamage = ActualPostureDamage;
-		HitData.DamageResult.bPostureDamageApplied = ActualPostureDamage > 0.f;
-
-		FCombatDamageContext DamageContext;
-		DamageContext.DamageMultiplier = DamageMultiplier;
-		DamageContext.PostureDamageValue = PostureDamage;
-		DamageContext.InstigatorActor = BossActor;
-		DamageContext.TargetActor = TargetActor;
-		DamageContext.ActionTag = AbilityTag;
-		DamageContext.HitSize = HitSize;
-		DamageContext.HitLocation = TargetHit.ImpactPoint;
-		DamageContext.HitResult = TargetHit;
-		if (DamageContext.HitLocation.IsNearlyZero())
-		{
-			DamageContext.HitLocation = TargetActor->GetActorLocation();
-		}
-		IEscapeCombatDamageable::Execute_RequestDamageReaction(TargetActor, DamageContext, HitData.DamageResult);
-		OwnerASC->NotifyCombatHitResolved(HitData);
-	}
+		return IsValid(this) && IsActive() && !IsEndingEscapeAbility() && bAttackTraceWindowActive;
+	});
 }

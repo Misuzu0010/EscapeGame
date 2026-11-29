@@ -22,26 +22,40 @@ UCombatEncounterDirector::UCombatEncounterDirector()
 void UCombatEncounterDirector::BeginPlay()
 {
 	Super::BeginPlay();
+	// 遭遇进度计时器改为在 StartEncounter 时按需启动，避免未开战关卡常驻轮询。
+}
 
+void UCombatEncounterDirector::StartProgressMonitoring()
+{
 	if (UWorld* World = GetWorld())
 	{
-		// 用低频计时器代替组件 Tick，集中检查波次清场和 Boss 阶段阈值。
-		World->GetTimerManager().SetTimer(
-			ProgressTimerHandle,
-			this,
-			&UCombatEncounterDirector::CheckEncounterProgress,
-			0.25f,
-			true);
+		if (!World->GetTimerManager().IsTimerActive(ProgressTimerHandle))
+		{
+			World->GetTimerManager().SetTimer(
+				ProgressTimerHandle,
+				this,
+				&UCombatEncounterDirector::CheckEncounterProgress,
+				0.25f,
+				true);
+		}
+	}
+}
+
+void UCombatEncounterDirector::StopProgressMonitoring()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ProgressTimerHandle);
 	}
 }
 
 void UCombatEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	SyncPlayerEncounterCombatThreat(false);
+	StopProgressMonitoring();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
-		World->GetTimerManager().ClearTimer(ProgressTimerHandle);
 		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
 	}
 	bWaveSpawningInProgress = false;
@@ -56,11 +70,13 @@ void UCombatEncounterDirector::StartEncounter()
 	CurrentWaveIndex = INDEX_NONE;
 	bBossPhase3Triggered = false;
 	SetPhase(ECombatEncounterPhase::Phase1_Waves);
+	StartProgressMonitoring();
 	StartNextWave();
 }
 
 void UCombatEncounterDirector::ResetEncounter()
 {
+	StopProgressMonitoring();
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
@@ -75,6 +91,7 @@ void UCombatEncounterDirector::ResetEncounter()
 	CurrentWaveIndex = INDEX_NONE;
 	bBossPhase3Triggered = false;
 	SetPhase(ECombatEncounterPhase::Completed);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -82,6 +99,7 @@ void UCombatEncounterDirector::ResetEncounter()
 			DebugSubsystem->UpdateEncounterState(TEXT("Completed"), INDEX_NONE, 0);
 		}
 	}
+#endif
 }
 
 void UCombatEncounterDirector::StartNextWave()
@@ -112,6 +130,7 @@ void UCombatEncounterDirector::StartNextWave()
 	// 先广播新波次，使 UI 和调试工具可在实际生成前重置显示。
 	OnWaveChanged.Broadcast(CurrentWaveIndex);
 
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -119,6 +138,7 @@ void UCombatEncounterDirector::StartNextWave()
 			DebugSubsystem->UpdateEncounterState(TEXT("Phase1_Waves"), CurrentWaveIndex, SpawnedWaveActors.Num());
 		}
 	}
+#endif
 	SpawnCurrentWave();
 }
 
@@ -202,14 +222,17 @@ void UCombatEncounterDirector::SpawnNextWaveActor()
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
 	}
 
+#if !UE_BUILD_SHIPPING
 	if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
 	{
 		DebugSubsystem->UpdateEncounterState(TEXT("Phase1_Waves"), CurrentWaveIndex, SpawnedWaveActors.Num());
 	}
+#endif
 }
 
 void UCombatEncounterDirector::CheckEncounterProgress()
 {
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -220,6 +243,7 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 				CountAliveWaveActors() + (IsValid(BossActor) ? 1 : 0));
 		}
 	}
+#endif
 
 	if (CurrentPhase == ECombatEncounterPhase::Phase1_Waves &&
 		!bWaveSpawningInProgress && !HasAliveWaveActors())
@@ -363,11 +387,13 @@ void UCombatEncounterDirector::EnterBossPhase3()
 			&UCombatEncounterDirector::FinishBossPhase3Transition,
 			FMath::Max(0.f, Phase3TransitionInvulnerabilityDuration),
 			false);
+#if !UE_BUILD_SHIPPING
 		// 一次性计时器在过渡时长结束后移除无敌并恢复 Boss Brain。
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
 		{
 			DebugSubsystem->RecordCombatEvent(TEXT("BossPhase3Transition"), BossActor, nullptr);
 		}
+#endif
 	}
 	OnBossPhaseTransition.Broadcast(BossActor);
 	SetPhase(ECombatEncounterPhase::Phase3_BossEnraged);
@@ -425,12 +451,18 @@ void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
 	}
 
 	CurrentPhase = NewPhase;
+	if (NewPhase == ECombatEncounterPhase::Completed)
+	{
+		// 遭遇进入终态后立即停止进度轮询计时器。
+		StopProgressMonitoring();
+	}
 	const bool bThreatActive =
 		NewPhase == ECombatEncounterPhase::Phase1_Waves ||
 		NewPhase == ECombatEncounterPhase::Phase2_Boss ||
 		NewPhase == ECombatEncounterPhase::Phase3_BossEnraged;
 	SyncPlayerEncounterCombatThreat(bThreatActive);
 	OnPhaseChanged.Broadcast(NewPhase);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -438,9 +470,10 @@ void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
 			DebugSubsystem->UpdateEncounterState(
 				UEnum::GetValueAsString(NewPhase),
 				CurrentWaveIndex,
-				SpawnedWaveActors.Num() + (IsValid(BossActor) ? 1 : 0));
+				CountAliveWaveActors() + (IsWaveActorAlive(BossActor) ? 1 : 0));
 		}
 	}
+#endif
 }
 
 bool UCombatEncounterDirector::HasAliveWaveActors() const
@@ -457,16 +490,24 @@ bool UCombatEncounterDirector::HasAliveWaveActors() const
 
 bool UCombatEncounterDirector::IsWaveActorAlive(AActor* Actor) const
 {
-	if (!IsValid(Actor))
+	if (!IsValid(Actor) || Actor->IsActorBeingDestroyed())
 	{
 		return false;
 	}
 
 	const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(Actor);
-	const UEscapeAbilitySystemComponent* ASC = AbilityInterface
-		? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
+	const UAbilitySystemComponent* ASC = AbilityInterface
+		? AbilityInterface->GetAbilitySystemComponent()
 		: nullptr;
-	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
+	if (!ASC)
+	{
+		return true;
+	}
+	if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead))
+	{
+		return false;
+	}
+	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	return !Attributes || Attributes->GetHealth() > 0.f;
 }
 

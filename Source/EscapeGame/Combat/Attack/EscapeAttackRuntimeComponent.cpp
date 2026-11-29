@@ -1,17 +1,138 @@
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 
+#include "AI/AICharacter_1.h"
+#include "AIController.h"
 #include "Combat/Attack/EscapeAttackDetector.h"
-#include "Combat/Attack/EscapeMeleeWeaponDetector.h"
 #include "Combat/Attack/EscapeAttackHitResolver.h"
+#include "Combat/Attack/EscapeMeleeWeaponDetector.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "GameFramework/Pawn.h"
+#include "GenericTeamAgentInterface.h"
 #include "Interfaces/EscapeCombatDamageable.h"
 #include "UObject/StrongObjectPtr.h"
 
 UEscapeAttackRuntimeComponent::UEscapeAttackRuntimeComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	PrimaryComponentTick.bStartWithTickEnabled = true;
+	// 默认关闭 Tick，仅在至少存在一个活跃检测窗口时按需开启，消除非攻击态空转。
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
+}
+
+bool UEscapeAttackRuntimeComponent::AreCombatActorsFriendly(const AActor* Attacker, const AActor* Target)
+{
+	if (!IsValid(Attacker) || !IsValid(Target))
+	{
+		return false;
+	}
+	if (Attacker == Target)
+	{
+		return true;
+	}
+
+	// 1. 优先尊重标准 UE 阵营接口（Actor 或其 Controller 实现 IGenericTeamAgentInterface）。
+	const IGenericTeamAgentInterface* AttackerTeam = Cast<IGenericTeamAgentInterface>(Attacker);
+	if (!AttackerTeam)
+	{
+		if (const APawn* AttackerPawn = Cast<APawn>(Attacker))
+		{
+			AttackerTeam = Cast<IGenericTeamAgentInterface>(AttackerPawn->GetController());
+		}
+	}
+	if (AttackerTeam)
+	{
+		const ETeamAttitude::Type Attitude = AttackerTeam->GetTeamAttitudeTowards(*Target);
+		if (Attitude == ETeamAttitude::Friendly)
+		{
+			return true;
+		}
+		if (Attitude == ETeamAttitude::Hostile)
+		{
+			return false;
+		}
+	}
+
+	// 2. 默认玩家/敌方阵营兜底：阻止玩家间或 AI 敌人间友军误伤；无阵营测试夹具 Actor 默认允许命中。
+	const APawn* AttackerPawn = Cast<APawn>(Attacker);
+	const APawn* TargetPawn = Cast<APawn>(Target);
+	if (!AttackerPawn || !TargetPawn)
+	{
+		return false;
+	}
+
+	const bool bAttackerIsPlayer = AttackerPawn->IsPlayerControlled();
+	const bool bTargetIsPlayer = TargetPawn->IsPlayerControlled();
+	if (bAttackerIsPlayer && bTargetIsPlayer)
+	{
+		return true;
+	}
+
+	const bool bAttackerIsEnemy = !bAttackerIsPlayer &&
+		(AttackerPawn->IsA<AAICharacter_1>() || Cast<AAIController>(AttackerPawn->GetController()) != nullptr);
+	const bool bTargetIsEnemy = !bTargetIsPlayer &&
+		(TargetPawn->IsA<AAICharacter_1>() || Cast<AAIController>(TargetPawn->GetController()) != nullptr);
+	return bAttackerIsEnemy && bTargetIsEnemy;
+}
+
+void UEscapeAttackRuntimeComponent::UpdateTickState()
+{
+	bool bNeedsTick = false;
+	if (!bEndingPlay)
+	{
+		for (const auto& Pair : ActiveAttacks)
+		{
+			const UEscapeAttackInstance* Instance = Pair.Value.Get();
+			if (IsValid(Instance) && Instance->Detector && Instance->Detector->IsDetectionActive())
+			{
+				bNeedsTick = true;
+				break;
+			}
+		}
+	}
+	if (IsComponentTickEnabled() != bNeedsTick)
+	{
+		SetComponentTickEnabled(bNeedsTick);
+	}
+}
+
+UEscapeMeleeWeaponDetector* UEscapeAttackRuntimeComponent::AcquireMeleeDetector()
+{
+	while (!PooledMeleeDetectors.IsEmpty())
+	{
+		UEscapeMeleeWeaponDetector* Candidate = PooledMeleeDetectors.Pop(EAllowShrinking::No).Get();
+		if (IsValid(Candidate) && Candidate->GetOuter() == this && !Candidate->IsDetectionActive())
+		{
+			return Candidate;
+		}
+	}
+	return NewObject<UEscapeMeleeWeaponDetector>(this);
+}
+
+void UEscapeAttackRuntimeComponent::ReleaseDetectorToPool(TObjectPtr<UEscapeAttackDetector>& DetectorSlot)
+{
+	UEscapeAttackDetector* Detector = DetectorSlot.Get();
+	DetectorSlot = nullptr;
+	if (!IsValid(Detector))
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UEscapeAttackDetector> Guard(Detector);
+	if (Detector->IsDetectionActive())
+	{
+		Detector->StopDetection();
+	}
+
+	if (!bEndingPlay && Detector->GetOuter() == this && !Detector->IsDetectionActive())
+	{
+		if (UEscapeMeleeWeaponDetector* MeleeDetector = Cast<UEscapeMeleeWeaponDetector>(Detector))
+		{
+			if (PooledMeleeDetectors.Num() < MaxPooledMeleeDetectors && !PooledMeleeDetectors.Contains(MeleeDetector))
+			{
+				PooledMeleeDetectors.Add(MeleeDetector);
+			}
+		}
+	}
 }
 
 void UEscapeAttackRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -35,6 +156,7 @@ void UEscapeAttackRuntimeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 			Instance->Detector->TickDetection(DeltaTime);
 		}
 	}
+	UpdateTickState();
 }
 
 FEscapeAttackHandle UEscapeAttackRuntimeComponent::CreateAttack(const FEscapeAttackContext& Context,
@@ -91,12 +213,26 @@ bool UEscapeAttackRuntimeComponent::BeginDetection(const FEscapeAttackHandle& Ha
 			return false;
 		}
 	}
+	if (Instance->Detector && Instance->Detector != Detector)
+	{
+		ReleaseDetectorToPool(Instance->Detector);
+	}
 	Instance->Detector = Detector;
 	const FEscapeAttackContext Snapshot = Instance->Context;
 	TStrongObjectPtr<UEscapeAttackDetector> DetectorGuard(Detector);
 	const bool bStarted = Detector->StartDetection(this, Snapshot);
+	if (!bStarted)
+	{
+		if (UEscapeAttackInstance* Current = FindAttack(Handle); Current && Current->Detector == Detector)
+		{
+			ReleaseDetectorToPool(Current->Detector);
+		}
+		UpdateTickState();
+		return false;
+	}
+	UpdateTickState();
 	// Start 内可以同步提交并取消攻击，不跨回调保存 Map 元素引用。
-	return bStarted && IsAttackActive(Handle) && FindAttack(Handle)->Detector == Detector;
+	return IsAttackActive(Handle) && FindAttack(Handle)->Detector == Detector;
 }
 
 bool UEscapeAttackRuntimeComponent::BeginMeleeWeaponDetection(const FEscapeAttackHandle& Handle,
@@ -107,25 +243,36 @@ bool UEscapeAttackRuntimeComponent::BeginMeleeWeaponDetection(const FEscapeAttac
 	{
 		return false;
 	}
-	UEscapeMeleeWeaponDetector* Detector = NewObject<UEscapeMeleeWeaponDetector>(this);
+	UEscapeMeleeWeaponDetector* Detector = AcquireMeleeDetector();
 	if (!Detector || !Detector->Configure(WeaponMesh, StartSocket, EndSocket, Radius,
 		MaxSampleSpacing, SoftQueryBudget))
 	{
+		if (Detector && !bEndingPlay && PooledMeleeDetectors.Num() < MaxPooledMeleeDetectors)
+		{
+			PooledMeleeDetectors.Add(Detector);
+		}
 		UE_LOG(LogTemp, Warning, TEXT("武器轨迹检测未启动：Mesh 或 Start/End Socket 配置无效。"));
 		return false;
 	}
-	return BeginDetection(Handle, Detector);
+	if (!BeginDetection(Handle, Detector))
+	{
+		if (!bEndingPlay && !Detector->IsDetectionActive() && PooledMeleeDetectors.Num() < MaxPooledMeleeDetectors &&
+			!PooledMeleeDetectors.Contains(Detector))
+		{
+			PooledMeleeDetectors.Add(Detector);
+		}
+		return false;
+	}
+	return true;
 }
 
 void UEscapeAttackRuntimeComponent::EndDetection(const FEscapeAttackHandle& Handle)
 {
 	if (UEscapeAttackInstance* Instance = FindAttack(Handle))
 	{
-		if (UEscapeAttackDetector* Detector = Instance->Detector)
-		{
-			Detector->StopDetection();
-		}
+		ReleaseDetectorToPool(Instance->Detector);
 	}
+	UpdateTickState();
 }
 
 void UEscapeAttackRuntimeComponent::EndAttack(const FEscapeAttackHandle& Handle)
@@ -136,11 +283,9 @@ void UEscapeAttackRuntimeComponent::EndAttack(const FEscapeAttackHandle& Handle)
 		ActiveAttacks.Remove(Handle.InstanceId);
 		Instance->OnResolved.Unbind();
 		Instance->TargetGate.Unbind();
-		if (Instance->Detector)
-		{
-			Instance->Detector->StopDetection();
-		}
+		ReleaseDetectorToPool(Instance->Detector);
 	}
+	UpdateTickState();
 }
 
 void UEscapeAttackRuntimeComponent::EndAllAttacks()
@@ -159,17 +304,16 @@ void UEscapeAttackRuntimeComponent::EndAllAttacks()
 	{
 		Pair.Value->OnResolved.Unbind();
 		Pair.Value->TargetGate.Unbind();
-		if (Pair.Value->Detector)
-		{
-			Pair.Value->Detector->StopDetection();
-		}
+		ReleaseDetectorToPool(Pair.Value->Detector);
 	}
+	UpdateTickState();
 }
 
 void UEscapeAttackRuntimeComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	bEndingPlay = true;
 	EndAllAttacks();
+	PooledMeleeDetectors.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -182,10 +326,34 @@ bool UEscapeAttackRuntimeComponent::IsCandidateActive(const FEscapeAttackCandida
 
 FEscapeAttackResult UEscapeAttackRuntimeComponent::SubmitAttackCandidate(const FEscapeAttackCandidate& Candidate)
 {
+	return ResolveCandidateInternal(Candidate, true);
+}
+
+FEscapeAttackResult UEscapeAttackRuntimeComponent::SubmitDirectHitCandidate(
+	const FEscapeAttackHandle& Handle,
+	const FHitResult& Hit)
+{
+	FEscapeAttackCandidate Candidate;
+	Candidate.Handle = Handle;
+	Candidate.Hit = Hit;
+	return ResolveCandidateInternal(Candidate, false);
+}
+
+FEscapeAttackResult UEscapeAttackRuntimeComponent::ResolveCandidateInternal(
+	const FEscapeAttackCandidate& Candidate,
+	bool bRequireActiveDetector)
+{
 	FEscapeAttackResult Result;
 	Result.Handle = Candidate.Handle;
 	Result.Target = Candidate.Hit.GetActor();
-	if (!IsCandidateActive(Candidate))
+	const auto IsStillActive = [this, &Candidate, bRequireActiveDetector]() -> bool
+	{
+		return IsValid(this) && (bRequireActiveDetector
+			? IsCandidateActive(Candidate)
+			: IsAttackActive(Candidate.Handle));
+	};
+
+	if (!IsStillActive())
 	{
 		Result.Resolution = EEscapeAttackResolution::Cancelled;
 		return Result;
@@ -198,6 +366,7 @@ FEscapeAttackResult UEscapeAttackRuntimeComponent::SubmitAttackCandidate(const F
 	Result.ActionTag = Context.ActionTag;
 	AActor* Target = Candidate.Hit.GetActor();
 	if (!IsValid(Target) || Target == Context.Attacker.Get() ||
+		AreCombatActorsFriendly(Context.Attacker.Get(), Target) ||
 		!Target->Implements<UEscapeCombatDamageable>() ||
 		(Context.bRestrictToTarget && Context.RestrictedTarget.Get() != Target))
 	{
@@ -216,15 +385,12 @@ FEscapeAttackResult UEscapeAttackRuntimeComponent::SubmitAttackCandidate(const F
 		Instance->SubmittedTargets.Remove(TargetKey);
 		return Result;
 	}
-	if (!IsCandidateActive(Candidate) || !IsValid(Target))
+	if (!IsStillActive() || !IsValid(Target))
 	{
 		Result.Resolution = EEscapeAttackResolution::Cancelled;
 		return Result;
 	}
-	Result = FEscapeAttackHitResolver::Resolve(Context, Candidate, [this, &Candidate]()
-	{
-		return IsValid(this) && IsCandidateActive(Candidate);
-	});
+	Result = FEscapeAttackHitResolver::Resolve(Context, Candidate, IsStillActive);
 	if (IsAttackActive(Candidate.Handle))
 	{
 		const FOnEscapeAttackResolved Callback = Instance->OnResolved;

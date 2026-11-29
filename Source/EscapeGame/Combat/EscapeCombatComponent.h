@@ -174,13 +174,13 @@ struct FAttackTraceInst
 	bool bHasLastTracePoints = false;
 
 	UPROPERTY()
-	FVector LastTraceStart;
+	FVector LastTraceStart = FVector::ZeroVector;
 
 	UPROPERTY()
-	FVector LastTraceEnd;
+	FVector LastTraceEnd = FVector::ZeroVector;
 
 	UPROPERTY()
-	FName ActiveDamageSourceBone;
+	FName ActiveDamageSourceBone = NAME_None;
 };
 
 
@@ -189,7 +189,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAttackHitSignature, FAttackHitPay
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnComboCountChangedSignature, int32, NewComboCount);
 
 
-UCLASS( ClassGroup=(Custom), meta=(BlueprintSpawnableComponent) )
+/** [已废弃兼容壳] 旧战斗组件已由 4 层 FSM + GAS + AttackRuntime 替代；仅保留类定义与反序列化字段兼容旧蓝图资产。 */
+UCLASS(ClassGroup = (Custom))
 class ESCAPEGAME_API UEscapeCombatComponent : public UActorComponent
 {
 	GENERATED_BODY()
@@ -213,7 +214,7 @@ public:
     FOnComboCountChangedSignature OnComboCountChanged;
 
 	UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Combat", meta = (DisplayName = "战斗窗口时长"))
-	float CombatWindow;
+	float CombatWindow = 0.25f;
 
 
     // ==========================================

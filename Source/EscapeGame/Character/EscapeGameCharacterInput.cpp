@@ -2,28 +2,14 @@
 
 #include "Character/EscapeGameCharacter.h"
 
-#include "Abilities/GameplayAbility.h"
 #include "Character/EscapeGamePlayerController.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Core/EscapeGame.h"
-#include "Core/EscapeGameplayTags.h"
 #include "EnhancedInputComponent.h"
-#include "Engine/World.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "InputActionValue.h"
-
-namespace
-{
-	bool IsCombatInputInterrupted(ECharacterState State)
-	{
-		return State == ECharacterState::Dead || State == ECharacterState::Stunned ||
-			State == ECharacterState::HitReact || State == ECharacterState::KnockDown ||
-			State == ECharacterState::Block;
-	}
-}
 
 void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
@@ -66,7 +52,7 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		Bind(LookAction, ETriggerEvent::Triggered, &ThisClass::Look);
 	}
 
-	// 魂系独立分键与架势模型：R1(轻击)、R2(独立重击)、L2(按住架势)、Dodge(即时闪避)、L1(弹反) 各自独立采样入队列。
+	// 魂系独立分键与架势模型：R1(轻击)、R2(独立重击)、L2(按住架势)、Dodge(即时闪避)、L1(弹反) 统一经 Layer 1 入队。
 	BindHeld(AttackAction, &ThisClass::Input_LightAttackPressed, &ThisClass::Input_LightAttackReleased);
 	BindHeld(HeavyAttackAction, &ThisClass::Input_HeavyAttackPressed, &ThisClass::Input_HeavyAttackReleased);
 	BindHeld(StanceAction, &ThisClass::Input_StancePressed, &ThisClass::Input_StanceReleased);
@@ -98,55 +84,25 @@ bool AEscapeGameCharacter::CanRouteGameplayInput() const
 
 bool AEscapeGameCharacter::CanRouteCombatInput() const
 {
-	if (!AbilitySystemComponent || !CanRouteGameplayInput() || AbilitySystemComponent->IsExecutionLocked())
+	if (!AbilitySystemComponent || !CombatArbiterComp || !ActionRequestComp ||
+		!CanRouteGameplayInput() || AbilitySystemComponent->IsExecutionLocked())
 	{
 		return false;
 	}
-	if (CombatArbiterComp)
-	{
-		const EMasterCombatState MasterState = CombatArbiterComp->GetMasterState();
-		// 仅绝对硬控(Dead/KnockDown/Stunned/Execution)直接拒收输入；常规 HitReact 允许收集 Dodge 脱出预输入。
-		return MasterState != EMasterCombatState::Dead &&
-			MasterState != EMasterCombatState::KnockDown &&
-			MasterState != EMasterCombatState::Stunned &&
-			MasterState != EMasterCombatState::Execution;
-	}
-	return !StateMachineComp || !IsCombatInputInterrupted(StateMachineComp->GetCurrentState());
-}
-
-bool AEscapeGameCharacter::CanResolveGroundAttack() const
-{
-	const UCharacterMovementComponent* Movement = GetCharacterMovement();
-	return Movement && Movement->IsMovingOnGround() && !bPressedJump;
-}
-
-void AEscapeGameCharacter::Input_AttackPressed()
-{
-	Input_LightAttackPressed();
-}
-
-void AEscapeGameCharacter::Input_AttackHeld()
-{
-	// 独立分键模式下不再使用按住 0.3s 判定。
-}
-
-void AEscapeGameCharacter::Input_AttackReleased()
-{
-	Input_LightAttackReleased();
+	const EMasterCombatState MasterState = CombatArbiterComp->GetMasterState();
+	// 仅绝对硬控(Dead/KnockDown/Stunned/Execution)直接拒收输入；常规 HitReact 允许收集 Dodge 脱出预输入。
+	return MasterState != EMasterCombatState::Dead &&
+		MasterState != EMasterCombatState::KnockDown &&
+		MasterState != EMasterCombatState::Stunned &&
+		MasterState != EMasterCombatState::Execution;
 }
 
 void AEscapeGameCharacter::Input_LightAttackPressed()
 {
-	if (!CanRouteCombatInput())
-	{
-		return;
-	}
-	if (ActionRequestComp && CombatArbiterComp)
+	if (CanRouteCombatInput())
 	{
 		ActionRequestComp->NotifyLightAttackPressed();
-		return;
 	}
-	SubmitLightAttackInput();
 }
 
 void AEscapeGameCharacter::Input_LightAttackReleased()
@@ -155,26 +111,13 @@ void AEscapeGameCharacter::Input_LightAttackReleased()
 	{
 		ActionRequestComp->NotifyLightAttackReleased();
 	}
-	CancelAttackInput();
 }
 
 void AEscapeGameCharacter::Input_HeavyAttackPressed()
 {
-	if (!CanRouteCombatInput())
-	{
-		return;
-	}
-	if (ActionRequestComp && CombatArbiterComp)
+	if (CanRouteCombatInput())
 	{
 		ActionRequestComp->NotifyHeavyAttackPressed();
-		return;
-	}
-	const FGameplayAbilitySpec* Spec = (AbilitySystemComponent && PowerAttackAbilityClass)
-		? AbilitySystemComponent->FindAbilitySpecFromClass(PowerAttackAbilityClass)
-		: nullptr;
-	if (Spec)
-	{
-		AbilitySystemComponent->TryActivateAbility(Spec->Handle);
 	}
 }
 
@@ -188,11 +131,7 @@ void AEscapeGameCharacter::Input_HeavyAttackReleased()
 
 void AEscapeGameCharacter::Input_StancePressed()
 {
-	if (!CanRouteCombatInput())
-	{
-		return;
-	}
-	if (ActionRequestComp)
+	if (CanRouteCombatInput())
 	{
 		ActionRequestComp->NotifyStancePressed();
 	}
@@ -206,21 +145,8 @@ void AEscapeGameCharacter::Input_StanceReleased()
 	}
 }
 
-void AEscapeGameCharacter::ResolveAttackPress(bool bReleased)
-{
-	// 已由独立分键 + UActionRequestComponent 替代，保留空实现避免旧绑定报错。
-}
-
-void AEscapeGameCharacter::CancelAttackInput()
-{
-	AttackPressState = EAttackPressState::Idle;
-	AttackHoldDeadline = 0.0;
-}
-
 void AEscapeGameCharacter::ResetGameplayInput()
 {
-	CancelAttackInput();
-	LastDodgeInputTime = -1.0;
 	ClearCameraRelativeMoveDirection();
 	if (ActionRequestComp)
 	{
@@ -251,12 +177,6 @@ void AEscapeGameCharacter::HandleInputStateChanged(ECharacterState NewState, ECh
 	if (NewState == ECharacterState::Dead && CombatTargetingComp)
 	{
 		CombatTargetingComp->ClearLock();
-	}
-
-	if (IsCombatInputInterrupted(NewState))
-	{
-		CancelAttackInput();
-		LastDodgeInputTime = -1.0;
 	}
 }
 
@@ -305,7 +225,7 @@ void AEscapeGameCharacter::Input_Interact(const FInputActionValue& Value)
 	if (InteractComp)
 	{
 		const bool bInteracted = InteractComp->TryInteract();
-		// 仅在交互成功且未切入模态对话UI时短暂占用交互护盾态，避免交互后同帧误挥刀。
+		// 仅在交互成功且未切入模态对话 UI 时短暂占用交互护盾态，避免交互后同帧误挥刀。
 		if (bInteracted && CanRouteGameplayInput() && CombatArbiterComp)
 		{
 			CombatArbiterComp->BeginInteractionState(0.2f);
@@ -323,30 +243,9 @@ void AEscapeGameCharacter::Input_InteractReleased()
 
 void AEscapeGameCharacter::Input_UseItem(const FInputActionValue& Value)
 {
-	if (!CanRouteCombatInput())
-	{
-		return;
-	}
-
-	const bool bIsPressed = Value.Get<bool>();
-	if (!bIsPressed)
-	{
-		return;
-	}
-
-	if (ActionRequestComp && CombatArbiterComp)
+	if (CanRouteCombatInput() && Value.Get<bool>())
 	{
 		ActionRequestComp->NotifyUseItemPressed();
-		return;
-	}
-
-	if (InventoryComp)
-	{
-		InventoryComp->UseItem(CurrentSelectedSlotIndex);
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("使用物品失败：InventoryComp 为空，Slot=%d。"), CurrentSelectedSlotIndex);
 	}
 }
 
@@ -358,51 +257,12 @@ void AEscapeGameCharacter::Input_UseItemReleased()
 	}
 }
 
-void AEscapeGameCharacter::SubmitLightAttackInput()
-{
-	if (!CanRouteCombatInput() || !AbilitySystemComponent)
-	{
-		return;
-	}
-	if (ActionRequestComp && CombatArbiterComp)
-	{
-		ActionRequestComp->SubmitAIActionRequest(ECombatActionRequest::LightAttack);
-		return;
-	}
-	FGameplayTagContainer LightComboTags;
-	LightComboTags.AddTag(EscapeGameplayTags::Ability_Combat_LightCombo);
-	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(LightComboTags, true))
-	{
-		AbilitySystemComponent->HandleLightComboInput();
-	}
-}
-
-void AEscapeGameCharacter::Input_Dodge()
-{
-	Input_DodgePressed();
-}
-
 void AEscapeGameCharacter::Input_DodgePressed()
 {
-	if (!CanRouteCombatInput())
+	if (CanRouteCombatInput())
 	{
-		return;
-	}
-	if (ActionRequestComp && CombatArbiterComp)
-	{
-		// 移除 0.28s 双击阻塞：单按即闪避（支持在闪避取消窗内连按派生翻滚）。
 		ActionRequestComp->NotifyDodgePressed();
-		return;
 	}
-
-	const UCharacterMovementComponent* Movement = GetCharacterMovement();
-	if (!Movement || !Movement->IsMovingOnGround() || bPressedJump || !AbilitySystemComponent)
-	{
-		return;
-	}
-	FGameplayTagContainer AbilityTags;
-	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Dodge);
-	AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true);
 }
 
 void AEscapeGameCharacter::Input_DodgeReleased()
@@ -413,28 +273,11 @@ void AEscapeGameCharacter::Input_DodgeReleased()
 	}
 }
 
-void AEscapeGameCharacter::Input_Parry()
-{
-	Input_ParryPressed();
-}
-
 void AEscapeGameCharacter::Input_ParryPressed()
 {
-	if (!CanRouteCombatInput())
-	{
-		return;
-	}
-	if (ActionRequestComp && CombatArbiterComp)
+	if (CanRouteCombatInput())
 	{
 		ActionRequestComp->NotifyParryPressed();
-		return;
-	}
-
-	if (AbilitySystemComponent)
-	{
-		FGameplayTagContainer AbilityTags;
-		AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Parry);
-		AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true);
 	}
 }
 
@@ -458,27 +301,9 @@ void AEscapeGameCharacter::Input_ToggleLockOn()
 
 void AEscapeGameCharacter::Input_Execution()
 {
-	if (!CanRouteCombatInput() || !CombatTargetingComp)
-	{
-		return;
-	}
-	if (ActionRequestComp && CombatArbiterComp)
+	if (CanRouteCombatInput() && CombatTargetingComp)
 	{
 		ActionRequestComp->NotifyExecutionPressed();
-		return;
-	}
-
-	AActor* TargetActor = CombatTargetingComp->GetCurrentTarget();
-	if (!TargetActor || !AbilitySystemComponent)
-	{
-		return;
-	}
-	AbilitySystemComponent->SetPendingExecutionTarget(TargetActor);
-	FGameplayTagContainer AbilityTags;
-	AbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Execution);
-	if (!AbilitySystemComponent->TryActivateAbilitiesByTag(AbilityTags, true))
-	{
-		AbilitySystemComponent->SetPendingExecutionTarget(nullptr);
 	}
 }
 

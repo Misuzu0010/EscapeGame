@@ -79,12 +79,78 @@ void AEscapeGamePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReas
 	OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandleCombatLockPawnChanged);
 	HandleCombatLockPawnChanged(GetPawn(), nullptr);
 	RemoveCombatLockMarker();
+
+	// 控制器销毁前对称解绑对话子系统委托，避免切图或重建控制器残留悬空回调。
+	if (DialogueSubsystem)
+	{
+		DialogueSubsystem->OnConversationStarted.RemoveDynamic(this, &AEscapeGamePlayerController::HandleDialogueConversationStarted);
+		DialogueSubsystem->OnConversationEnded.RemoveDynamic(this, &AEscapeGamePlayerController::HandleDialogueConversationEnded);
+		DialogueSubsystem = nullptr;
+	}
+
 	if (CombatDebugHUDInstance)
 	{
 		CombatDebugHUDInstance->RemoveFromParent();
 		CombatDebugHUDInstance = nullptr;
 	}
+	if (InventoryMenuInstance)
+	{
+		InventoryMenuInstance->RemoveFromParent();
+		InventoryMenuInstance = nullptr;
+	}
+	if (DialogueWidgetInstance)
+	{
+		DialogueWidgetInstance->RemoveFromParent();
+		DialogueWidgetInstance = nullptr;
+	}
+	if (QuestJournalWidgetInstance)
+	{
+		QuestJournalWidgetInstance->RemoveFromParent();
+		QuestJournalWidgetInstance = nullptr;
+	}
+	if (CharacterAttributesMenuInstance)
+	{
+		CharacterAttributesMenuInstance->OnCloseRequested.RemoveDynamic(
+			this, &AEscapeGamePlayerController::HandleCharacterAttributesMenuCloseRequested);
+		CharacterAttributesMenuInstance->RemoveFromParent();
+		CharacterAttributesMenuInstance = nullptr;
+	}
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->RemoveFromParent();
+		MobileControlsWidget = nullptr;
+	}
+	if (bModalGameplayInput)
+	{
+		bModalGameplayInput = false;
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+	}
+
 	Super::EndPlay(EndPlayReason);
+}
+
+void AEscapeGamePlayerController::HandleCombatLockPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
+{
+	// 相机锁定子模块仅维护 Targeting 与锁定标记；控制器本侧负责维护 UI/对话抢占所需的 Arbiter 委托。
+	BindCombatLockForPawn(PreviousPawn, NewPawn);
+
+	if (UCombatActionArbiterComponent* OldArbiter = BoundCombatArbiter.Get())
+	{
+		OldArbiter->OnPassivePreempted.RemoveDynamic(this, &ThisClass::HandlePawnPassivePreempted);
+		OldArbiter->OnCombatModeChanged.RemoveDynamic(this, &ThisClass::HandlePawnCombatModeChanged);
+	}
+	BoundCombatArbiter.Reset();
+
+	if (NewPawn)
+	{
+		if (UCombatActionArbiterComponent* NewArbiter = NewPawn->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			NewArbiter->OnPassivePreempted.AddUniqueDynamic(this, &ThisClass::HandlePawnPassivePreempted);
+			NewArbiter->OnCombatModeChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnCombatModeChanged);
+			BoundCombatArbiter = NewArbiter;
+		}
+	}
 }
 
 void AEscapeGamePlayerController::ToggleCombatDebugHUD()

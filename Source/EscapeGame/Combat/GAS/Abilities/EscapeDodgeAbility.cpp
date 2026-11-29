@@ -28,14 +28,33 @@ namespace
 
 UEscapeDodgeAbility::UEscapeDodgeAbility()
 {
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_Dodge);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_Dodge);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Dodging);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
+}
+
+void UEscapeDodgeAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, DodgeMontage);
+	AddPreloadMontagePath(OutPaths, DodgeForwardMontage);
+	AddPreloadMontagePath(OutPaths, DodgeForwardRightMontage);
+	AddPreloadMontagePath(OutPaths, DodgeRightMontage);
+	AddPreloadMontagePath(OutPaths, DodgeBackRightMontage);
+	AddPreloadMontagePath(OutPaths, DodgeBackwardMontage);
+	AddPreloadMontagePath(OutPaths, DodgeBackLeftMontage);
+	AddPreloadMontagePath(OutPaths, DodgeLeftMontage);
+	AddPreloadMontagePath(OutPaths, DodgeForwardLeftMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunForwardMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunForwardRightMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunRightMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunBackRightMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunBackwardMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunBackLeftMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunLeftMontage);
+	AddPreloadMontagePath(OutPaths, DodgeToRunForwardLeftMontage);
 }
 
 bool UEscapeDodgeAbility::CanActivateAbility(
@@ -88,7 +107,8 @@ void UEscapeDodgeAbility::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEndingDodge = false;
+	bPendingSprintAfterDodge = false;
+	PendingSprintComp.Reset();
 	bUsingDodgeToRunMontage = false;
 	bDodgeMontageCompleted = false;
 	bDodgeRunInputReleased = false;
@@ -126,7 +146,7 @@ void UEscapeDodgeAbility::ActivateAbility(
 	bUsingDodgeToRunMontage = bAllowSprintAfterDodge && !GetDodgeWorldInput(Character).IsNearlyZero();
 	const TSoftObjectPtr<UAnimMontage> SelectedDodgeMontage = bUsingDodgeToRunMontage
 		? SelectDirectionalRunTransition(Character) : SelectDirectionalDodgeMontage(Character);
-	UAnimMontage* Montage = SelectedDodgeMontage.LoadSynchronous();
+	UAnimMontage* Montage = ResolvePreloadedMontage(SelectedDodgeMontage);
 	if (!Montage)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：当前方向的 %s Montage 未配置或加载失败。"),
@@ -138,8 +158,7 @@ void UEscapeDodgeAbility::ActivateAbility(
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeDodgeAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeDodgeAbility::HandleCombatWindowEnd);
 
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
+	MontageTask = CreateAbilityMontageTask(Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
 	if (!MontageTask)
 	{
 		UnbindCombatDelegates();
@@ -157,7 +176,7 @@ void UEscapeDodgeAbility::ActivateAbility(
 	}
 
 	// 扣费的属性委托可能同步取消 Ability，不能再绑定或激活已清理的 Task。
-	if (!IsActive() || bEndingDodge || !MontageTask)
+	if (!IsActive() || IsEndingEscapeAbility() || !MontageTask)
 	{
 		return;
 	}
@@ -176,17 +195,14 @@ void UEscapeDodgeAbility::ActivateAbility(
 		AttackAbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Dodge);
 	}
 	ASC->CancelAbilities(&AttackAbilityTags, nullptr, this);
-	if (!IsActive() || bEndingDodge || !MontageTask)
+	if (!IsActive() || IsEndingEscapeAbility() || !MontageTask)
 	{
 		return;
 	}
 	MontageTask->ReadyForActivation();
-	if (IsActive() && !bEndingDodge && MontageTask)
+	if (IsActive() && !IsEndingEscapeAbility() && MontageTask)
 	{
-		if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyCombatAbilityActivated(this, EMasterCombatState::Dodging, AbilityTag);
-		}
+		NotifyArbiterAbilityActivated(EMasterCombatState::Dodging);
 		InitializeRunHandoff(Montage);
 	}
 }
@@ -260,7 +276,7 @@ void UEscapeDodgeAbility::ClearRunHandoff()
 
 void UEscapeDodgeAbility::UpdateRunHandoff()
 {
-	if (!IsActive() || bEndingDodge || !CurrentActorInfo || bDodgeRunInputReleased)
+	if (!IsActive() || IsEndingEscapeAbility() || !CurrentActorInfo || bDodgeRunInputReleased)
 	{
 		ClearRunHandoff();
 		return;
@@ -384,7 +400,7 @@ TSoftObjectPtr<UAnimMontage> UEscapeDodgeAbility::SelectDirectionalRunTransition
 
 void UEscapeDodgeAbility::NotifyMovementInputReleased()
 {
-	if (IsActive() && !bEndingDodge && bUsingDodgeToRunMontage)
+	if (IsActive() && !IsEndingEscapeAbility() && bUsingDodgeToRunMontage)
 	{
 		// Dodge_To_Run 包含完整闪避，不因松方向截断动作或无敌窗口，只作废后续接跑。
 		bDodgeRunInputReleased = true;
@@ -396,14 +412,9 @@ void UEscapeDodgeAbility::ClearMontageTask()
 {
 	if (MontageTask)
 	{
-		UAbilityTask_PlayMontageAndWait* Task = MontageTask;
-		MontageTask = nullptr;
-		Task->OnCompleted.RemoveDynamic(this, &UEscapeDodgeAbility::HandleMontageCompleted);
-		Task->OnBlendOut.RemoveDynamic(this, &UEscapeDodgeAbility::HandleMontageBlendOut);
-		Task->OnInterrupted.RemoveDynamic(this, &UEscapeDodgeAbility::HandleMontageInterrupted);
-		Task->OnCancelled.RemoveDynamic(this, &UEscapeDodgeAbility::HandleMontageCancelled);
 		if (bRunHandoffCommitted)
 		{
+			UAbilityTask_PlayMontageAndWait* Task = MontageTask;
 			UAnimInstance* Anim = CurrentActorInfo ? CurrentActorInfo->GetAnimInstance() : nullptr;
 			FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(HandoffMontageInstanceId) : nullptr;
 			if (Instance)
@@ -421,45 +432,45 @@ void UEscapeDodgeAbility::ClearMontageTask()
 					Instance->OnMontageBlendedInEnded.Unbind();
 				}
 			}
-			Task->EndTask();
+			StopAbilityMontageTask(MontageTask, false);
 		}
 		else
 		{
-			Task->TaskOwnerEnded();
+			StopAbilityMontageTask(MontageTask, true);
 		}
 	}
 }
 
-void UEscapeDodgeAbility::EndAbility(
+void UEscapeDodgeAbility::OnEscapeAbilityEnd(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
-	if (ScopeLockCount > 0)
-	{
-		// 保留 GAS 的延迟结束机制，解锁后再执行完整收尾。
-		Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-		return;
-	}
-	if (bEndingDodge)
-	{
-		return;
-	}
-	bEndingDodge = true;
 	ClearRunHandoff();
-	const bool bShouldStartSprint = !bWasCancelled && bUsingDodgeToRunMontage &&
+	bPendingSprintAfterDodge = !bWasCancelled && bUsingDodgeToRunMontage &&
 		bDodgeMontageCompleted && !bDodgeRunInputReleased;
 	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
-	const TWeakObjectPtr<USprintComponent> Sprint = Character ? Character->FindComponentByClass<USprintComponent>() : nullptr;
+	PendingSprintComp = Character ? Character->FindComponentByClass<USprintComponent>() : nullptr;
 	bUsingDodgeToRunMontage = false;
 	bDodgeMontageCompleted = false;
 	bDodgeRunInputReleased = false;
 	UnbindCombatDelegates();
 	ClearMontageTask();
+}
 
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+void UEscapeDodgeAbility::OnEscapeAbilityPostEnd(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility,
+	bool bWasCancelled)
+{
+	const bool bShouldStartSprint = bPendingSprintAfterDodge;
+	const TWeakObjectPtr<USprintComponent> Sprint = PendingSprintComp;
+	bPendingSprintAfterDodge = false;
+	PendingSprintComp.Reset();
 	// 归还 Dodging 标签后才接跑；组件再次检查方向、地面、体力和状态，防止结束回调改变条件。
 	if (bShouldStartSprint && !IsActive() && Sprint.IsValid())
 	{
@@ -484,7 +495,7 @@ void UEscapeDodgeAbility::UnbindCombatDelegates()
 
 void UEscapeDodgeAbility::HandleMontageCompleted()
 {
-	if (IsActive() && !bEndingDodge && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		bDodgeMontageCompleted = true;
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
@@ -493,13 +504,7 @@ void UEscapeDodgeAbility::HandleMontageCompleted()
 
 void UEscapeDodgeAbility::HandleMontageBlendOut()
 {
-	if (AActor* AvatarActor = GetEscapeAvatarActor())
-	{
-		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyActiveActionBlendOut(this);
-		}
-	}
+	NotifyArbiterBlendOut();
 }
 
 void UEscapeDodgeAbility::HandleMontageInterrupted()
@@ -520,7 +525,7 @@ void UEscapeDodgeAbility::HandleMontageCancelled()
 
 void UEscapeDodgeAbility::HandleCombatWindowBegin(FGameplayTag WindowTag)
 {
-	if (IsActive() && !bEndingDodge && !bAddedInvincibleTag &&
+	if (IsActive() && !IsEndingEscapeAbility() && !bAddedInvincibleTag &&
 		WindowTag == EscapeGameplayTags::Window_Combat_DodgeIFrame)
 	{
 		// 无敌标签严格由动画 NotifyState 的开始与结束控制。

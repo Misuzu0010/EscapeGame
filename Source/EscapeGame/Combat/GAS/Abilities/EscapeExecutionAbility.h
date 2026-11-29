@@ -87,9 +87,17 @@ public:
 	bool CanExecuteTarget(AActor* TargetActor) const;
 
 protected:
+	/** 收集双人处决软引用 Montage 供授予时异步预加载。 */
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
-	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	/** 伤害结算临界区内延迟 EndAbility，防止同步委托提前释锁。 */
+	virtual bool ShouldDeferEscapeAbilityEnd(bool bWasCancelled) override;
+	/** 基类统一收尾前置钩子：停止双方 Montage 播放。 */
+	virtual void OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+	/** 基类统一收尾后置钩子：释放双方处决锁、退出仲裁受控态并兑现延迟死亡。 */
+	virtual void OnEscapeAbilityPostEnd(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
@@ -153,8 +161,6 @@ private:
 	bool bPlayerCompleted = false;
 	/** 目标动画已自然结束。 */
 	bool bTargetCompleted = false;
-	/** 防止收尾期间动画或销毁事件重复进入。 */
-	bool bEndingExecution = false;
 	/** 数值结算期间延后中断收尾，防止同步委托开放下一次处决。 */
 	bool bResolvingHit = false;
 	/** 数值结算中的取消请求，提交本次结果后立即执行。 */

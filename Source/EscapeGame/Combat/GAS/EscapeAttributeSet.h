@@ -90,6 +90,9 @@ public:
 	FGameplayAttributeData CriticalDamage;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, CriticalDamage)
 
+	/** 查询当前生命周期是否已触发过死亡请求广播（供复活不变量与自动化测试观测）。 */
+	bool HasBroadcastDeathRequested() const { return bDeathRequestedBroadcast; }
+
 	/** 属性写入前保证全部基础战斗属性非负且满足 Current <= Max 等核心不变量。 */
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
 	/** 与 PreAttributeChange 对称执行全属性钳制，保证基础值与当前值维持同一不变量。 */

@@ -1,9 +1,6 @@
 #include "Combat/Animation/AN_UsePotion.h"
 
-#include "Animation/ActiveMontageInstanceScope.h"
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Engine/World.h"
+#include "Combat/Animation/CombatAnimNotifyHelpers.h"
 
 UAN_UsePotion::UAN_UsePotion()
 {
@@ -15,11 +12,10 @@ void UAN_UsePotion::Notify(
 	UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
-	const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext =
-		EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
-	if (MontageContext)
+	const int32 MontageInstanceId = EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference);
+	if (MontageInstanceId != INDEX_NONE)
 	{
-		DispatchPotionCommit(MeshComp, Animation, MontageContext->MontageInstanceID);
+		DispatchPotionCommit(MeshComp, Animation, MontageInstanceId);
 	}
 }
 
@@ -34,13 +30,13 @@ void UAN_UsePotion::BranchingPointNotify(FBranchingPointNotifyPayload& Branching
 void UAN_UsePotion::DispatchPotionCommit(
 	USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	if (!IsValid(MeshComp) || !IsValid(MeshComp->GetOwner()) ||
-		!MeshComp->GetWorld() || !MeshComp->GetWorld()->IsGameWorld())
+	AActor* Owner = EscapeCombatAnimNotifyHelpers::ResolveGameWorldNotifyOwner(MeshComp);
+	if (!Owner)
 	{
 		return;
 	}
 
-	if (UEscapeAbilitySystemComponent* ASC = MeshComp->GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>())
+	if (UEscapeAbilitySystemComponent* ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
 	{
 		ASC->NotifyPotionCommit(MeshComp, Animation, MontageInstanceId);
 	}

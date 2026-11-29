@@ -22,8 +22,8 @@
 // Sets default values
 AAICharacter_1::AAICharacter_1()
 {
- 	// Set this character to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
-	PrimaryActorTick.bCanEverTick = true;
+	// 敌人基类无逐帧 ActorTick 逻辑，关闭空 Tick 避免群体战斗开销；各战斗组件按需独立运行。
+	PrimaryActorTick.bCanEverTick = false;
 
 	AIControllerClass = AAIController::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
@@ -130,15 +130,16 @@ UAbilitySystemComponent* AAICharacter_1::GetAbilitySystemComponent() const
 
 void AAICharacter_1::HandleGASDeathRequested()
 {
-	if (CombatArbiterComp && AbilitySystemComponent &&
-		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred))
-	{
-		CombatArbiterComp->RequestDeferredDeath();
-		return;
-	}
 	if (CombatArbiterComp)
 	{
+		// 统一交由仲裁器裁决延迟死亡锁与进入 Dead 主态；
+		// 正常流程会同步经由 OnMasterStateChanged -> HandleArbiterMasterStateChanged -> HandleDeath() 唯一结算。
 		CombatArbiterComp->RequestDeferredDeath();
+		if (CombatArbiterComp->GetMasterState() == EMasterCombatState::Dead && !bDeathHandled)
+		{
+			HandleDeath();
+		}
+		return;
 	}
 	HandleDeath();
 }

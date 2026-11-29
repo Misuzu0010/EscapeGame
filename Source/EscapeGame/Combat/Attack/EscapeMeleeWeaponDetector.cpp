@@ -1,9 +1,9 @@
 #include "Combat/Attack/EscapeMeleeWeaponDetector.h"
 
-#include "Components/MeshComponent.h"
-#include "Engine/World.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Components/MeshComponent.h"
+#include "Engine/World.h"
 
 bool UEscapeMeleeWeaponDetector::Configure(UMeshComponent* InWeaponMesh, FName InStartSocket,
 	FName InEndSocket, float InRadius, float InMaxSampleSpacing, int32 InSoftQueryBudget)
@@ -21,7 +21,7 @@ bool UEscapeMeleeWeaponDetector::Configure(UMeshComponent* InWeaponMesh, FName I
 	MaxSampleSpacing = FMath::Min(RequestedSpacing, Radius);
 	if (RequestedSpacing > Radius)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("近战轨迹采样间距 %.2f 大于碰撞半径 %.2f，已限制为半径以保持配置采样密度。"),
+		UE_LOG(LogTemp, Verbose, TEXT("近战轨迹采样间距 %.2f 大于碰撞半径 %.2f，已限制为半径以保持配置采样密度。"),
 			RequestedSpacing, Radius);
 	}
 	SoftQueryBudget = FMath::Max(1, InSoftQueryBudget);
@@ -60,6 +60,7 @@ bool UEscapeMeleeWeaponDetector::OnDetectionStarted(const FEscapeAttackContext& 
 	WindowQueryCount = 0;
 	PeakFrameQueryCount = 0;
 	bWindowExceededSoftBudget = false;
+	bWindowHitHardCap = false;
 	return true;
 }
 
@@ -100,64 +101,57 @@ void UEscapeMeleeWeaponDetector::SweepPoseInterval(const FTransform& FromTransfo
 	}
 	const float Translation = FVector::Distance(FromTransform.GetLocation(), ToTransform.GetLocation());
 	const float Angle = FromTransform.GetRotation().AngularDistance(ToTransform.GetRotation());
-	const float BladeLength = FMath::Max(FVector::Distance(FromStartLocal, FromEndLocal),
-		FVector::Distance(ToStartLocal, ToEndLocal));
 	const float MaxSocketRadius = FMath::Max3(FromStartLocal.Size(), FromEndLocal.Size(),
 		FMath::Max(ToStartLocal.Size(), ToEndLocal.Size()));
 	const float MaxScale = FMath::Max(FromTransform.GetScale3D().GetAbsMax(),
 		ToTransform.GetScale3D().GetAbsMax());
-	const float WorldBladeLength = BladeLength * MaxScale;
 	const float LocalSocketTravel = FMath::Max(FVector::Distance(FromStartLocal, ToStartLocal),
 		FVector::Distance(FromEndLocal, ToEndLocal));
 	const float ScaleTravel = FVector::Distance(FromTransform.GetScale3D(), ToTransform.GetScale3D()) * MaxSocketRadius;
-	// 上界同时计入组件平移/旋转/缩放与骨骼动画驱动的局部 Socket 位移。
+	// 沿刀身使用单次胶囊体 Sweep，时间维度仍按刀尖最大弧长精确细分，并受单帧硬上限保护。
 	const float ArcTravel = Translation + Angle * MaxSocketRadius * MaxScale +
 		LocalSocketTravel * MaxScale + ScaleTravel;
-	const int32 TimeSteps = FMath::Max(1, FMath::CeilToInt(ArcTravel / MaxSampleSpacing));
-	const int32 BladeSteps = FMath::Max(1, FMath::CeilToInt(WorldBladeLength / MaxSampleSpacing));
-	FTransform PreviousPose = FromTransform;
+	const int32 DesiredTimeSteps = FMath::Max(1, FMath::CeilToInt(ArcTravel / MaxSampleSpacing));
+	const int32 TimeSteps = FMath::Min(DesiredTimeSteps, MaxFrameQueryHardCap);
+	if (DesiredTimeSteps > MaxFrameQueryHardCap)
+	{
+		bWindowHitHardCap = true;
+	}
+
+	FVector PrevStartWorld = FromTransform.TransformPosition(FromStartLocal);
+	FVector PrevEndWorld = FromTransform.TransformPosition(FromEndLocal);
 	for (int32 TimeIndex = 1; TimeIndex <= TimeSteps; ++TimeIndex)
 	{
-		const float PreviousTimeAlpha = static_cast<float>(TimeIndex - 1) / static_cast<float>(TimeSteps);
+		if (FrameQueryCount >= MaxFrameQueryHardCap)
+		{
+			bWindowHitHardCap = true;
+			break;
+		}
 		const float TimeAlpha = static_cast<float>(TimeIndex) / static_cast<float>(TimeSteps);
 		FTransform Pose;
 		Pose.SetLocation(FMath::Lerp(FromTransform.GetLocation(), ToTransform.GetLocation(), TimeAlpha));
 		Pose.SetRotation(FQuat::Slerp(FromTransform.GetRotation(), ToTransform.GetRotation(), TimeAlpha).GetNormalized());
 		Pose.SetScale3D(FMath::Lerp(FromTransform.GetScale3D(), ToTransform.GetScale3D(), TimeAlpha));
-		const FVector PreviousLocalStart = FMath::Lerp(FromStartLocal, ToStartLocal, PreviousTimeAlpha);
-		const FVector PreviousLocalEnd = FMath::Lerp(FromEndLocal, ToEndLocal, PreviousTimeAlpha);
 		const FVector LocalStart = FMath::Lerp(FromStartLocal, ToStartLocal, TimeAlpha);
 		const FVector LocalEnd = FMath::Lerp(FromEndLocal, ToEndLocal, TimeAlpha);
-		FVector PreviousBladePoint = Pose.TransformPosition(LocalStart);
-		for (int32 BladeIndex = 0; BladeIndex <= BladeSteps; ++BladeIndex)
+		const FVector CurrStartWorld = Pose.TransformPosition(LocalStart);
+		const FVector CurrEndWorld = Pose.TransformPosition(LocalEnd);
+
+		SweepBladeCapsule(PrevStartWorld, PrevEndWorld, CurrStartWorld, CurrEndWorld);
+		if (!IsDetectionActive())
 		{
-			const float BladeAlpha = static_cast<float>(BladeIndex) / static_cast<float>(BladeSteps);
-			const FVector OldLocalPoint = FMath::Lerp(PreviousLocalStart, PreviousLocalEnd, BladeAlpha);
-			const FVector CurrentLocalPoint = FMath::Lerp(LocalStart, LocalEnd, BladeAlpha);
-			const FVector OldPoint = PreviousPose.TransformPosition(OldLocalPoint);
-			const FVector CurrentPoint = Pose.TransformPosition(CurrentLocalPoint);
-			SweepPointPath(OldPoint, CurrentPoint);
-			if (!IsDetectionActive())
-			{
-				// 停止后立即退出两层采样，避免为已取消攻击继续计算插值点。
-				return;
-			}
-			if (BladeIndex > 0)
-			{
-				// 每个时间切片补齐刀身当前横截面，避免只覆盖离散纵向轨迹。
-				SweepPointPath(PreviousBladePoint, CurrentPoint);
-				if (!IsDetectionActive())
-				{
-					return;
-				}
-			}
-			PreviousBladePoint = CurrentPoint;
+			return;
 		}
-		PreviousPose = Pose;
+		PrevStartWorld = CurrStartWorld;
+		PrevEndWorld = CurrEndWorld;
 	}
 }
 
-void UEscapeMeleeWeaponDetector::SweepPointPath(const FVector& From, const FVector& To)
+void UEscapeMeleeWeaponDetector::SweepBladeCapsule(
+	const FVector& PrevStart,
+	const FVector& PrevEnd,
+	const FVector& CurrStart,
+	const FVector& CurrEnd)
 {
 	UMeshComponent* Mesh = WeaponMesh.Get();
 	UWorld* World = Mesh ? Mesh->GetWorld() : nullptr;
@@ -165,11 +159,41 @@ void UEscapeMeleeWeaponDetector::SweepPointPath(const FVector& From, const FVect
 	{
 		return;
 	}
+
+	const FVector PrevMid = (PrevStart + PrevEnd) * 0.5f;
+	const FVector CurrMid = (CurrStart + CurrEnd) * 0.5f;
+	const FVector PrevBladeVec = PrevEnd - PrevStart;
+	const FVector CurrBladeVec = CurrEnd - CurrStart;
+	const float MaxBladeLen = FMath::Max(PrevBladeVec.Size(), CurrBladeVec.Size());
+
+	FQuat ShapeRotation = FQuat::Identity;
+	FCollisionShape Shape;
+	if (MaxBladeLen > KINDA_SMALL_NUMBER)
+	{
+		// 使用中点平均刀身朝向构建对齐 +Z 的胶囊体，单次查询覆盖整段刀锋与半球端帽。
+		FVector BladeAxis = (PrevBladeVec + CurrBladeVec).GetSafeNormal();
+		if (BladeAxis.IsNearlyZero())
+		{
+			BladeAxis = CurrBladeVec.GetSafeNormal();
+		}
+		if (BladeAxis.IsNearlyZero())
+		{
+			BladeAxis = PrevBladeVec.GetSafeNormal();
+		}
+		ShapeRotation = BladeAxis.IsNearlyZero()
+			? FQuat::Identity
+			: FRotationMatrix::MakeFromZ(BladeAxis).ToQuat();
+		Shape = FCollisionShape::MakeCapsule(Radius, MaxBladeLen * 0.5f + Radius);
+	}
+	else
+	{
+		Shape = FCollisionShape::MakeSphere(Radius);
+	}
+
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EscapeMeleeWeaponTrace), false, Attacker.Get());
 	Params.AddIgnoredActor(Attacker.Get());
 	TArray<FHitResult> Hits;
-	World->SweepMultiByChannel(Hits, From, To, FQuat::Identity, ECC_Pawn,
-		FCollisionShape::MakeSphere(Radius), Params);
+	World->SweepMultiByChannel(Hits, PrevMid, CurrMid, ShapeRotation, ECC_Pawn, Shape, Params);
 	++FrameQueryCount;
 	++WindowQueryCount;
 	PeakFrameQueryCount = FMath::Max(PeakFrameQueryCount, FrameQueryCount);
@@ -188,16 +212,18 @@ void UEscapeMeleeWeaponDetector::OnDetectionStopped()
 {
 	if (WindowQueryCount > 0)
 	{
-		if (bWindowExceededSoftBudget)
+		if (bWindowExceededSoftBudget || bWindowHitHardCap)
 		{
 			UE_LOG(LogTemp, Warning,
-				TEXT("近战检测窗口完成：总查询=%lld，单帧峰值=%d，单帧软预算=%d，是否超限=是。轨迹采样完整执行。"),
-				WindowQueryCount, PeakFrameQueryCount, SoftQueryBudget);
+				TEXT("近战检测窗口完成：总查询=%lld，单帧峰值=%d，软预算=%d，硬上限=%d，超软预算=%s，触发硬上限=%s。"),
+				WindowQueryCount, PeakFrameQueryCount, SoftQueryBudget, MaxFrameQueryHardCap,
+				bWindowExceededSoftBudget ? TEXT("是") : TEXT("否"),
+				bWindowHitHardCap ? TEXT("是") : TEXT("否"));
 		}
 		else
 		{
-			UE_LOG(LogTemp, Display,
-				TEXT("近战检测窗口完成：总查询=%lld，单帧峰值=%d，单帧软预算=%d，是否超限=否。轨迹采样完整执行。"),
+			UE_LOG(LogTemp, Verbose,
+				TEXT("近战检测窗口完成：总查询=%lld，单帧峰值=%d，软预算=%d。"),
 				WindowQueryCount, PeakFrameQueryCount, SoftQueryBudget);
 		}
 	}
@@ -212,4 +238,5 @@ void UEscapeMeleeWeaponDetector::OnDetectionStopped()
 	WindowQueryCount = 0;
 	PeakFrameQueryCount = 0;
 	bWindowExceededSoftBudget = false;
+	bWindowHitHardCap = false;
 }

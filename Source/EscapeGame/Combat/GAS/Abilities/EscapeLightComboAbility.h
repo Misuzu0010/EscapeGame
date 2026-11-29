@@ -49,6 +49,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (ClampMin = "0.0", DisplayName = "重击资格持续时长"))
 	float PowerAttackReadyDuration = 5.f;
 protected:
+	/** 收集四段轻攻击软引用 Montage 供授予时异步预加载。 */
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
+
 	/** 重置连招状态、绑定 ASC 委托并开始第一段动作。 */
 	virtual void ActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
@@ -56,8 +59,8 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
-	/** 解绑 ASC 委托、停止 Montage Task 并清空本次连招状态。 */
-	virtual void EndAbility(
+	/** 基类统一收尾钩子：解绑 ASC 委托、停止 Montage Task 并清空本次连招状态。 */
+	virtual void OnEscapeAbilityEnd(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,
@@ -122,8 +125,6 @@ private:
 	int32 ActiveComboWindowMontageInstanceId = INDEX_NONE;
 	/** 打开输入窗口的角色 Mesh，窗口状态不保存在共享通知资产上。 */
 	TWeakObjectPtr<USkeletalMeshComponent> ActiveComboWindowMesh;
-	/** 正在结束当前攻击，防止停播和取消回调重入收尾。 */
-	bool bEndingAttack = false;
 
 	/** 当前段实际播放的 Montage Task。 */
 	UPROPERTY()

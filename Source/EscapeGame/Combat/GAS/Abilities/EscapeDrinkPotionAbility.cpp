@@ -5,7 +5,6 @@
 #include "Animation/AnimMontage.h"
 #include "Character/Components/SprintComponent.h"
 #include "Character/EscapeGameCharacter.h"
-#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -14,10 +13,7 @@
 
 UEscapeDrinkPotionAbility::UEscapeDrinkPotionAbility()
 {
-	AbilityTag = EscapeGameplayTags::Ability_Combat_DrinkPotion;
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(AbilityTag);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_DrinkPotion);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
@@ -31,7 +27,6 @@ void UEscapeDrinkPotionAbility::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEndingAction = false;
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
 	UInventoryComponent* Inventory = nullptr;
 	FGuid ReservationId;
@@ -62,8 +57,7 @@ void UEscapeDrinkPotionAbility::ActivateAbility(
 		return;
 	}
 
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, ActivePotionMontage, 1.f);
+	MontageTask = CreateAbilityMontageTask(ActivePotionMontage, 1.f, NAME_None, true, 1.f, 0.f, false);
 	if (!MontageTask)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -87,11 +81,7 @@ void UEscapeDrinkPotionAbility::ActivateAbility(
 		return;
 	}
 	ActiveMontageInstanceId = MontageInstance->GetInstanceID();
-	if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
-	{
-		Arbiter->NotifyCombatAbilityActivated(
-			this, EMasterCombatState::UsingItem, EscapeGameplayTags::Ability_Combat_DrinkPotion);
-	}
+	NotifyArbiterAbilityActivated(EMasterCombatState::UsingItem);
 	if (!bAllowMovementStateChangeDuringDrink)
 	{
 		if (UWorld* World = GetWorld())
@@ -121,7 +111,7 @@ bool UEscapeDrinkPotionAbility::ReadCurrentMovementState(bool& bOutMoving, bool&
 
 void UEscapeDrinkPotionAbility::PollMovementState()
 {
-	if (!IsActive() || bEndingAction)
+	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		return;
 	}
@@ -137,7 +127,7 @@ void UEscapeDrinkPotionAbility::PollMovementState()
 bool UEscapeDrinkPotionAbility::HandlePotionCommit(
 	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	if (!IsActive() || bEndingAction || bCommitAttempted || MontageInstanceId != ActiveMontageInstanceId ||
+	if (!IsActive() || IsEndingEscapeAbility() || bCommitAttempted || MontageInstanceId != ActiveMontageInstanceId ||
 		!ActivePotionMontage || Animation != ActivePotionMontage)
 	{
 		return false;
@@ -165,7 +155,7 @@ bool UEscapeDrinkPotionAbility::HandlePotionCommit(
 
 void UEscapeDrinkPotionAbility::HandleMontageCompleted()
 {
-	if (IsActive() && !bEndingAction)
+	if (IsActive() && !IsEndingEscapeAbility())
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
@@ -173,7 +163,7 @@ void UEscapeDrinkPotionAbility::HandleMontageCompleted()
 
 void UEscapeDrinkPotionAbility::HandleMontageInterrupted()
 {
-	if (IsActive() && !bEndingAction)
+	if (IsActive() && !IsEndingEscapeAbility())
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
@@ -181,41 +171,22 @@ void UEscapeDrinkPotionAbility::HandleMontageInterrupted()
 
 void UEscapeDrinkPotionAbility::HandleMontageBlendOut()
 {
-	if (AActor* AvatarActor = GetEscapeAvatarActor())
-	{
-		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyActiveActionBlendOut(this);
-		}
-	}
+	NotifyArbiterBlendOut();
 }
 
-void UEscapeDrinkPotionAbility::EndAbility(
+void UEscapeDrinkPotionAbility::OnEscapeAbilityEnd(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
-	if (bEndingAction)
-	{
-		return;
-	}
-	bEndingAction = true;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(MovementStatePollHandle);
 	}
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageCompleted);
-		MontageTask->OnBlendOut.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageBlendOut);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageInterrupted);
-		// EndTask 不会按 Ability 结束处理停播；先结束自身动画任务，再释放物品占用。
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
+	// 先结束自身动画任务（TaskOwnerEnded 停播归属 Montage），再释放物品占用与预留。
+	StopAbilityMontageTask(MontageTask);
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
 		ASC->FinishPotionAction(this, ActiveReservationId);
@@ -231,5 +202,4 @@ void UEscapeDrinkPotionAbility::EndAbility(
 	bStartedMoving = false;
 	bStartedRunning = false;
 	bCommitAttempted = false;
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

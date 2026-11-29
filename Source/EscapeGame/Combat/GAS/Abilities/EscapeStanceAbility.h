@@ -4,6 +4,7 @@
 #include "Combat/GAS/EscapeGameplayAbility.h"
 #include "EscapeStanceAbility.generated.h"
 
+class UAbilitySystemComponent;
 class UAbilityTask_PlayMontageAndWait;
 class UAnimMontage;
 
@@ -32,9 +33,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Stance", meta = (ClampMin = "0.0", DisplayName = "架势重击倍率加成"))
 	float HeavyFollowupDamageBonus = 0.35f;
 
-	/** 由 L2 架势派生 R2 重击时追加的架势削减加成。 */
+	/** 由 L2 架势派生 R2 重击时追加的架势削减加成（唯一架势强化配置源）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Stance", meta = (ClampMin = "0.0", DisplayName = "架势重击架势加成"))
 	float HeavyFollowupPostureBonus = 15.f;
+
+	/** 从指定 ASC 已授予的架势能力读取唯一重击强化加成；未授予架势能力时回退至调用方默认值。 */
+	static void ResolveStanceHeavyBonuses(
+		const UAbilitySystemComponent* ASC,
+		float FallbackDamageBonus,
+		float FallbackPostureBonus,
+		float& OutDamageBonus,
+		float& OutPostureBonus);
 
 	virtual bool CanActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
@@ -44,13 +53,15 @@ public:
 		OUT FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 protected:
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
+
 	virtual void ActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
-	virtual void EndAbility(
+	virtual void OnEscapeAbilityEnd(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,

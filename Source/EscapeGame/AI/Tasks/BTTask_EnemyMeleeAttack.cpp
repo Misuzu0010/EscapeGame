@@ -35,17 +35,22 @@ EBTNodeResult::Type UBTTask_EnemyMeleeAttack::ExecuteTask(UBehaviorTreeComponent
 		return EBTNodeResult::Failed;
 	}
 
+	const UEscapeEnemyMeleeAbility* AbilityCDO = AttackAbilityClass->GetDefaultObject<UEscapeEnemyMeleeAbility>();
+	const FGameplayTag TargetAbilityTag = (AbilityCDO && AbilityCDO->AbilityTag.IsValid())
+		? AbilityCDO->AbilityTag
+		: EscapeGameplayTags::Ability_Combat_EnemyMelee;
+
 	WaitingASC = ASC;
 	WaitingTree = &OwnerComp;
 	WaitingAbilityHandle = Spec->Handle;
 	AbilityEndedDelegateHandle = ASC->OnAbilityEnded.AddUObject(this, &UBTTask_EnemyMeleeAttack::HandleAbilityEnded);
 	bRequestingActivation = true;
-	const bool bActivated = ASC->TryActivateAbility(WaitingAbilityHandle, false);
-	if (bActivated && Arbiter && Spec->GetPrimaryInstance())
-	{
-		Arbiter->NotifyCombatAbilityActivated(
-			Spec->GetPrimaryInstance(), EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_EnemyMelee);
-	}
+
+	// 同构仲裁闭环：优先经由 Arbiter 两阶段原子仲裁发起攻击，不再绕开仲裁器直接操作 ASC。
+	const bool bActivated = Arbiter
+		? Arbiter->RequestCombatAbilityByTag(TargetAbilityTag, EMasterCombatState::Attacking)
+		: ASC->TryActivateAbility(WaitingAbilityHandle, false);
+
 	bRequestingActivation = false;
 	if (!WaitingAbilityHandle.IsValid() || !WaitingTree.IsValid())
 	{
@@ -58,6 +63,27 @@ EBTNodeResult::Type UBTTask_EnemyMeleeAttack::ExecuteTask(UBehaviorTreeComponent
 		const bool bCompleted = bActivated && bEndedDuringActivation && !bCancelledDuringActivation;
 		ClearAbilityWait(false);
 		return bCompleted ? EBTNodeResult::Succeeded : EBTNodeResult::Failed;
+	}
+	if (const FGameplayAbilitySpec* ActiveSpec = ASC->FindAbilitySpecFromHandle(WaitingAbilityHandle);
+		!ActiveSpec || !ActiveSpec->IsActive())
+	{
+		// 若通过标签仲裁激活了同标签的另一 Spec 或已同步结束，更新句柄或直接返回成功防止永久悬挂。
+		FGameplayAbilitySpecHandle ResolvedActiveHandle;
+		for (const FGameplayAbilitySpec& CandidateSpec : ASC->GetActivatableAbilities())
+		{
+			if (CandidateSpec.IsActive() && CandidateSpec.Ability &&
+				CandidateSpec.Ability->GetAssetTags().HasTag(TargetAbilityTag))
+			{
+				ResolvedActiveHandle = CandidateSpec.Handle;
+				break;
+			}
+		}
+		if (!ResolvedActiveHandle.IsValid())
+		{
+			ClearAbilityWait(false);
+			return EBTNodeResult::Succeeded;
+		}
+		WaitingAbilityHandle = ResolvedActiveHandle;
 	}
 	return EBTNodeResult::InProgress;
 }

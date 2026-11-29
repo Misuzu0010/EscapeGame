@@ -21,14 +21,14 @@ public:
 	/** 校验 Notify 来源、当前动作身份和起始地空状态后提交 Buff。 */
 	bool NotifyBuffCommit(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 ActionId, int32 MontageInstanceId);
 
-	/** 清理任务与 ASC 上的当前动作注册。 */
-	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
-		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
-
 protected:
 	/** 消费 ASC 保存的动作数据并开始对应地面或空中动画。 */
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+
+	/** 基类统一收尾钩子：清理任务与 ASC 上的当前动作注册。 */
+	virtual void OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
 	/** 动作开始时捕获的 Buff 类型与效果数据。 */
@@ -50,9 +50,6 @@ private:
 
 	/** 本动作是否已经尝试过 Notify 提交。 */
 	bool bCommitAttempted = false;
-
-	/** 当前是否正在收尾，防止任务回调重入或旧通知再次提交。 */
-	bool bEndingAction = false;
 
 	/** 当前 Buff 动画播放任务。 */
 	UPROPERTY(Transient)

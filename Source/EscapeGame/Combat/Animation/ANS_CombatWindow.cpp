@@ -1,15 +1,11 @@
 #include "Combat/Animation/ANS_CombatWindow.h"
 
-#include "Animation/ActiveMontageInstanceScope.h"
-#include "Combat/FSM/CombatWindowComponent.h"
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/Animation/CombatAnimNotifyHelpers.h"
 #include "Core/EscapeGameplayTags.h"
-#include "Components/SkeletalMeshComponent.h"
 
 namespace
 {
-	/** 从播放动画的 Mesh Owner 上查找窗口托管组件与 ASC。 */
-	void DispatchCombatWindowPulse(
+	void DispatchGenericCombatWindow(
 		USkeletalMeshComponent* MeshComp,
 		UAnimSequenceBase* Animation,
 		int32 MontageInstanceId,
@@ -17,44 +13,15 @@ namespace
 		bool bBeginOrPulse,
 		bool bIsBegin)
 	{
-		if (!WindowTag.IsValid() || !IsValid(MeshComp) || !IsValid(MeshComp->GetOwner()))
-		{
-			return;
-		}
-
-		AActor* Owner = MeshComp->GetOwner();
-		if (UCombatWindowComponent* WindowComp = Owner->FindComponentByClass<UCombatWindowComponent>())
-		{
-			if (bBeginOrPulse)
-			{
-				WindowComp->PulseWindow(WindowTag, MontageInstanceId, MeshComp, Animation);
-			}
-			else
-			{
-				WindowComp->EndWindowExplicit(WindowTag, MontageInstanceId);
-			}
-			return;
-		}
-
-		// 兼容仅有 ASC 的极简测试 Actor（无心跳但保持起止对称）。
-		if (UEscapeAbilitySystemComponent* ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
-		{
-			if (bIsBegin)
-			{
-				ASC->BeginCombatWindow(WindowTag);
-			}
-			else if (!bBeginOrPulse)
-			{
-				ASC->EndCombatWindow(WindowTag);
-			}
-		}
-	}
-
-	int32 GetCombatWindowMontageInstanceId(const FAnimNotifyEventReference& EventReference)
-	{
-		const UE::Anim::FAnimNotifyMontageInstanceContext* Context =
-			EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
-		return Context ? Context->MontageInstanceID : INDEX_NONE;
+		EscapeCombatAnimNotifyHelpers::DispatchCombatWindowPulse(
+			MeshComp,
+			Animation,
+			MontageInstanceId,
+			WindowTag,
+			bBeginOrPulse,
+			bIsBegin,
+			[&WindowTag](UEscapeAbilitySystemComponent& ASC) { ASC.BeginCombatWindow(WindowTag); },
+			[&WindowTag](UEscapeAbilitySystemComponent& ASC) { ASC.EndCombatWindow(WindowTag); });
 	}
 }
 
@@ -72,8 +39,8 @@ void UANS_CombatWindow::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSeque
 		return;
 	}
 
-	DispatchCombatWindowPulse(
-		MeshComp, Animation, GetCombatWindowMontageInstanceId(EventReference), WindowTag, true, true);
+	DispatchGenericCombatWindow(
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), WindowTag, true, true);
 }
 
 void UANS_CombatWindow::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
@@ -83,8 +50,8 @@ void UANS_CombatWindow::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequen
 		return;
 	}
 
-	DispatchCombatWindowPulse(
-		MeshComp, Animation, GetCombatWindowMontageInstanceId(EventReference), WindowTag, true, false);
+	DispatchGenericCombatWindow(
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), WindowTag, true, false);
 }
 
 void UANS_CombatWindow::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
@@ -95,8 +62,8 @@ void UANS_CombatWindow::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenc
 		return;
 	}
 
-	DispatchCombatWindowPulse(
-		MeshComp, Animation, GetCombatWindowMontageInstanceId(EventReference), WindowTag, false, false);
+	DispatchGenericCombatWindow(
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), WindowTag, false, false);
 }
 
 void UANS_CombatWindow::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& BranchingPointPayload)
@@ -106,7 +73,7 @@ void UANS_CombatWindow::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& 
 		return;
 	}
 
-	DispatchCombatWindowPulse(
+	DispatchGenericCombatWindow(
 		BranchingPointPayload.SkelMeshComponent,
 		BranchingPointPayload.SequenceAsset,
 		BranchingPointPayload.MontageInstanceID,
@@ -122,7 +89,7 @@ void UANS_CombatWindow::BranchingPointNotifyTick(FBranchingPointNotifyPayload& B
 		return;
 	}
 
-	DispatchCombatWindowPulse(
+	DispatchGenericCombatWindow(
 		BranchingPointPayload.SkelMeshComponent,
 		BranchingPointPayload.SequenceAsset,
 		BranchingPointPayload.MontageInstanceID,
@@ -138,7 +105,7 @@ void UANS_CombatWindow::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& Br
 		return;
 	}
 
-	DispatchCombatWindowPulse(
+	DispatchGenericCombatWindow(
 		BranchingPointPayload.SkelMeshComponent,
 		BranchingPointPayload.SequenceAsset,
 		BranchingPointPayload.MontageInstanceID,

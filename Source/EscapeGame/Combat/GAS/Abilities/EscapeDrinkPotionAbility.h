@@ -26,14 +26,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Consumables", meta = (DisplayName = "允许移动中持续喝药"))
 	bool bAllowMovementStateChangeDuringDrink = true;
 
-	/** 结束 Ability 时取消未提交预留并清理 Montage、计时器和 ASC 动作占用。 */
-	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
-		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
-
 protected:
 	/** 消费 ASC 保存的 ItemID 预留并按角色当前移动状态播放 Montage。 */
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+
+	/** 基类统一收尾钩子：取消未提交预留并清理 Montage、计时器和 ASC 动作占用。 */
+	virtual void OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
 	/** 当前动作占用的背包组件。 */
@@ -58,9 +58,6 @@ private:
 
 	/** 本动作是否已经处理过匹配的提交通知。 */
 	bool bCommitAttempted = false;
-
-	/** 当前是否正在收尾，防止停播回调重入或旧通知再次提交。 */
-	bool bEndingAction = false;
 
 	/** 当前动作的 Montage 播放任务。 */
 	UPROPERTY(Transient)

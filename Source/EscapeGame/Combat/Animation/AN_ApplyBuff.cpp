@@ -1,8 +1,6 @@
 #include "Combat/Animation/AN_ApplyBuff.h"
 
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Animation/ActiveMontageInstanceScope.h"
+#include "Combat/Animation/CombatAnimNotifyHelpers.h"
 
 UAN_ApplyBuff::UAN_ApplyBuff()
 {
@@ -14,14 +12,12 @@ void UAN_ApplyBuff::Notify(
 	UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
-	const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext =
-		EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
-	if (MontageContext)
+	const int32 MontageInstanceId = EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference);
+	if (MontageInstanceId != INDEX_NONE)
 	{
-		DispatchBuffCommit(MeshComp, Animation, MontageContext->MontageInstanceID);
+		DispatchBuffCommit(MeshComp, Animation, MontageInstanceId);
 	}
 }
-
 
 void UAN_ApplyBuff::BranchingPointNotify(FBranchingPointNotifyPayload& BranchingPointPayload)
 {
@@ -36,12 +32,13 @@ void UAN_ApplyBuff::DispatchBuffCommit(
 	UAnimSequenceBase* Animation,
 	int32 MontageInstanceId)
 {
-	if (!MeshComp || !MeshComp->GetOwner())
+	AActor* Owner = EscapeCombatAnimNotifyHelpers::ResolveGameWorldNotifyOwner(MeshComp);
+	if (!Owner)
 	{
 		return;
 	}
 
-	if (UEscapeAbilitySystemComponent* ASC = MeshComp->GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>())
+	if (UEscapeAbilitySystemComponent* ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
 	{
 		ASC->NotifyBuffCommit(MeshComp, Animation, MontageInstanceId);
 	}

@@ -231,6 +231,7 @@ void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& Window
 	// 事件供当前 Ability 更新本地状态，Loose Tag 供其他 Ability 的激活条件查询。
 	OnCombatWindowBegin.Broadcast(WindowTag);
 	AddLooseGameplayTag(WindowTag);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -238,6 +239,7 @@ void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& Window
 			DebugSubsystem->RecordCombatEvent(FString::Printf(TEXT("WindowBegin:%s"), *WindowTag.ToString()), GetAvatarActor(), nullptr);
 		}
 	}
+#endif
 }
 
 void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTag)
@@ -251,6 +253,7 @@ void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTa
 	// 先通知监听者关闭局部窗口，再移除 ASC 上对外可见的窗口标签。
 	OnCombatWindowEnd.Broadcast(WindowTag);
 	RemoveLooseGameplayTag(WindowTag);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -258,6 +261,7 @@ void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTa
 			DebugSubsystem->RecordCombatEvent(FString::Printf(TEXT("WindowEnd:%s"), *WindowTag.ToString()), GetAvatarActor(), nullptr);
 		}
 	}
+#endif
 }
 
 void UEscapeAbilitySystemComponent::NotifyAttackTrace(FName DamageSourceBone)
@@ -292,6 +296,7 @@ void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatH
 	}
 
 	OnCombatHitResolved.Broadcast(HitData);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -299,6 +304,7 @@ void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatH
 			DebugSubsystem->RecordCombatEvent(TEXT("HitResolved"), GetAvatarActor(), HitData.TargetActor);
 		}
 	}
+#endif
 }
 
 void UEscapeAbilitySystemComponent::RegisterActiveParryAbility(UEscapeParryAbility* ParryAbility)

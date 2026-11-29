@@ -3,8 +3,6 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitMovementModeChange.h"
 #include "Animation/AnimMontage.h"
-#include "Character/Components/SprintComponent.h"
-#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/Character.h"
@@ -13,9 +11,7 @@
 
 UEscapeBuffAbility::UEscapeBuffAbility()
 {
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_Buff);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_Buff);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
@@ -29,7 +25,6 @@ void UEscapeBuffAbility::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEndingAction = false;
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
 	// 用原生指针接收输出参数，成功后再写入受 GC 跟踪的成员。
 	UItemAction_Boosting* BuffDefinition = nullptr;
@@ -69,8 +64,7 @@ void UEscapeBuffAbility::ActivateAbility(
 		return;
 	}
 
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, ActiveBuffMontage, 1.f);
+	MontageTask = CreateAbilityMontageTask(ActiveBuffMontage, 1.f, NAME_None, true, 1.f, 0.f, false);
 	if (!MontageTask)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -99,11 +93,7 @@ void UEscapeBuffAbility::ActivateAbility(
 		return;
 	}
 	ActiveMontageInstanceId = ActiveMontageInstance->GetInstanceID();
-	if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
-	{
-		Arbiter->NotifyCombatAbilityActivated(
-			this, EMasterCombatState::UsingItem, EscapeGameplayTags::Ability_Combat_Buff);
-	}
+	NotifyArbiterAbilityActivated(EMasterCombatState::UsingItem);
 
 	// 任务建立期间若地空状态已变化，拒绝开始并保证提交帧前不会应用效果。
 	if (Movement->IsMovingOnGround() != bStartedGrounded)
@@ -120,7 +110,7 @@ bool UEscapeBuffAbility::NotifyBuffCommit(
 {
 	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
 	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (!IsActive() || bEndingAction || bCommitAttempted || ActionId != ActiveBuffActionId ||
+	if (!IsActive() || IsEndingEscapeAbility() || bCommitAttempted || ActionId != ActiveBuffActionId ||
 		MontageInstanceId != ActiveMontageInstanceId || !Character ||
 		SourceMesh != Character->GetMesh() || Animation != ActiveBuffMontage || !Movement ||
 		Movement->IsMovingOnGround() != bStartedGrounded)
@@ -154,7 +144,7 @@ void UEscapeBuffAbility::HandleMovementModeChanged(EMovementMode NewMovementMode
 	MovementModeTask = nullptr;
 	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
 	UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (!IsActive() || bEndingAction || !Movement)
+	if (!IsActive() || IsEndingEscapeAbility() || !Movement)
 	{
 		return;
 	}
@@ -169,7 +159,7 @@ void UEscapeBuffAbility::HandleMovementModeChanged(EMovementMode NewMovementMode
 
 void UEscapeBuffAbility::HandleMontageCompleted()
 {
-	if (IsActive() && !bEndingAction)
+	if (IsActive() && !IsEndingEscapeAbility())
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
@@ -177,39 +167,26 @@ void UEscapeBuffAbility::HandleMontageCompleted()
 
 void UEscapeBuffAbility::HandleMontageInterrupted()
 {
-	if (IsActive() && !bEndingAction)
+	if (IsActive() && !IsEndingEscapeAbility())
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
 }
 
-void UEscapeBuffAbility::EndAbility(
+void UEscapeBuffAbility::OnEscapeAbilityEnd(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
-	if (bEndingAction)
-	{
-		return;
-	}
-	bEndingAction = true;
 	if (MovementModeTask)
 	{
 		MovementModeTask->OnChange.RemoveDynamic(this, &UEscapeBuffAbility::HandleMovementModeChanged);
 		MovementModeTask->EndTask();
 		MovementModeTask = nullptr;
 	}
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeBuffAbility::HandleMontageCompleted);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeBuffAbility::HandleMontageInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeBuffAbility::HandleMontageInterrupted);
-		// 走 Ability 结束路径，只停止仍归本 Ability 所有的 Montage。
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
+	StopAbilityMontageTask(MontageTask);
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
 		ASC->FinishBuffAction(this, ActiveBuffActionId);
@@ -221,5 +198,4 @@ void UEscapeBuffAbility::EndAbility(
 	ActiveMontageInstanceId = INDEX_NONE;
 	bStartedGrounded = false;
 	bCommitAttempted = false;
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

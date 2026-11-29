@@ -6,6 +6,7 @@
 #include "AbilitySystemInterface.h"
 #include "GameFramework/Character.h"
 #include "Interfaces/EscapeCombatDamageable.h"
+#include "Interfaces/EscapeCombatTargetable.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "AICharacter_1.generated.h"
 
@@ -21,7 +22,7 @@ class UEscapeAttackRuntimeComponent;
 class UEscapeAttributeSet;
 
 UCLASS()
-class ESCAPEGAME_API AAICharacter_1 : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable
+class ESCAPEGAME_API AAICharacter_1 : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatTargetable
 {
 	GENERATED_BODY()
 
@@ -68,6 +69,12 @@ public:
 
 	/** 返回锁定点；未配置有效插槽时使用胶囊上半部，避免依赖模型骨架命名。 */
 	FVector GetCombatLockPoint() const;
+
+	/** IEscapeCombatTargetable：返回当前敌人是否允许被玩家锁定。 */
+	virtual bool CanBeCombatTargeted() const override { return bCanBeCombatLocked; }
+
+	/** IEscapeCombatTargetable：返回镜头与锁定标记共用的世界空间锁定点。 */
+	virtual FVector GetCombatLockWorldLocation() const override { return GetCombatLockPoint(); }
 
 	/** 关闭后该敌人不会被玩家选中；也会让当前锁定在下一次校验时解除。 */
 	UPROPERTY(EditAnywhere, Category = "Combat|Targeting", meta = (DisplayName = "允许玩家锁定"))

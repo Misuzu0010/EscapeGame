@@ -52,9 +52,10 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr, FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 protected:
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
-	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	virtual void OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
@@ -80,6 +81,4 @@ private:
 	FEscapeAttackHandle AttackHandle;
 	/** 已开启检测的动画实例编号，过期 End 不会关闭新实例。 */
 	int32 DetectionMontageInstanceId = INDEX_NONE;
-	/** 正在收尾时拒绝重入以及迟到的检测 Begin。 */
-	bool bEndingAttack = false;
 };

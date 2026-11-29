@@ -1,7 +1,9 @@
 #include "Misc/AutomationTest.h"
 
+#include "Abilities/GameplayAbilityTypes.h"
 #include "AI/AICharacter_1.h"
 #include "Animation/AnimMontage.h"
+#include "Character/Animation/CharacterAnimData.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Character/Components/SprintComponent.h"
 #include "Character/Components/StateMachineComponent.h"
@@ -9,6 +11,10 @@
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "Combat/FSM/CombatWindowComponent.h"
+#include "Combat/GAS/Abilities/EscapeDodgeAbility.h"
+#include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
+#include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
+#include "Combat/GAS/Abilities/EscapeStanceAbility.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -547,6 +553,262 @@ bool FEscapeCombatFSMExplorationCombatModeTest::RunTest(const FString& Parameter
 	Arbiter->SetExternalCombatThreatActive(false);
 	Arbiter->StepFSMFrame(1.1f);
 	TestFalse(TEXT("外部遭遇威胁解除且过脱战期后应恢复 OutOfCombat。"), Arbiter->IsInCombat());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatFSMStanceAtomicTransitionTest,
+	"EscapeGame.Combat.FSM.StanceAtomicTransition",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatFSMStanceAtomicTransitionTest::RunTest(const FString& Parameters)
+{
+	FFSMTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功初始化 StanceAtomicTransition 测试 World。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AAICharacter_1* TestChar = Fixture.World->SpawnActor<AAICharacter_1>(
+		AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("原生测试角色有效"), TestChar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestChar))
+		{
+			TestChar->Destroy();
+		}
+	};
+
+	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
+	UEscapeAttributeSet* Attributes = TestChar->GetAbilityAttributeSet();
+	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
+	UActionRequestComponent* ActionReq = TestChar->ActionRequestComp;
+	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
+	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
+		!TestNotNull(TEXT("Attributes 有效"), Attributes) ||
+		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
+		!TestNotNull(TEXT("ActionReq 有效"), ActionReq) ||
+		!TestNotNull(TEXT("Movement 有效"), Movement))
+	{
+		return false;
+	}
+
+	Movement->SetMovementMode(MOVE_Walking);
+	Attributes->InitMaxStamina(100.f);
+	Attributes->SetStamina(5.f);
+
+	const FGameplayAbilitySpecHandle StanceHandle = ASC->GiveAbility(
+		FGameplayAbilitySpec(UEscapeStanceAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	ASC->GiveAbility(FGameplayAbilitySpec(UEscapeDodgeAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	ASC->GiveAbility(FGameplayAbilitySpec(UEscapePowerAttackAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	const FGameplayAbilitySpecHandle LightHandle = ASC->GiveAbility(
+		FGameplayAbilitySpec(UEscapeLightComboAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+
+	// 1. 按住 L2 进入架势主态（UEscapeStanceAbility 无 Montage 也可完整激活并持有 Action.State.Stance）。
+	ActionReq->NotifyStancePressed();
+	Arbiter->StepFSMFrame(0.016f);
+	const FGameplayAbilitySpec* StanceSpec = ASC->FindAbilitySpecFromHandle(StanceHandle);
+	TestEqual(TEXT("按住架势后主态必须进入 Stance。"), Arbiter->GetMasterState(), EMasterCombatState::Stance);
+	TestTrue(TEXT("架势能力必须处于活跃状态。"), StanceSpec && StanceSpec->IsActive());
+	TestTrue(TEXT("ASC 必须持有 Action.State.Stance 标签。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Stance));
+
+	// 2. 缺精状态下请求闪避/重击：两阶段原子预检拒绝，绝不误断当前架势。
+	TestFalse(TEXT("耐力不足（5 < 15）时闪避预检必须返回 false。"),
+		Arbiter->CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_Dodge));
+	TestFalse(TEXT("缺精/缺条件时重击预检必须返回 false。"),
+		Arbiter->CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_PowerAttack));
+
+	ActionReq->NotifyDodgePressed();
+	ActionReq->NotifyHeavyAttackPressed();
+	Arbiter->StepFSMFrame(0.016f);
+	StanceSpec = ASC->FindAbilitySpecFromHandle(StanceHandle);
+	TestEqual(TEXT("缺精请求切招失败后必须保持在 Stance 主态，不得误断架势。"),
+		Arbiter->GetMasterState(), EMasterCombatState::Stance);
+	TestTrue(TEXT("缺精切招失败后架势能力仍必须保持 Active。"), StanceSpec && StanceSpec->IsActive());
+	TestTrue(TEXT("缺精切招失败后 Action.State.Stance 标签不得丢失。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Stance));
+	TestFalse(TEXT("未成功派生的架势切招不得残留脏 bDerivedFromStance 标记。"), Arbiter->IsDerivedFromStance());
+	ActionReq->NotifyDodgeReleased();
+	ActionReq->NotifyHeavyAttackReleased();
+	ActionReq->ClearAllBuffers(false);
+
+	// 3. 合法架势切招原子过渡：旧架势结束回调不得触发伪 Idle 或抹除 bDerivedFromStance。
+	FGameplayAbilitySpec* LightSpec = ASC->FindAbilitySpecFromHandle(LightHandle);
+	UEscapeLightComboAbility* LightAbilityInstance = LightSpec
+		? Cast<UEscapeLightComboAbility>(LightSpec->GetPrimaryInstance())
+		: nullptr;
+	if (!TestNotNull(TEXT("轻击连招实例有效"), LightAbilityInstance))
+	{
+		return false;
+	}
+	UCharacterAnimData* TransientAnimData = NewObject<UCharacterAnimData>(GetTransientPackage());
+	UAnimMontage* TransientMontage = NewObject<UAnimMontage>(GetTransientPackage());
+	FCombatActionDefinition Light1Def;
+	Light1Def.Montage = TransientMontage;
+	TransientAnimData->CombatActionMap.Add(EscapeGameplayTags::Action_Combat_Light_1, Light1Def);
+	LightAbilityInstance->CombatData = TransientAnimData;
+
+	bool bStanceEndedObserved = false;
+	bool bDerivedPreservedAtStanceEnd = false;
+	bool bPseudoIdleDuringTransition = false;
+	const FDelegateHandle EndedHandle = ASC->OnAbilityEnded.AddLambda(
+		[&](const FAbilityEndedData& EndedData)
+		{
+			if (EndedData.AbilitySpecHandle == StanceHandle)
+			{
+				bStanceEndedObserved = true;
+				bDerivedPreservedAtStanceEnd = Arbiter->IsDerivedFromStance();
+				bPseudoIdleDuringTransition = (Arbiter->GetMasterState() == EMasterCombatState::Idle);
+			}
+		});
+
+	bool bLightActivatedObserved = false;
+	bool bStanceAlreadyEndedBeforeLight = false;
+	bool bDerivedPreservedAtTargetActivation = false;
+	const FDelegateHandle ActivatedHandle = ASC->AbilityActivatedCallbacks.AddLambda(
+		[&](UGameplayAbility* ActivatedAbility)
+		{
+			if (ActivatedAbility && ActivatedAbility->GetAssetTags().HasTag(EscapeGameplayTags::Ability_Combat_LightCombo))
+			{
+				bLightActivatedObserved = true;
+				const FGameplayAbilitySpec* CurStanceSpec = ASC->FindAbilitySpecFromHandle(StanceHandle);
+				bStanceAlreadyEndedBeforeLight = !CurStanceSpec || !CurStanceSpec->IsActive();
+				bDerivedPreservedAtTargetActivation = Arbiter->IsDerivedFromStance();
+			}
+		});
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(ASC))
+		{
+			ASC->OnAbilityEnded.Remove(EndedHandle);
+			ASC->AbilityActivatedCallbacks.Remove(ActivatedHandle);
+		}
+	};
+
+	ActionReq->NotifyLightAttackPressed();
+	Arbiter->StepFSMFrame(0.016f);
+
+	TestTrue(TEXT("架势派生切招时旧架势能力应被原子取消结束。"), bStanceEndedObserved);
+	TestFalse(TEXT("原子过渡期旧架势结束不得触发伪 Idle 状态跳变。"), bPseudoIdleDuringTransition);
+	TestTrue(TEXT("原子过渡期旧架势结束不得经 ResetAttackCombo 抹除 bDerivedFromStance。"), bDerivedPreservedAtStanceEnd);
+	TestTrue(TEXT("目标派生能力应成功触发激活回调。"), bLightActivatedObserved);
+	TestTrue(TEXT("目标能力激活前旧架势应已对称结束。"), bStanceAlreadyEndedBeforeLight);
+	TestTrue(TEXT("目标能力激活瞬间必须完整观测到 bDerivedFromStance == true。"), bDerivedPreservedAtTargetActivation);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatFSMPassivePriorityAndDeathTest,
+	"EscapeGame.Combat.FSM.PassivePriorityAndDeathSettlement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatFSMPassivePriorityAndDeathTest::RunTest(const FString& Parameters)
+{
+	// 1. 静态单调优先级表契约：Dead(4) > Execution(3) > KnockDown(2) > Stunned(1) > HitReact(0)。
+	TestTrue(TEXT("Dead 优先级必须严格高于 Execution。"),
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Dead) >
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Execution));
+	TestTrue(TEXT("Execution 优先级必须严格高于 KnockDown。"),
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Execution) >
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::KnockDown));
+	TestTrue(TEXT("KnockDown 优先级必须严格高于 Stunned。"),
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::KnockDown) >
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Stunned));
+	TestTrue(TEXT("Stunned 优先级必须严格高于 HitReact。"),
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Stunned) >
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::HitReact));
+	TestTrue(TEXT("HitReact 必须具有非负被动优先级。"),
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::HitReact) >= 0);
+	TestTrue(TEXT("中立 Idle 不属于被动受控态（优先级 < 0）。"),
+		CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Idle) < 0);
+
+	FFSMTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功初始化 PassivePriority 测试 World。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AAICharacter_1* TestChar = Fixture.World->SpawnActor<AAICharacter_1>(
+		AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("原生测试角色有效"), TestChar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestChar))
+		{
+			TestChar->Destroy();
+		}
+	};
+
+	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
+	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
+	UStateMachineComponent* StateMachine = TestChar->StateMachineComp;
+	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
+	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
+		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
+		!TestNotNull(TEXT("StateMachine 有效"), StateMachine) ||
+		!TestNotNull(TEXT("Movement 有效"), Movement))
+	{
+		return false;
+	}
+
+	Movement->SetMovementMode(MOVE_Walking);
+
+	// 2. Stunned 态绝不被普通 Hit 降级剥离硬控标签，且可单调升级至 KnockDown。
+	TestTrue(TEXT("应成功进入 Stunned 硬控态。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 0.5f));
+	TestEqual(TEXT("主态应为 Stunned。"), Arbiter->GetMasterState(), EMasterCombatState::Stunned);
+	TestTrue(TEXT("应持有 State.Debuff.Stun 标签。"), ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+
+	TestFalse(TEXT("Stunned 期间普通 Hit 必须被单调优先级表拒绝，不得降级。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::Hit, EscapeGameplayTags::Ability_Combat_EnemyMelee, nullptr, 0.2f));
+	TestEqual(TEXT("拒绝降级后主态仍必须保持 Stunned。"), Arbiter->GetMasterState(), EMasterCombatState::Stunned);
+	TestTrue(TEXT("拒绝降级后 State.Debuff.Stun 标签必须完整保留。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+
+	// 3. 升级至 KnockDown 后，普通 Hit 与 Stun 均不得降级覆盖 KnockDown。
+	TestTrue(TEXT("KnockDown 优先级高于 Stunned，应允许单调升级。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::KnockDown, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 0.8f));
+	TestEqual(TEXT("升级后主态应为 KnockDown。"), Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
+	TestTrue(TEXT("应持有 State.Debuff.Knockdown 标签。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
+
+	TestFalse(TEXT("KnockDown 期间普通 Hit 不得降级。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::Hit, EscapeGameplayTags::Ability_Combat_EnemyMelee, nullptr, 0.2f));
+	TestFalse(TEXT("KnockDown 期间低等级 Stun 不得降级。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 0.5f));
+	TestEqual(TEXT("主态仍必须保持 KnockDown。"), Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
+	TestTrue(TEXT("State.Debuff.Knockdown 标签必须完整保留。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
+
+	// 4. 死亡结算不得被镜像 Dead 状态短路，StateMachine->ApplyDeath() 必须真实停用移动并置位 bDeathApplied。
+	TestFalse(TEXT("进入死亡前 StateMachine 不应标记 bDeathApplied。"), StateMachine->IsDeathApplied());
+	TestTrue(TEXT("死亡必须抢占 KnockDown 进入 Dead 终态。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::Death, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 1.0f));
+	TestEqual(TEXT("主态必须切换至 Dead。"), Arbiter->GetMasterState(), EMasterCombatState::Dead);
+	TestEqual(TEXT("镜像状态必须同步为 Dead。"), StateMachine->GetCurrentState(), ECharacterState::Dead);
+	TestTrue(TEXT("即使镜像已先写入 Dead，ApplyDeath() 也绝不能短路，必须置位 IsDeathApplied()。"),
+		StateMachine->IsDeathApplied());
+	TestEqual(TEXT("ApplyDeath() 必须实际禁用角色移动组件（MOVE_None）。"),
+		Movement->MovementMode.GetValue(), MOVE_None);
+	TestFalse(TEXT("进入 Dead 终态后 Arbiter 应关闭无意义 Tick。"), Arbiter->IsComponentTickEnabled());
+
+	Arbiter->ResetForRespawn();
+	TestFalse(TEXT("ResetForRespawn 后必须复位 IsDeathApplied()。"), StateMachine->IsDeathApplied());
+	TestTrue(TEXT("ResetForRespawn 后应重新恢复 Arbiter Tick。"), Arbiter->IsComponentTickEnabled());
 
 	return true;
 }

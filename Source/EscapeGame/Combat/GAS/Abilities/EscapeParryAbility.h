@@ -49,6 +49,9 @@ public:
 	bool WasParrySuccessful() const { return bParrySucceeded; }
 
 protected:
+	/** 收集弹反软引用 Montage 供授予时异步预加载。 */
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
+
 	/** 播放弹反动作，初始化和扣费成功后注册受击拦截入口。 */
 	virtual void ActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
@@ -56,8 +59,8 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
-	/** 注销活动弹反、移除状态标签并结束 Montage Task。 */
-	virtual void EndAbility(
+	/** 基类统一收尾钩子：注销活动弹反、移除状态标签并结束 Montage Task。 */
+	virtual void OnEscapeAbilityEnd(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,

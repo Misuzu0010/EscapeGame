@@ -39,11 +39,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "耐力消耗"))
 	float StaminaCost = 20.f;
 
-	/** 持有架势（L2）或前置强击资格时追加的伤害倍率加成。 */
+	/** 未授予架势能力或仅由 PowerAttackReady 触发时使用的回退伤害倍率加成；架势派生优先读取 UEscapeStanceAbility。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "架势衍生伤害加成"))
 	float StanceDamageMultiplierBonus = 0.35f;
 
-	/** 持有架势（L2）或前置强击资格时追加的架势削减加成。 */
+	/** 未授予架势能力或仅由 PowerAttackReady 触发时使用的回退架势削减加成；架势派生优先读取 UEscapeStanceAbility。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "架势衍生削韧加成"))
 	float StancePostureDamageBonus = 15.f;
 
@@ -72,6 +72,9 @@ public:
 		OUT FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 protected:
+	/** 收集重击软引用 Montage 供授予时异步预加载。 */
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
+
 	/** 消费 Ready 资格、绑定武器检测窗口并启动重击 Montage Task。 */
 	virtual void ActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
@@ -79,8 +82,8 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
-	/** 解绑 ASC 委托、销毁攻击实例并结束 Montage Task。 */
-	virtual void EndAbility(
+	/** 基类统一收尾钩子：解绑 ASC 委托、销毁攻击实例并结束 Montage Task。 */
+	virtual void OnEscapeAbilityEnd(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,
@@ -146,8 +149,6 @@ private:
 	TWeakObjectPtr<UAnimSequenceBase> ActiveDetectionAnimation;
 	/** 当前检测窗口的 Montage 实例编号，旧窗口 End 不得关闭新实例。 */
 	int32 ActiveMontageInstanceId = INDEX_NONE;
-	/** 正在结束当前攻击，防止停播和取消回调重入收尾。 */
-	bool bEndingAttack = false;
 
 	/** 本次重击激活时的实际伤害倍率（含 L2 架势或 Ready 加成）。 */
 	float ActiveDamageMultiplier = 1.5f;

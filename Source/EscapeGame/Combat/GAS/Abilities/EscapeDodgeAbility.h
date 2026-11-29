@@ -6,6 +6,7 @@
 
 class UAbilityTask_PlayMontageAndWait;
 class ACharacter;
+class USprintComponent;
 
 /** 一种闪避起手方向的提前接跑配置；数组方向均从前向开始顺时针排列。 */
 USTRUCT(BlueprintType)
@@ -138,6 +139,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge", meta = (DisplayName = "允许替换进行中的闪避"))
 	bool bReplaceActiveDodge = false;
 
+	/** 收集八向闪避与接跑软引用 Montage 供授予时异步预加载。 */
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
+
 	/** 校验资产、应用位移与耐力消耗，并启动闪避 Montage Task。 */
 	virtual void ActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
@@ -145,8 +149,16 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
 
-	/** 解除窗口监听、移除本 Ability 添加的无敌标签并结束 Montage Task。 */
-	virtual void EndAbility(
+	/** 基类统一收尾前置钩子：解除窗口监听、移除无敌标签并结束 Montage Task。 */
+	virtual void OnEscapeAbilityEnd(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo,
+		bool bReplicateEndAbility,
+		bool bWasCancelled) override;
+
+	/** 基类统一收尾后置钩子：归还闪避/翻滚标签后衔接冲刺跑。 */
+	virtual void OnEscapeAbilityPostEnd(
 		const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo,
@@ -215,8 +227,11 @@ private:
 	/** 是否由当前 Ability 添加了无敌标签，避免误删其他系统的同名标签。 */
 	bool bAddedInvincibleTag = false;
 
-	/** 是否正在收尾，避免停播或标签回调重入清理流程。 */
-	bool bEndingDodge = false;
+	/** 本次收尾后置阶段是否应尝试接续冲刺跑。 */
+	bool bPendingSprintAfterDodge = false;
+
+	/** 收尾前捕获的冲刺组件弱引用，供归还标签后衔接冲刺使用。 */
+	TWeakObjectPtr<USprintComponent> PendingSprintComp;
 
 	/** 本次起手是否选择了完整 Dodge_To_Run，普通 Dodge 完成后不再追加其他 Montage。 */
 	bool bUsingDodgeToRunMontage = false;

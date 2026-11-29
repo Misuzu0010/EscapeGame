@@ -16,6 +16,7 @@ UCombatBenchmarkComponent::UCombatBenchmarkComponent()
 
 bool UCombatBenchmarkComponent::StartBenchmark(const FCombatBenchmarkProfile& Profile)
 {
+#if !UE_BUILD_SHIPPING
 	if (bRunning || !GetWorld() || !EnemyClass || SpawnTransforms.Num() == 0)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Benchmark 启动失败：运行状态、World、EnemyClass 或 SpawnTransforms 无效。"));
@@ -43,29 +44,37 @@ bool UCombatBenchmarkComponent::StartBenchmark(const FCombatBenchmarkProfile& Pr
 		FMath::Max(1.f, ActiveProfile.DurationSeconds),
 		false);
 	return true;
+#else
+	return false;
+#endif
 }
 
 void UCombatBenchmarkComponent::StopBenchmark()
 {
+#if !UE_BUILD_SHIPPING
 	if (bRunning)
 	{
 		FinishBenchmark();
 	}
+#endif
 }
 
 void UCombatBenchmarkComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(SampleTimerHandle);
 		World->GetTimerManager().ClearTimer(FinishTimerHandle);
 	}
 	DestroyBenchmarkActors();
+#endif
 	Super::EndPlay(EndPlayReason);
 }
 
 void UCombatBenchmarkComponent::SpawnBenchmarkActors(int32 EnemyCount)
 {
+#if !UE_BUILD_SHIPPING
 	// 出生点不足时循环复用变换，使 10/30/50 档位共享同一套场景配置。
 	for (int32 Index = 0; Index < EnemyCount; ++Index)
 	{
@@ -77,19 +86,23 @@ void UCombatBenchmarkComponent::SpawnBenchmarkActors(int32 EnemyCount)
 			SpawnedActors.Add(Actor);
 		}
 	}
+#endif
 }
 
 void UCombatBenchmarkComponent::SamplePerformance()
 {
+#if !UE_BUILD_SHIPPING
 	const float DeltaSeconds = FApp::GetDeltaTime();
 	if (DeltaSeconds > SMALL_NUMBER)
 	{
 		FrameTimeSamplesMs.Add(DeltaSeconds * 1000.f);
 	}
+#endif
 }
 
 void UCombatBenchmarkComponent::FinishBenchmark()
 {
+#if !UE_BUILD_SHIPPING
 	if (!bRunning)
 	{
 		return;
@@ -107,10 +120,12 @@ void UCombatBenchmarkComponent::FinishBenchmark()
 	LastResult.OutputFilePath = WriteResultJson(LastResult);
 	OnBenchmarkFinished.Broadcast(LastResult);
 	DestroyBenchmarkActors();
+#endif
 }
 
 void UCombatBenchmarkComponent::DestroyBenchmarkActors()
 {
+#if !UE_BUILD_SHIPPING
 	for (TObjectPtr<AActor>& Actor : SpawnedActors)
 	{
 		if (IsValid(Actor))
@@ -119,11 +134,13 @@ void UCombatBenchmarkComponent::DestroyBenchmarkActors()
 		}
 	}
 	SpawnedActors.Reset();
+#endif
 }
 
 FCombatBenchmarkResult UCombatBenchmarkComponent::BuildResult() const
 {
 	FCombatBenchmarkResult Result;
+#if !UE_BUILD_SHIPPING
 	Result.SpawnedEnemyCount = SpawnedActors.Num();
 	Result.SampleCount = FrameTimeSamplesMs.Num();
 	if (FrameTimeSamplesMs.IsEmpty())
@@ -154,11 +171,13 @@ FCombatBenchmarkResult UCombatBenchmarkComponent::BuildResult() const
 	}
 	const float OnePercentFrameTimeMs = WorstFrameTimeTotal / WorstSampleCount;
 	Result.OnePercentLowFPS = OnePercentFrameTimeMs > SMALL_NUMBER ? 1000.f / OnePercentFrameTimeMs : 0.f;
+#endif
 	return Result;
 }
 
 FString UCombatBenchmarkComponent::WriteResultJson(const FCombatBenchmarkResult& Result) const
 {
+#if !UE_BUILD_SHIPPING
 	// 每轮生成带时间戳的独立 JSON，避免覆盖基线或上一次优化结果。
 	const FString OutputDirectory = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("CombatBenchmarks"));
 	IFileManager::Get().MakeDirectory(*OutputDirectory, true);
@@ -185,4 +204,7 @@ FString UCombatBenchmarkComponent::WriteResultJson(const FCombatBenchmarkResult&
 		return FString();
 	}
 	return OutputPath;
+#else
+	return FString();
+#endif
 }

@@ -1,28 +1,27 @@
 #include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
-#include "Animation/AnimInstance.h"
+#include "AbilitySystemInterface.h"
 #include "Animation/AnimMontage.h"
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Character/Components/StateMachineComponent.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/GAS/Abilities/EscapeStanceAbility.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Combat/WeaponDefinition.h"
-#include "Character/Components/StateMachineComponent.h"
-#include "Character/EscapeGameCharacter.h"
+#include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGame.h"
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/Character.h"
-#include "AbilitySystemInterface.h"
-#include "Combat/GAS/EscapeAttributeSet.h"
 #include "Interfaces/EscapeCombatDamageable.h"
+#include "Interfaces/EscapeCombatWeaponProvider.h"
 
 UEscapePowerAttackAbility::UEscapePowerAttackAbility()
 {
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_PowerAttack);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_PowerAttack);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	// 重击占用攻击 Montage Slot 时，GAS 负责成对阻止和解锁新轻击。
 	BlockAbilitiesWithTag.AddTag(EscapeGameplayTags::Ability_Combat_LightCombo);
@@ -34,6 +33,11 @@ UEscapePowerAttackAbility::UEscapePowerAttackAbility()
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Rolling);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Parrying);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
+}
+
+void UEscapePowerAttackAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, PowerAttackMontage);
 }
 
 bool UEscapePowerAttackAbility::RequiresLockedTarget() const
@@ -142,7 +146,6 @@ void UEscapePowerAttackAbility::ActivateAbility(
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEndingAttack = false;
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
 	if (!ActorInfo || !ASC || PowerAttackMontage.IsNull())
 	{
@@ -161,17 +164,29 @@ void UEscapePowerAttackAbility::ActivateAbility(
 	ActiveDamageMultiplier = DamageMultiplier;
 	ActivePostureDamage = PostureDamage;
 	AActor* AvatarActor = ActorInfo->AvatarActor.Get();
-	UCombatActionArbiterComponent* Arbiter = AvatarActor
-		? AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>()
-		: nullptr;
-	const bool bFromStanceOrReady =
+	UCombatActionArbiterComponent* Arbiter = GetEscapeCombatArbiter();
+	const bool bFromStance =
 		(Arbiter && Arbiter->IsDerivedFromStance()) ||
-		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady) ||
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Stance);
-	if (bFromStanceOrReady)
+	const bool bHasPowerAttackReady = ASC->HasMatchingGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady);
+	if (bFromStance)
 	{
-		ActiveDamageMultiplier += StanceDamageMultiplierBonus;
-		ActivePostureDamage += StancePostureDamageBonus;
+		// 架势派生优先使用 UEscapeStanceAbility 的单一强化配置源。
+		float ResolvedDamageBonus = 0.f;
+		float ResolvedPostureBonus = 0.f;
+		UEscapeStanceAbility::ResolveStanceHeavyBonuses(
+			ASC,
+			StanceDamageMultiplierBonus,
+			StancePostureDamageBonus,
+			ResolvedDamageBonus,
+			ResolvedPostureBonus);
+		ActiveDamageMultiplier += ResolvedDamageBonus;
+		ActivePostureDamage += ResolvedPostureBonus;
+	}
+	else if (bHasPowerAttackReady)
+	{
+		ActiveDamageMultiplier += FMath::Max(0.f, StanceDamageMultiplierBonus);
+		ActivePostureDamage += FMath::Max(0.f, StancePostureDamageBonus);
 	}
 	if (Arbiter)
 	{
@@ -189,7 +204,7 @@ void UEscapePowerAttackAbility::ActivateAbility(
 		return;
 	}
 
-	UAnimMontage* Montage = PowerAttackMontage.LoadSynchronous();
+	UAnimMontage* Montage = ResolvePreloadedMontage(PowerAttackMontage);
 	if (!Montage)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("PowerAttack 激活失败：Montage 加载失败。"));
@@ -197,7 +212,7 @@ void UEscapePowerAttackAbility::ActivateAbility(
 		return;
 	}
 
-	// 同步加载 Montage 期间目标可能死亡或离开判定范围；消费 Ready 前再做一次门禁。
+	// 解析 Montage 期间目标可能死亡或离开判定范围；消费 Ready 前再做一次门禁。
 	if (bNeedsTarget)
 	{
 		TargetActor = Targeting->GetCurrentTarget();
@@ -214,23 +229,18 @@ void UEscapePowerAttackAbility::ActivateAbility(
 	CancelTags.AddTag(EscapeGameplayTags::Ability_Combat_LightCombo);
 	CancelTags.AddTag(EscapeGameplayTags::Ability_Combat_Stance);
 	ASC->CancelAbilities(&CancelTags);
-	if (!IsActive() || bEndingAttack)
+	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		return;
 	}
-	if (Arbiter)
-	{
-		Arbiter->NotifyCombatAbilityActivated(
-			this, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_PowerAttack);
-	}
+	NotifyArbiterAbilityActivated(EMasterCombatState::Attacking);
 	PowerAttackTarget = TargetActor;
 	ActivePowerAttackMontage = Montage;
 	ASC->OnMeleeDetectionWindowBegin.AddDynamic(this, &UEscapePowerAttackAbility::HandleMeleeDetectionWindowBegin);
 	ASC->OnMeleeDetectionWindowEnd.AddDynamic(this, &UEscapePowerAttackAbility::HandleMeleeDetectionWindowEnd);
 
 	// 闪避取消窗口覆盖淡出尾段，继续接收中断以清理当前攻击。
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
+	MontageTask = CreateAbilityMontageTask(Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
 	if (!MontageTask)
 	{
 		UnbindCombatDelegates();
@@ -245,7 +255,7 @@ void UEscapePowerAttackAbility::ActivateAbility(
 	MontageTask->ReadyForActivation();
 
 	// 任务启动可能同步失败并结束技能，只有实际占用 Montage 时才提交资格与扣耐。
-	if (IsActive() && !bEndingAttack && ASC->GetAnimatingAbility() == this && ASC->GetCurrentMontage() == Montage)
+	if (IsActive() && !IsEndingEscapeAbility() && ASC->GetAnimatingAbility() == this && ASC->GetCurrentMontage() == Montage)
 	{
 		ASC->ClearPowerAttackReady();
 		if (StaminaCost > 0.f)
@@ -259,46 +269,26 @@ void UEscapePowerAttackAbility::ActivateAbility(
 	{
 		UE_LOG(LogEscapeGame, Warning, TEXT("[重击] GAS 已进入激活，但 Montage 未开始播放。角色=%s，Montage=%s。"),
 			*GetNameSafe(AvatarActor), *GetNameSafe(Montage));
-		if (IsActive() && !bEndingAttack)
+		if (IsActive() && !IsEndingEscapeAbility())
 		{
 			EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		}
 	}
 }
 
-void UEscapePowerAttackAbility::EndAbility(
+void UEscapePowerAttackAbility::OnEscapeAbilityEnd(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility,
 	bool bWasCancelled)
 {
-	if (ScopeLockCount > 0)
-	{
-		// 保留 GAS 的延迟结束机制，解锁后再执行本 Ability 的完整收尾。
-		Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-		return;
-	}
-	if (bEndingAttack)
-	{
-		return;
-	}
-	bEndingAttack = true;
 	UnbindCombatDelegates();
 	EndActiveAttack();
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapePowerAttackAbility::HandleMontageCompleted);
-		MontageTask->OnBlendOut.RemoveDynamic(this, &UEscapePowerAttackAbility::HandleMontageBlendOut);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapePowerAttackAbility::HandleMontageInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapePowerAttackAbility::HandleMontageCancelled);
-		// 先停止检测再停播，旧 Notify 无法重新打开本次攻击。
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
+	// 先停止检测再停播，旧 Notify 无法重新打开本次攻击。
+	StopAbilityMontageTask(MontageTask);
 	ActivePowerAttackMontage = nullptr;
 	PowerAttackTarget.Reset();
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 void UEscapePowerAttackAbility::UnbindCombatDelegates()
@@ -312,14 +302,7 @@ void UEscapePowerAttackAbility::UnbindCombatDelegates()
 
 void UEscapePowerAttackAbility::EndActiveAttack()
 {
-	if (AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor()))
-	{
-		if (Character->AttackRuntimeComp && ActiveAttackHandle.IsValid())
-		{
-			Character->AttackRuntimeComp->EndAttack(ActiveAttackHandle);
-		}
-	}
-	ActiveAttackHandle = FEscapeAttackHandle();
+	EndWeaponAttack(ActiveAttackHandle);
 	ActiveDetectionMesh.Reset();
 	ActiveDetectionAnimation.Reset();
 	ActiveMontageInstanceId = INDEX_NONE;
@@ -327,7 +310,7 @@ void UEscapePowerAttackAbility::EndActiveAttack()
 
 void UEscapePowerAttackAbility::HandleMontageCompleted()
 {
-	if (IsActive() && !bEndingAttack && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
@@ -335,18 +318,12 @@ void UEscapePowerAttackAbility::HandleMontageCompleted()
 
 void UEscapePowerAttackAbility::HandleMontageBlendOut()
 {
-	if (AActor* AvatarActor = GetEscapeAvatarActor())
-	{
-		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyActiveActionBlendOut(this);
-		}
-	}
+	NotifyArbiterBlendOut();
 }
 
 void UEscapePowerAttackAbility::HandleMontageInterrupted()
 {
-	if (IsActive() && !bEndingAttack && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
@@ -354,7 +331,7 @@ void UEscapePowerAttackAbility::HandleMontageInterrupted()
 
 void UEscapePowerAttackAbility::HandleMontageCancelled()
 {
-	if (IsActive() && !bEndingAttack && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
@@ -363,26 +340,19 @@ void UEscapePowerAttackAbility::HandleMontageCancelled()
 void UEscapePowerAttackAbility::HandleMeleeDetectionWindowBegin(
 	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	AActor* AvatarActor = GetEscapeAvatarActor();
 	UEscapeAbilitySystemComponent* OwnerASC = GetEscapeAbilitySystemComponent();
+	const IEscapeCombatWeaponProvider* WeaponProvider = GetEscapeWeaponProvider();
+	UEscapeAttackRuntimeComponent* Runtime = WeaponProvider ? WeaponProvider->GetCombatAttackRuntimeComponent() : nullptr;
 	const bool bNeedsTarget = RequiresLockedTarget();
-	if (!IsActive() || bEndingAttack || !Character || !OwnerASC || !Character->AttackRuntimeComp || !IsValid(SourceMesh) ||
-		SourceMesh != Character->GetMesh() || !Animation || MontageInstanceId == INDEX_NONE ||
-		Animation != ActivePowerAttackMontage.Get() || (bNeedsTarget && !PowerAttackTarget.IsValid()) ||
-		OwnerASC->GetAnimatingAbility() != this || OwnerASC->GetCurrentMontage() != ActivePowerAttackMontage.Get())
-	{
-		return;
-	}
-	const UAnimInstance* AnimInstance = SourceMesh->GetAnimInstance();
-	const FAnimMontageInstance* MontageInstance = AnimInstance
-		? AnimInstance->GetActiveInstanceForMontage(ActivePowerAttackMontage.Get()) : nullptr;
-	if (!MontageInstance || MontageInstance->GetInstanceID() != MontageInstanceId)
+	if (!ValidateActiveMontageDetectionWindow(SourceMesh, Animation, ActivePowerAttackMontage.Get(), MontageInstanceId) ||
+		!AvatarActor || !OwnerASC || !Runtime || (bNeedsTarget && !PowerAttackTarget.IsValid()))
 	{
 		return;
 	}
 
-	UWeaponDefinition* WeaponDefinition = Character->GetEquippedWeaponDef();
-	UMeshComponent* WeaponMesh = Character->GetEquippedWeaponMesh();
+	const UWeaponDefinition* WeaponDefinition = WeaponProvider->GetCombatWeaponDefinition();
+	UMeshComponent* WeaponMesh = WeaponProvider->GetCombatWeaponMesh();
 	if (!WeaponDefinition || !IsValid(WeaponMesh))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("PowerAttack 武器检测未启动：装备定义或武器 Mesh 缺失。"));
@@ -392,7 +362,7 @@ void UEscapePowerAttackAbility::HandleMeleeDetectionWindowBegin(
 	if (!ActiveAttackHandle.IsValid())
 	{
 		FEscapeAttackContext Context;
-		Context.Attacker = Character;
+		Context.Attacker = AvatarActor;
 		Context.DamageCauser = WeaponMesh->GetOwner();
 		Context.SourceASC = OwnerASC;
 		Context.ActionTag = AbilityTag;
@@ -403,7 +373,7 @@ void UEscapePowerAttackAbility::HandleMeleeDetectionWindowBegin(
 		Context.HitSize = HitSize;
 		Context.bRestrictToTarget = bNeedsTarget;
 		Context.RestrictedTarget = PowerAttackTarget;
-		const TWeakObjectPtr<AActor> WeakAvatar(Character);
+		const TWeakObjectPtr<AActor> WeakAvatar(AvatarActor);
 		const TWeakObjectPtr<AActor> WeakTarget(PowerAttackTarget.Get());
 		const bool bRestrictToLockedTarget = Context.bRestrictToTarget;
 		const FEscapeAttackTargetGate TargetGate = FEscapeAttackTargetGate::CreateLambda(
@@ -412,18 +382,14 @@ void UEscapePowerAttackAbility::HandleMeleeDetectionWindowBegin(
 				return (!bRestrictToLockedTarget || Candidate == WeakTarget.Get()) &&
 					IsValidPowerAttackTarget(WeakAvatar.Get(), Candidate);
 			});
-		ActiveAttackHandle = Character->AttackRuntimeComp->CreateAttack(
-			Context, 0, FOnEscapeAttackResolved(), TargetGate);
+		ActiveAttackHandle = Runtime->CreateAttack(Context, 0, FOnEscapeAttackResolved(), TargetGate);
 		if (!ActiveAttackHandle.IsValid())
 		{
 			return;
 		}
 	}
 
-	if (!Character->AttackRuntimeComp->BeginMeleeWeaponDetection(ActiveAttackHandle, WeaponMesh,
-		WeaponDefinition->TraceStartSocketName, WeaponDefinition->TraceEndSocketName,
-		WeaponDefinition->TraceRadius, WeaponDefinition->TraceMaxSampleSpacing,
-		WeaponDefinition->TraceSoftQueryBudget))
+	if (!BeginWeaponMeleeDetection(ActiveAttackHandle))
 	{
 		return;
 	}
@@ -440,13 +406,7 @@ void UEscapePowerAttackAbility::HandleMeleeDetectionWindowEnd(
 	{
 		return;
 	}
-	if (AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor()))
-	{
-		if (Character->AttackRuntimeComp && ActiveAttackHandle.IsValid())
-		{
-			Character->AttackRuntimeComp->EndDetection(ActiveAttackHandle);
-		}
-	}
+	EndWeaponMeleeDetection(ActiveAttackHandle);
 	ActiveDetectionMesh.Reset();
 	ActiveDetectionAnimation.Reset();
 	ActiveMontageInstanceId = INDEX_NONE;
