@@ -31,12 +31,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (DisplayName = "重击需要四段全部命中"))
 	bool bRequireAllLightSegmentsHit = true;
 
-	/** 开启时可在第四段输入窗口内用轻击立即接回第一段；关闭后第四段自然结束。 */
+	/** 开启时可在第四段输入窗口内用轻击立即接回第一段；默认关闭以保护第四段重击终结窗口与收招站起衔接。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (DisplayName = "允许第四段循环轻击"))
-	bool bLoopLightCombo = true;
+	bool bLoopLightCombo = false;
 
-	/** 向当前连招 Ability 提交一次轻击，窗口开放时立即换段。 */
-	void HandleLightAttackInput();
+	/** 向当前连招 Ability 提交一次轻击；窗口开放且允许换段时推进下一段并返回 true，否则返回 false。 */
+	bool HandleLightAttackInput();
 	/** 当前是否已到达第四段的重击出口，供长按重击接管。 */
 	bool CanTransitionToPowerAttack() const;
 
@@ -80,8 +80,8 @@ private:
 	void EndActiveAttacks();
 	/** 先清除本地身份再归还本窗口的标签，供结束、取消和换段对称清理。 */
 	void CloseComboWindow();
-	/** 解绑并结束旧段任务，再播放新段，防止旧 Montage 的中断回调取消新连招。 */
-	void StopCurrentMontageTask();
+	/** 解绑并结束旧段任务（段间无缝切招传 false 以交由新 Montage 原生按 BlendIn 等权交叉淡化；收尾传 true 停播）。 */
+	void StopCurrentMontageTask(bool bStopMontage = true);
 	/** 第四段窗口打开且满足配置的命中要求时，仅授予本轮一次资格。 */
 	void TryGrantPowerAttackReady();
 

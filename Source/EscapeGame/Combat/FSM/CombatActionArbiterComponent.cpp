@@ -34,6 +34,10 @@ namespace
 		CombatFSMHelpers::ToActionMask(ECombatActionRequest::Stance) |
 		CombatFSMHelpers::ToActionMask(ECombatActionRequest::Jump);
 
+	/** 空中态禁止锁存二段起跳请求，杜绝滞空按键落地自动连跳。 */
+	constexpr uint32 AirborneLatchMask =
+		NeutralActionMask & ~CombatFSMHelpers::ToActionMask(ECombatActionRequest::Jump);
+
 	/** 将仲裁器主态映射回旧 StateMachineComponent 枚举以保持 UI/AnimBP 兼容。 */
 	ECharacterState ToLegacyCharacterState(EMasterCombatState MasterState)
 	{
@@ -601,8 +605,8 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 	case EMasterCombatState::Moving:
 	case EMasterCombatState::Crouching:
 	case EMasterCombatState::Sprinting:
-		OutLatchMask = NeutralActionMask;
-		// 空中仅允许触发跳劈，其余落地后才允许的动作（闪避/重击/架势等）暂留 Latch 缓冲等待落地发射。
+		OutLatchMask = bIsAirborne ? AirborneLatchMask : NeutralActionMask;
+		// 空中仅允许触发跳劈；非跳跃动作仍可短时预输入，但滞空期禁止锁存二次起跳。
 		OutEmitMask = bIsAirborne
 			? CombatFSMHelpers::ToActionMask(ECombatActionRequest::LightAttack)
 			: NeutralActionMask;
@@ -616,7 +620,7 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 		return;
 
 	case EMasterCombatState::Jumping:
-		OutLatchMask = NeutralActionMask;
+		OutLatchMask = bIsAirborne ? AirborneLatchMask : NeutralActionMask;
 		OutEmitMask = bIsAirborne
 			? CombatFSMHelpers::ToActionMask(ECombatActionRequest::LightAttack)
 			: NeutralActionMask;
@@ -641,6 +645,13 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Roll) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Parry) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Stance);
+			if (ComboContext.CurrentActionTag == EscapeGameplayTags::Ability_Combat_LightCombo &&
+				CachedASC.IsValid() &&
+				CachedASC->HasMatchingGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady) &&
+				CachedASC->CanStartPowerAttack())
+			{
+				OutEmitMask |= CombatFSMHelpers::ToActionMask(ECombatActionRequest::HeavyAttack);
+			}
 		}
 		if (IsWindowOpen(EscapeGameplayTags::Window_Combat_Combo))
 		{
@@ -651,9 +662,15 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 		if (IsWindowOpen(EscapeGameplayTags::Window_Combat_MoveCancel))
 		{
 			OutEmitMask |= CombatFSMHelpers::ToActionMask(ECombatActionRequest::MoveCancel) |
-				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Jump) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::LightAttack) |
+				CombatFSMHelpers::ToActionMask(ECombatActionRequest::HeavyAttack) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::UseItem) |
 				CombatFSMHelpers::ToActionMask(ECombatActionRequest::Buff);
+			const AEscapeGameCharacter* EscapeChar = Cast<AEscapeGameCharacter>(OwnerChar);
+			if (!EscapeChar || EscapeChar->bAllowJumpCancelAttackRecovery)
+			{
+				OutEmitMask |= CombatFSMHelpers::ToActionMask(ECombatActionRequest::Jump);
+			}
 		}
 		return;
 
@@ -896,7 +913,11 @@ void UCombatActionArbiterComponent::EvaluateActiveTransitions(float DeltaTime)
 			ActionRequest->ConsumeRequest(ECombatActionRequest::LightAttack);
 			return;
 		}
-		ActionRequest->RejectRequest(ECombatActionRequest::LightAttack, EActionRejectReason::ResourceOrStateBlocked);
+		const bool bWaitingForAttackWindow =
+			CurrentMasterState == EMasterCombatState::Attacking && HasActiveMasterAbility();
+		ActionRequest->RejectRequest(
+			ECombatActionRequest::LightAttack,
+			bWaitingForAttackWindow ? EActionRejectReason::TimingNotReady : EActionRejectReason::ResourceOrStateBlocked);
 	}
 
 	// 7. 进入 L2 架势（按住 Stance 键且当前无更高优先级独占动作）
@@ -1326,7 +1347,14 @@ void UCombatActionArbiterComponent::GetPrecheckIgnoredTags(
 	if (const UEscapeGameplayAbility* EscapeAbility = Cast<UEscapeGameplayAbility>(ActiveAbility))
 	{
 		OutIgnoredOwnedTags.AppendTags(EscapeAbility->GetActivationOwnedTagsForArbiter());
-		OutIgnoredBlockedAbilityTags.AppendTags(EscapeAbility->GetBlockAbilitiesWithTagForArbiter());
+		// 仅在当前动作进入 BlendOut 或 MoveCancel 收招尾段时才解除其 BlockAbilitiesWithTag，
+		// 防止重击活跃前摇/挥砍期被轻击绕过 BlockAbilitiesWithTag 抢占。
+		const bool bInRecoveryCancel = bActiveActionInBlendOut ||
+			(CachedWindowComp.IsValid() && CachedWindowComp->IsWindowOpen(EscapeGameplayTags::Window_Combat_MoveCancel));
+		if (bInRecoveryCancel)
+		{
+			OutIgnoredBlockedAbilityTags.AppendTags(EscapeAbility->GetBlockAbilitiesWithTagForArbiter());
+		}
 		return;
 	}
 
@@ -1699,13 +1727,33 @@ bool UCombatActionArbiterComponent::TryExecuteLightAttackRequest()
 		(CachedActionRequestComp.IsValid() && CachedActionRequestComp->IsActionHeld(ECombatActionRequest::Stance));
 	ComboContext.bDerivedFromStance = bHeldStance;
 
-	// 2. 若玩家已在 LightCombo 内部，直接将意图递交连段推进器（保持能力实例连续）。
+	const bool bCanCancelFromRecovery = bActiveActionInBlendOut ||
+		(CachedWindowComp.IsValid() && CachedWindowComp->IsWindowOpen(EscapeGameplayTags::Window_Combat_MoveCancel));
+
+	// 1.5. 重击活跃期严禁被轻击抢占；仅进入 MoveCancel 或 BlendOut 收招尾段后允许轻击衔接起手。
+	if (CurrentMasterState == EMasterCombatState::Attacking &&
+		ComboContext.CurrentActionTag == EscapeGameplayTags::Ability_Combat_PowerAttack &&
+		HasActiveMasterAbility() &&
+		!bCanCancelFromRecovery)
+	{
+		ComboContext.bDerivedFromStance = false;
+		return false;
+	}
+
+	// 2. 若玩家已在 LightCombo 内部，优先递交连段推进器；窗口未开且未到收招取消窗时返回 false 保留预输入。
 	if (CurrentMasterState == EMasterCombatState::Attacking &&
 		ComboContext.CurrentActionTag == EscapeGameplayTags::Ability_Combat_LightCombo &&
 		HasActiveMasterAbility())
 	{
-		ASC->HandleLightComboInput();
-		return true;
+		if (ASC->HandleLightComboInput())
+		{
+			return true;
+		}
+		if (!bCanCancelFromRecovery)
+		{
+			ComboContext.bDerivedFromStance = false;
+			return false;
+		}
 	}
 
 	// 3. 玩家常规起手走四段轻击；AI 宿主在无 LightCombo 能力时无缝路由到敌兵/Boss 攻击。

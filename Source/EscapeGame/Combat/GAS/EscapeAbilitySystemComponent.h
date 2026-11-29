@@ -148,8 +148,8 @@ public:
 	/** 注销指定轻攻击 Ability。 */
 	void UnregisterActiveLightComboAbility(class UEscapeLightComboAbility* LightComboAbility);
 
-	/** 将一次轻攻击输入转发给当前连招 Ability。 */
-	void HandleLightComboInput();
+	/** 将一次轻攻击输入转发给当前连招 Ability，返回 true 表示成功推进至下一连招段。 */
+	bool HandleLightComboInput();
 	/** 无活动轻击，或第四段已到重击出口时，允许重击接管动画。 */
 	bool CanStartPowerAttack() const;
 

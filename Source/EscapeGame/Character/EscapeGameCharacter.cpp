@@ -344,6 +344,21 @@ void AEscapeGameCharacter::DoMove(float Right, float Forward)
 			SprintComp->SetMovementInputActive(!LastCameraRelativeMoveDirection.IsNearlyZero());
 		}
 
+		// 地面招式/弹反/处决与硬控期间保留摇杆方向缓存供换段转向与 MoveCancel 使用，但禁止注入底层行走位移污染 RootMotion 与基础状态机。
+		if (CombatArbiterComp)
+		{
+			const EMasterCombatState MasterState = CombatArbiterComp->GetMasterState();
+			const UCharacterMovementComponent* MovementComp = GetCharacterMovement();
+			const bool bIsAirborne = MovementComp && MovementComp->IsFalling();
+			if (CombatArbiterComp->IsHardControlledOrDead() ||
+				(!bIsAirborne && (MasterState == EMasterCombatState::Attacking ||
+								  MasterState == EMasterCombatState::Parrying ||
+								  MasterState == EMasterCombatState::Execution)))
+			{
+				return;
+			}
+		}
+
 		if (CombatTargetingComp && CombatTargetingComp->IsLocked())
 		{
 			// 先把镜头空间输入转换为世界方向，再投影到“朝向目标/绕目标”局部坐标。
@@ -441,13 +456,14 @@ void AEscapeGameCharacter::DoJumpStart()
 
 	if (ActionRequestComp && CombatArbiterComp)
 	{
-		// 统一送入 Layer 1 预输入缓冲：若在中立态则立刻起跳，若在招式后摇则等待 MoveCancel/BlendOut 窗口自动起跳取消。
+		// 统一送入 Layer 1 预输入缓冲并交由仲裁器单一权威起跳，避免与 CharacterMovement 同帧双路径起跳残留未消费缓冲。
 		ActionRequestComp->NotifyJumpPressed();
-		if (CombatArbiterComp->IsNeutralLocomotionState() && CanJump())
-		{
-			Jump();
-		}
 		return;
+	}
+
+	if (CanJump())
+	{
+		Jump();
 	}
 }
 

@@ -5,6 +5,7 @@
 #include "Animation/AnimMontage.h"
 #include "Character/Animation/CharacterAnimData.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
+#include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/WeaponDefinition.h"
@@ -111,30 +112,47 @@ void UEscapeLightComboAbility::OnEscapeAbilityEnd(
 	bComboWindowActive = false;
 }
 
-void UEscapeLightComboAbility::HandleLightAttackInput()
+bool UEscapeLightComboAbility::HandleLightAttackInput()
 {
 	if (!IsComboWindowOpenForCurrentMontage())
 	{
-		return;
+		return false;
 	}
 
 	const bool bFirstSegmentOfNewCycle = CurrentSegmentIndex == 3;
-	if (bFirstSegmentOfNewCycle && !bLoopLightCombo)
-	{
-		return;
-	}
 	if (bFirstSegmentOfNewCycle)
 	{
+		if (!bLoopLightCombo)
+		{
+			return false;
+		}
+		// 即使显式开启第四段循环轻击，持有重击资格或检测到重击请求/按住时也不得抢占重击出口窗口。
+		const AActor* AvatarActor = GetEscapeAvatarActor();
+		const UActionRequestComponent* ActionReq = AvatarActor
+			? AvatarActor->FindComponentByClass<UActionRequestComponent>()
+			: nullptr;
+		const bool bHeavyPending = ActionReq &&
+			(ActionReq->HasBufferedRequest(ECombatActionRequest::HeavyAttack) ||
+			 ActionReq->IsActionHeld(ECombatActionRequest::HeavyAttack));
+		if (HasEscapeGameplayTag(EscapeGameplayTags::Combat_PowerAttackReady) || bHeavyPending)
+		{
+			return false;
+		}
 		SuccessfulSegmentMask = 0;
 		bPowerAttackGrantedThisCycle = false;
 	}
 
-	// 输入到达就换段。StartComboSegment 先关掉旧窗口，再清理旧攻击和 Montage Task。
+	// 输入到达就换段。StartComboSegment 先关掉旧窗口，再清理旧攻击并无缝切换 Montage Task。
 	const int32 NextSegmentIndex = bFirstSegmentOfNewCycle ? 0 : CurrentSegmentIndex + 1;
-	if (!StartComboSegment(NextSegmentIndex) && IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
+	if (!StartComboSegment(NextSegmentIndex))
 	{
-		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
+		{
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+		}
+		return false;
 	}
+	return true;
 }
 
 bool UEscapeLightComboAbility::IsComboWindowOpenForCurrentMontage() const
@@ -191,10 +209,10 @@ bool UEscapeLightComboAbility::StartComboSegment(int32 SegmentIndex)
 		return false;
 	}
 
-	// 先拒绝旧通知，再解绑并停止旧段；旧任务的中断不能取消即将播放的新段。
+	// 先拒绝旧通知，再解绑旧任务而不提前 CurrentMontageStop，让新 Montage 经 DefaultSlot 按 BlendIn 原生等权交叉淡化。
 	ActiveComboMontage = nullptr;
 	EndActiveAttacks();
-	StopCurrentMontageTask();
+	StopCurrentMontageTask(false);
 	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		return false;
@@ -213,6 +231,7 @@ bool UEscapeLightComboAbility::StartComboSegment(int32 SegmentIndex)
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageCancelled);
 	CurrentSegmentIndex = SegmentIndex;
 	ActiveComboMontage = Montage;
+	AlignAvatarFacingForAttack();
 	MontageTask->ReadyForActivation();
 	if (IsActive() && !IsEndingEscapeAbility())
 	{
@@ -313,9 +332,9 @@ void UEscapeLightComboAbility::EndActiveAttacks()
 	ActiveMeleeDetections.Reset();
 }
 
-void UEscapeLightComboAbility::StopCurrentMontageTask()
+void UEscapeLightComboAbility::StopCurrentMontageTask(bool bStopMontage)
 {
-	StopAbilityMontageTask(MontageTask);
+	StopAbilityMontageTask(MontageTask, bStopMontage);
 }
 
 void UEscapeLightComboAbility::TryGrantPowerAttackReady()

@@ -252,6 +252,7 @@ void UEscapePowerAttackAbility::ActivateAbility(
 	MontageTask->OnBlendOut.AddDynamic(this, &UEscapePowerAttackAbility::HandleMontageBlendOut);
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapePowerAttackAbility::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapePowerAttackAbility::HandleMontageCancelled);
+	AlignAvatarFacingForAttack();
 	MontageTask->ReadyForActivation();
 
 	// 任务启动可能同步失败并结束技能，只有实际占用 Montage 时才提交资格与扣耐。

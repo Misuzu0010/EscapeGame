@@ -24,6 +24,20 @@ void UEscapeBossAttackAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>
 	AddPreloadMontagePath(OutPaths, AttackMontage);
 }
 
+bool UEscapeBossAttackAbility::CanActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags,
+	OUT FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (AttackMontage.IsNull())
+	{
+		return false;
+	}
+	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+}
+
 void UEscapeBossAttackAbility::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,

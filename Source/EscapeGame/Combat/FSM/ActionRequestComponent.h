@@ -24,6 +24,10 @@ public:
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	/** 离散预输入在 BufferedMask 中的最大驻留秒数（<= 0 表示不自动过期；MoveCancel 持续摇杆意图不受此限）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|Input", meta = (DisplayName = "预输入最大驻留时长", ClampMin = "0.0"))
+	float MaxBufferHoldSeconds = 0.30f;
+
 	/** 由 Arbiter 接管步进驱动；开启后关闭自身重复 Tick 避免同帧双采。 */
 	void SetManagedByArbiter(bool bInManaged);
 
@@ -187,6 +191,12 @@ private:
 
 	/** 各输入槽位当前连续按住时长（秒）。 */
 	TStaticArray<float, 16> HoldDurations;
+
+	/** 当前拥有活跃驻留计时的离散缓冲槽位位图。 */
+	uint32 ActiveBufferAgeMask = 0u;
+
+	/** 各离散预输入槽位已在 BufferedMask 中驻留的秒数，超过 MaxBufferHoldSeconds 自动过期。 */
+	TStaticArray<float, 16> BufferAges;
 
 	/** 缓存当前帧移动输入二维向量，用于 MoveCancel 意图生成。 */
 	FVector2D CachedMovementInput = FVector2D::ZeroVector;

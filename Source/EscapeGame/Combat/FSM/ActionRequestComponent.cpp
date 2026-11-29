@@ -16,6 +16,7 @@ UActionRequestComponent::UActionRequestComponent()
 	for (int32 Index = 0; Index < HoldDurations.Num(); ++Index)
 	{
 		HoldDurations[Index] = 0.f;
+		BufferAges[Index] = 0.f;
 	}
 }
 
@@ -68,10 +69,18 @@ void UActionRequestComponent::AdvanceFrame(float DeltaTime, uint32 AllowLatchMas
 		}
 	}
 
-	// 2. 延迟清栈：上一帧消费置位 bPendingReset 后，在本帧清除剩余过期预输入。
+	// 2. 延迟清栈：上一帧消费置位 bPendingReset 后，在本帧清除剩余过期预输入与驻留计时。
 	if (bPendingReset)
 	{
 		BufferedMask = 0u;
+		if (ActiveBufferAgeMask != 0u)
+		{
+			for (uint32 Index = 1; Index < MaxRequestSlots && Index < static_cast<uint32>(BufferAges.Num()); ++Index)
+			{
+				BufferAges[Index] = 0.f;
+			}
+			ActiveBufferAgeMask = 0u;
+		}
 		bPendingReset = false;
 	}
 
@@ -100,8 +109,59 @@ void UActionRequestComponent::AdvanceFrame(float DeltaTime, uint32 AllowLatchMas
 		BufferedMask &= ~MoveCancelBit;
 	}
 
-	// 6. 第一道门控：仅在 AllowLatch 开放的位允许将上升沿锁存入 BufferedMask（不立刻打断动画）。
-	BufferedMask |= (PressedEdgeMask & AllowLatchMask);
+	// 5.5. 离散预输入 TTL 过期裁剪：避免陈旧按键在长时间滞空或长蒙太奇后意外触发（MoveCancel 持续摇杆不受此限）。
+	const uint32 DiscreteBufferedMask = BufferedMask & ~MoveCancelBit;
+	const uint32 AgeScanMask = DiscreteBufferedMask | ActiveBufferAgeMask;
+	if (AgeScanMask != 0u)
+	{
+		for (uint32 Index = 1; Index < MaxRequestSlots && Index < static_cast<uint32>(BufferAges.Num()); ++Index)
+		{
+			const uint32 Bit = (1u << Index);
+			if ((AgeScanMask & Bit) == 0u)
+			{
+				continue;
+			}
+			if ((DiscreteBufferedMask & Bit) != 0u)
+			{
+				BufferAges[Index] += SafeDelta;
+				if (MaxBufferHoldSeconds > 0.f && BufferAges[Index] > MaxBufferHoldSeconds)
+				{
+					BufferedMask &= ~Bit;
+					BufferAges[Index] = 0.f;
+					ActiveBufferAgeMask &= ~Bit;
+				}
+				else
+				{
+					ActiveBufferAgeMask |= Bit;
+				}
+			}
+			else
+			{
+				BufferAges[Index] = 0.f;
+				ActiveBufferAgeMask &= ~Bit;
+			}
+		}
+	}
+
+	// 6. 第一道门控：仅在 AllowLatch 开放的位允许将上升沿锁存入 BufferedMask（重新按键刷新驻留计时）。
+	const uint32 NewlyLatchedMask = (PressedEdgeMask & AllowLatchMask);
+	if (NewlyLatchedMask != 0u)
+	{
+		BufferedMask |= NewlyLatchedMask;
+		const uint32 NewlyLatchedDiscreteMask = NewlyLatchedMask & ~MoveCancelBit;
+		if (NewlyLatchedDiscreteMask != 0u)
+		{
+			for (uint32 Index = 1; Index < MaxRequestSlots && Index < static_cast<uint32>(BufferAges.Num()); ++Index)
+			{
+				const uint32 Bit = (1u << Index);
+				if ((NewlyLatchedDiscreteMask & Bit) != 0u)
+				{
+					BufferAges[Index] = 0.f;
+					ActiveBufferAgeMask |= Bit;
+				}
+			}
+		}
+	}
 
 	// 7. 第二道门控：仅当 AllowEmit 同步放行时，将锁存缓冲转化为本帧活跃仲裁请求。
 	ActiveRequestMask = (BufferedMask & AllowEmitMask);
@@ -181,6 +241,12 @@ void UActionRequestComponent::ConsumeRequest(ECombatActionRequest Request)
 
 	ActiveRequestMask &= ~Bit;
 	BufferedMask &= ~Bit;
+	ActiveBufferAgeMask &= ~Bit;
+	const uint32 SlotIndex = static_cast<uint32>(Request);
+	if (SlotIndex < static_cast<uint32>(BufferAges.Num()))
+	{
+		BufferAges[SlotIndex] = 0.f;
+	}
 	// 仅在仍按住该键时施加防连发屏蔽（帧末将与 RawInputMask 求交）。
 	SuppressMask |= (RawInputMask & Bit);
 	RequestReset();
@@ -199,6 +265,12 @@ void UActionRequestComponent::RejectRequest(ECombatActionRequest Request, EActio
 	{
 		// 耐力耗尽/被控制等硬拒绝必须销毁缓冲，避免回精瞬间角色自行出招。
 		BufferedMask &= ~Bit;
+		ActiveBufferAgeMask &= ~Bit;
+		const uint32 SlotIndex = static_cast<uint32>(Request);
+		if (SlotIndex < static_cast<uint32>(BufferAges.Num()))
+		{
+			BufferAges[SlotIndex] = 0.f;
+		}
 	}
 }
 
@@ -208,6 +280,11 @@ void UActionRequestComponent::ClearAllBuffers(bool bSuppressHeldInputs)
 	ActiveRequestMask = 0u;
 	OneShotRequestMask = 0u;
 	SampledOneShotMask = 0u;
+	ActiveBufferAgeMask = 0u;
+	for (int32 Index = 0; Index < BufferAges.Num(); ++Index)
+	{
+		BufferAges[Index] = 0.f;
+	}
 	bPendingReset = false;
 	if (bSuppressHeldInputs)
 	{

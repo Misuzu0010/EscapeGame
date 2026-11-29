@@ -5,17 +5,20 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/Components/StateMachineComponent.h"
+#include "Character/EscapeGameCharacter.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Combat/WeaponDefinition.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Engine/AssetManager.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Interfaces/EscapeCombatWeaponProvider.h"
 
 UEscapeGameplayAbility::UEscapeGameplayAbility()
@@ -386,6 +389,38 @@ void UEscapeGameplayAbility::NotifyArbiterBlendOut()
 	if (UCombatActionArbiterComponent* Arbiter = GetEscapeCombatArbiter())
 	{
 		Arbiter->NotifyActiveActionBlendOut(this);
+	}
+}
+
+void UEscapeGameplayAbility::AlignAvatarFacingForAttack() const
+{
+	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
+	const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!Character || !Movement || Movement->IsFalling())
+	{
+		return;
+	}
+
+	FVector DesiredDirection = FVector::ZeroVector;
+	if (const UCombatTargetingComponent* Targeting = Character->FindComponentByClass<UCombatTargetingComponent>())
+	{
+		if (Targeting->IsLocked() && IsValid(Targeting->GetCurrentTarget()))
+		{
+			DesiredDirection = (Targeting->GetCurrentTarget()->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
+		}
+	}
+
+	if (DesiredDirection.IsNearlyZero())
+	{
+		if (const AEscapeGameCharacter* EscapeChar = Cast<AEscapeGameCharacter>(Character))
+		{
+			DesiredDirection = EscapeChar->GetLastCameraRelativeMoveDirection().GetSafeNormal2D();
+		}
+	}
+
+	if (!DesiredDirection.IsNearlyZero())
+	{
+		Character->SetActorRotation(FRotator(0.f, DesiredDirection.Rotation().Yaw, 0.f));
 	}
 }
 

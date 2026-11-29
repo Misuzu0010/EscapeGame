@@ -2,7 +2,7 @@
 
 更新日期：2026-11-29。
 
-本页用于恢复当前源码的职责划分。2026-11-29 已连续通过两波双 Worktree 架构重构：Wave 1（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 收敛；Wave 2（`wt-dialogue-quest` + `wt-inventory-interact`）完成对话任务跨世界生命周期/存档闭环/控件池、统一世界交互协议、消耗品与增益物品统一异步预留事务及背包 UI 视图模型解耦，全量通过 Editor 冷编译、非 Editor 独立游戏目标编译与 **`75/75`** 无头自动化测试回归（`LogClass` 未初始化反射错误归零）；游戏内 PIE 实机手感与视觉表现仍待实操确认。
+本页用于恢复当前源码的职责划分。2026-11-29 已完成两波双 Worktree 架构重构与首轮 PIE 战斗手感调优封版：Wave 1（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 收敛；Wave 2（`wt-dialogue-quest` + `wt-inventory-interact`）完成对话任务跨世界生命周期/存档闭环/控件池、统一世界交互协议、消耗品与增益物品统一异步预留事务及背包 UI 视图模型解耦；随后完成轻重击抢占防护、滞空禁二段跳与离散缓冲 TTL、5 组攻击蒙太奇帧位校准及 BossAttack 空蒙太奇预检与 BT 告警静默。全量通过 Editor 冷编译、非 Editor 独立游戏目标编译、`77/77` 全域回归（增量修改后 `EscapeGame` `70/70` 复跑通过，`LogClass` 未初始化反射错误归零）、555 份核心目录资产校验与 `BattleScene` PIE 基础操控验证（Boss 出招实战待填入 `BP_GA_BossAttack.AttackMontage` 后验收）。
 
 旧结构、方案变更和阶段性判断统一参见[项目技术迭代过程](../History/project_technical_evolution.md)。当前会话与适用的 `AGENTS.md` 决定协作方式；本页不重复保存操作授权规则。
 
@@ -23,13 +23,13 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 | 对象 | 持有或协调的内容 |
 | --- | --- |
-| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、以 `PlayerController` 为 `OwningObject` 创建 HUD 与组件聚合；将独立分键/架势/下蹲/交互请求送入 Arbiter 并支持 `ResetForRespawn` |
+| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、以 `PlayerController` 为 `OwningObject` 创建 HUD 与组件聚合；将独立分键/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
 | `AEscapeGamePlayerController` | 输入上下文、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托协调背包/属性/任务日志切换、被动受击/入战按中断策略自动中断对话与 UI |
 | `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机及死亡清理 |
 | `AEscapeMeleeEnemyCharacter` | 普通持械敌人的武器/剑鞘装配和攻击中断清理 |
-| `UActionRequestComponent` | Layer 1 输入边沿、防连发屏蔽、双门控预输入缓冲（`AllowLatch`/`AllowEmit`）、`Interact` 抑制与 AI 请求汇聚 |
+| `UActionRequestComponent` | Layer 1 输入边沿、防连发屏蔽、带离散 TTL 过期裁剪（`MaxBufferHoldSeconds`，`MoveCancel` 持续摇杆豁免）的双门控预输入缓冲（`AllowLatch`/`AllowEmit`）、`Interact` 抑制与 AI 请求汇聚 |
 | `UCombatWindowComponent` | Layer 2A 脉冲窗口托管，按 `MontageInstanceId` + 纪元防残留回收并对称同步近战检测 |
-| `UCombatActionArbiterComponent` | Layer 2B 唯一 `EMasterCombatState`（含 `Crouching`/`Interacting`）/ `State.Master.*` 与 `EExplorationCombatMode`（`OutOfCombat`/`InCombat`）仲裁中枢，实施两阶段原子切招预检、被动单调优先级表（`Dead > Execution > KnockDown > Stunned > HitReact`）、自洽订阅宿主 `OnDeathRequested` 与 `ResetForRespawn` |
+| `UCombatActionArbiterComponent` | Layer 2B 唯一 `EMasterCombatState`（含 `Crouching`/`Interacting`）/ `State.Master.*` 与 `EExplorationCombatMode`（`OutOfCombat`/`InCombat`）仲裁中枢，实施两阶段原子切招预检（活跃期保留 `BlockAbilitiesWithTag`，仅在 `MoveCancel`/`BlendOut` 解除）、滞空禁锁存二次跳跃、收招 `MoveCancel` 开放轻重击重开、被动单调优先级表（`Dead > Execution > KnockDown > Stunned > HitReact`）、自洽订阅宿主 `OnDeathRequested` 与 `ResetForRespawn` |
 | `UEscapeAbilitySystemComponent` | 能力激活、独立 `UEscapeStaminaCostEffect`（`ConsumeStamina` 不受无敌拦截）、处决/转阶段锁与 GAS 数值提交接口 |
 | `UEscapeAttributeSet` | 玩家与敌人的生命、耐力、架势和基础战斗属性；在 `Pre/PostAttributeChange` 统一维护不变量与 `State.Status.Executable` / 死亡广播锁复位（含 `SetHealth`/`SetPosture` 重生路径） |
 | `UEscapeAttackRuntimeComponent` | 单次攻击身份、活动实例、池化复用检测器、阵营防友伤过滤与目标去重（默认关 Tick，仅在活跃攻击时开启） |
@@ -75,7 +75,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 - [CombatFSMTypes.h](../../Source/EscapeGame/Combat/FSM/CombatFSMTypes.h)、[ActionRequestComponent.h](../../Source/EscapeGame/Combat/FSM/ActionRequestComponent.h)、[CombatWindowComponent.h](../../Source/EscapeGame/Combat/FSM/CombatWindowComponent.h)、[CombatActionArbiterComponent.h](../../Source/EscapeGame/Combat/FSM/CombatActionArbiterComponent.h)：4 层解耦 FSM 中枢实现。
 - [EscapeStanceAbility.h](../../Source/EscapeGame/Combat/GAS/Abilities/EscapeStanceAbility.h)：`L2` 按住架势能力，协作派生强化 `R1`/`R2` 攻击。
-- [EscapeLightComboAbility.cpp](../../Source/EscapeGame/Combat/GAS/Abilities/EscapeLightComboAbility.cpp)：轻击段、双门控续段、`BlendOut` 提前放行与攻击生命周期。
+- [EscapeLightComboAbility.cpp](../../Source/EscapeGame/Combat/GAS/Abilities/EscapeLightComboAbility.cpp)：轻击 1–4 段（默认关闭第四段循环以保护重击终结窗）、布尔返参 `HandleLightAttackInput` 防吞键、段间不预停旧 Montage 交由 `DefaultSlot` 按 `BlendIn` 原生等权交叉淡化、起手转向（`AlignAvatarFacingForAttack`）与攻击生命周期。
 - [EscapeAttackRuntimeComponent.h](../../Source/EscapeGame/Combat/Attack/EscapeAttackRuntimeComponent.h)：用 `TMap<FGuid, AttackInstance>` 保存活动攻击，每段用 `TSet` 保留已准入目标。
 - [EscapeMeleeWeaponDetector.h](../../Source/EscapeGame/Combat/Attack/EscapeMeleeWeaponDetector.h)：武器轨迹检测；轨迹历史属于运行实例，不属于共享动画通知资产。
 - [EscapeAttackHitResolver.h](../../Source/EscapeGame/Combat/Attack/EscapeAttackHitResolver.h)：结算入口不承担几何查询，不保存跨攻击可变状态。
@@ -166,10 +166,11 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 
 ## 10. 当前验证边界
 
-截至 2026-11-29（完成 Wave 1 `refactor/wave1-core-integration` + Wave 2 `refactor/wave2-full-integration` 四路 Worktree 架构级重构：`wt-build-editor` + `wt-combat-core` + `wt-dialogue-quest` + `wt-inventory-interact`）：
-- **Editor 冷编译**：`Tools/build/Build-Cold.ps1`（`EscapeGameEditor Win64 Development`）退出码 `0`（最新构建 `18.06s`，本项目源码 `0` 错 `0` 警）。
-- **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（最新构建 `22.27s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界持续保持纯净。
-- **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`75/75` 全部通过（`0` 失败）**，在 Wave 1 63 项回归基础上新增 12 项覆盖 M6/M7 架构不变量的单元测试（对话未开始/不等比较、`bAutoComplete` 与终态清追踪、`OnEnterEffects` 与无选项推进、参与方销毁自动收尾、内存存档无损往返、背包堆叠/拆分/丢弃/标记、预留防双花与源槽位优先扣减、预留取消回滚、`BuffItem` 异步预留提交与取消回滚、道具 `CanUse` 满血满耐门禁、`FInventoryFilterState` 纯视图模型过滤排序、门单次扣钥匙与 `APickupData`/`UInteractComponent` 统一交互优先级），且启动日志中 `FInterruptPolicy` 与 `FItemData::ItemType` 的 `LogClass` 未初始化属性错误归零（`0` 条）。
-- **尚未覆盖边界**：Wave 1 与 Wave 2 全程未修改任何 `.uasset` / `.umap` 文件（相对基线 `refactor/baseline-2026-11-27` 为 `0` 资产变更）；PIE 实机战斗手感、武器收拔刀与下蹲动画衔接、Boss 三阶段、处决配对、对话/任务/背包 UI 实机视觉与交互体验仍待独立运行验收。
+截至 2026-11-29（完成 Wave 1/Wave 2 四路 Worktree 架构级重构，以及面向 PIE 实机手感的战斗 FSM/GAS 仲裁升级与 `ue-mcp` 蒙太奇/蓝图资产校准）：
+- **Editor 冷编译**：`Tools/build/Build-Cold.ps1`（`EscapeGameEditor Win64 Development`）退出码 `0`（`23.46s`，本项目源码 `0` 错 `0` 警）。
+- **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（`39.86s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界持续保持纯净。
+- **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`77/77` 全部通过（`0` 失败，`LOGCLASS_INIT_ISSUES=0`）**，含新增的 `BufferTTLAndAirborneJumpGate`（离散预输入 TTL 与滞空防落地二连跳）与 `PowerAttackPreemptionProtectionAndComboInputBool`（重击活跃期防轻击抢占、第四段默认禁循环及未开窗防吞键）。
+- **编辑器资产与契约巡检（`ue-mcp`）**：`/Game/ThirdPerson/Blueprints`（11/11）、`/Game/EditorTools`（2/2，已修复 `EUW_WeaponImporter` 失效 `BaseDamage` 引脚）、`/Game/UI`（185/185）与 `/Game/AI`（357/357）全量校验有效且零报错零警告；轻击 1–4 段与重击蒙太奇已按 60fps 骨骼采样校准 `BlendIn`、`ANS_ComboWindow` 与 `MoveCancel`；`BP_GA_LightCombo_Yuno` 已同步关闭 `bLoopLightCombo`。
+- **尚未覆盖边界**：上述 C++ 升级与蒙太奇/蓝图校准后，游戏内 PIE 实机战斗手感（轻击 1–4 段衔接、重击防抢占、滞空跳跃落地）以及 Boss 三阶段、处决配对、对话/任务/背包 UI 实机体验仍待用户按 `Alt+P` 现场验收。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

@@ -151,6 +151,9 @@ protected:
 	/** 向仲裁器通知当前动作 Montage 已进入 BlendOut 阶段，提前开放派生/移动取消。 */
 	void NotifyArbiterBlendOut();
 
+	/** 在地面出招或连段切换起手瞬间将角色水平朝向对齐至锁定目标或最近移动输入方向。 */
+	void AlignAvatarFacingForAttack() const;
+
 	/** 获取当前 Avatar 的武器与攻击运行时领域接口。 */
 	IEscapeCombatWeaponProvider* GetEscapeWeaponProvider() const;
 

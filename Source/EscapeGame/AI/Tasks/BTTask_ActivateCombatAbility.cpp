@@ -8,6 +8,7 @@
 #include "Combat/Debug/CombatDebugSubsystem.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Core/EscapeGame.h"
 #include "GameFramework/Pawn.h"
 
 UBTTask_ActivateCombatAbility::UBTTask_ActivateCombatAbility()
@@ -125,9 +126,10 @@ EBTNodeResult::Type UBTTask_ActivateCombatAbility::ExecuteTask(UBehaviorTreeComp
 	if (!bActivated)
 	{
 		ClearAbilityWait(false);
+		// 行为树高频重试时常规门禁拒绝（如冷却、硬控或未配置蒙太奇）降级至 Verbose，避免 Warning 刷屏淹没关键战斗日志。
 		UE_LOG(
-			LogTemp,
-			Warning,
+			LogEscapeGame,
+			Verbose,
 			TEXT("BT 激活战斗 Ability 失败：Pawn=%s，AbilityTag=%s。"),
 			*GetNameSafe(ControlledPawn),
 			*AbilityTag.ToString());

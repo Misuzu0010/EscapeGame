@@ -54,6 +54,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0", ClampMax = "180.0", DisplayName = "最大目标夹角"))
 	float MaxTargetAngle = 180.f;
 
+	/** 预检 Boss 攻击前置条件（要求已配置有效 AttackMontage），避免空配置资产反复进入激活并同步自取消。 */
+	virtual bool CanActivateAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		OUT FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 protected:
 	/** 收集 Boss 软引用攻击 Montage 供授予时异步预加载。 */
 	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;

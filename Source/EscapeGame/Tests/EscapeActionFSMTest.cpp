@@ -11,6 +11,7 @@
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "Combat/FSM/CombatWindowComponent.h"
+#include "Combat/GAS/Abilities/EscapeBossAttackAbility.h"
 #include "Combat/GAS/Abilities/EscapeDodgeAbility.h"
 #include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
 #include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
@@ -810,5 +811,258 @@ bool FEscapeCombatFSMPassivePriorityAndDeathTest::RunTest(const FString& Paramet
 	TestFalse(TEXT("ResetForRespawn 后必须复位 IsDeathApplied()。"), StateMachine->IsDeathApplied());
 	TestTrue(TEXT("ResetForRespawn 后应重新恢复 Arbiter Tick。"), Arbiter->IsComponentTickEnabled());
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatFSMBufferTTLAndAirborneJumpTest,
+	"EscapeGame.Combat.FSM.BufferTTLAndAirborneJumpGate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatFSMBufferTTLAndAirborneJumpTest::RunTest(const FString& Parameters)
+{
+	// 1. 离散预输入 TTL 过期与刷新：超过 MaxBufferHoldSeconds 自动清理，MoveCancel 持续摇杆不因 TTL 过期。
+	UActionRequestComponent* Req = NewObject<UActionRequestComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestNotNull(TEXT("应成功创建 ActionRequestComponent。"), Req))
+	{
+		return false;
+	}
+
+	const uint32 LightBit = CombatFSMHelpers::ToActionMask(ECombatActionRequest::LightAttack);
+	const uint32 MoveCancelBit = CombatFSMHelpers::ToActionMask(ECombatActionRequest::MoveCancel);
+	Req->MaxBufferHoldSeconds = 0.30f;
+
+	Req->NotifyLightAttackPressed();
+	Req->AdvanceFrame(0.016f, LightBit, 0u);
+	TestTrue(TEXT("首帧应锁存轻击缓冲。"), Req->HasBufferedRequest(ECombatActionRequest::LightAttack));
+	Req->FinalizeFrame();
+
+	Req->NotifyLightAttackReleased();
+	Req->AdvanceFrame(0.15f, LightBit, 0u);
+	TestTrue(TEXT("未超过 0.30s TTL 时应保留轻击缓冲。"), Req->HasBufferedRequest(ECombatActionRequest::LightAttack));
+	Req->FinalizeFrame();
+
+	Req->AdvanceFrame(0.20f, LightBit, 0u);
+	TestFalse(TEXT("超过 0.30s TTL 后离散预输入必须自动过期清理。"), Req->HasBufferedRequest(ECombatActionRequest::LightAttack));
+	Req->FinalizeFrame();
+
+	// 重新按键应重置驻留计时，持续按住移动摇杆的 MoveCancel 不得被 TTL 误清。
+	Req->SetMovementInputVector(FVector2D(0.f, -1.f));
+	Req->NotifyLightAttackPressed();
+	Req->AdvanceFrame(0.016f, LightBit | MoveCancelBit, 0u);
+	Req->FinalizeFrame();
+
+	Req->NotifyLightAttackReleased();
+	Req->AdvanceFrame(0.20f, LightBit | MoveCancelBit, 0u);
+	TestTrue(TEXT("0.20s 内轻击缓冲应仍有效。"), Req->HasBufferedRequest(ECombatActionRequest::LightAttack));
+	Req->FinalizeFrame();
+
+	Req->NotifyLightAttackPressed();
+	Req->AdvanceFrame(0.016f, LightBit | MoveCancelBit, 0u);
+	Req->FinalizeFrame();
+	Req->NotifyLightAttackReleased();
+	Req->AdvanceFrame(0.20f, LightBit | MoveCancelBit, 0u);
+	TestTrue(TEXT("重新按键刷新 TTL 后应继续保留轻击缓冲。"), Req->HasBufferedRequest(ECombatActionRequest::LightAttack));
+	Req->FinalizeFrame();
+
+	Req->AdvanceFrame(0.40f, LightBit | MoveCancelBit, 0u);
+	TestFalse(TEXT("再次超时后离散轻击应过期。"), Req->HasBufferedRequest(ECombatActionRequest::LightAttack));
+	TestTrue(TEXT("持续移动摇杆对应的 MoveCancel 不得因离散 TTL 过期。"), Req->HasBufferedRequest(ECombatActionRequest::MoveCancel));
+	Req->FinalizeFrame();
+
+	// 2. 单一权威起跳与滞空向后走再点跳跃防落地二连跳验证。
+	FFSMTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功初始化跳跃回归测试 World。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AAICharacter_1* TestChar = Fixture.World->SpawnActor<AAICharacter_1>(
+		AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("应成功生成测试角色。"), TestChar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestChar))
+		{
+			TestChar->Destroy();
+		}
+	};
+
+	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
+	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
+	UActionRequestComponent* ActionReq = TestChar->ActionRequestComp;
+	if (!TestNotNull(TEXT("Movement 有效"), Movement) ||
+		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
+		!TestNotNull(TEXT("ActionReq 有效"), ActionReq))
+	{
+		return false;
+	}
+
+	Movement->SetMovementMode(MOVE_Walking);
+	ActionReq->SetMovementInputVector(FVector2D(0.f, -1.f));
+	ActionReq->NotifyJumpPressed();
+	Arbiter->StepFSMFrame(0.016f);
+	TestTrue(TEXT("地面按跳跃必须经由仲裁器触发起跳（bPressedJump == true）。"), TestChar->bPressedJump);
+	TestEqual(TEXT("地面起跳后主态必须同步为 Jumping。"), Arbiter->GetMasterState(), EMasterCombatState::Jumping);
+	TestFalse(TEXT("地面起跳消费后不得在 BufferedMask 残留 Jump。"), ActionReq->HasBufferedRequest(ECombatActionRequest::Jump));
+
+	// 模拟已离地滞空，保持向后走并再次点按跳跃：滞空期严禁锁存 Jump，落地后不得触发第二次跳跃。
+	ActionReq->NotifyJumpReleased();
+	TestChar->StopJumping();
+	Movement->SetMovementMode(MOVE_Falling);
+	Arbiter->StepFSMFrame(0.016f);
+
+	ActionReq->NotifyJumpPressed();
+	Arbiter->StepFSMFrame(0.016f);
+	TestFalse(TEXT("滞空期间点按跳跃不得写入 BufferedMask。"), ActionReq->HasBufferedRequest(ECombatActionRequest::Jump));
+	ActionReq->NotifyJumpReleased();
+	Arbiter->StepFSMFrame(0.016f);
+
+	Movement->SetMovementMode(MOVE_Walking);
+	Arbiter->StepFSMFrame(0.016f);
+	TestFalse(TEXT("滞空按过跳跃后落地严禁触发第二次跳跃。"), TestChar->bPressedJump);
+	TestFalse(TEXT("落地后 Jump 缓冲必须为空。"), ActionReq->HasBufferedRequest(ECombatActionRequest::Jump));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatFSMPowerAttackProtectionAndComboTest,
+	"EscapeGame.Combat.FSM.PowerAttackPreemptionProtectionAndComboInputBool",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatFSMPowerAttackProtectionAndComboTest::RunTest(const FString& Parameters)
+{
+	FFSMTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功初始化重击保护测试 World。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AAICharacter_1* TestChar = Fixture.World->SpawnActor<AAICharacter_1>(
+		AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("应成功生成测试角色。"), TestChar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestChar))
+		{
+			TestChar->Destroy();
+		}
+	};
+
+	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
+	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
+	UCombatWindowComponent* WindowComp = TestChar->CombatWindowComp;
+	UActionRequestComponent* ActionReq = TestChar->ActionRequestComp;
+	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
+	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
+		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
+		!TestNotNull(TEXT("WindowComp 有效"), WindowComp) ||
+		!TestNotNull(TEXT("ActionReq 有效"), ActionReq) ||
+		!TestNotNull(TEXT("Movement 有效"), Movement))
+	{
+		return false;
+	}
+
+	Movement->SetMovementMode(MOVE_Walking);
+	const FGameplayAbilitySpecHandle PowerHandle = ASC->GiveAbility(
+		FGameplayAbilitySpec(UEscapePowerAttackAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	const FGameplayAbilitySpecHandle LightHandle = ASC->GiveAbility(
+		FGameplayAbilitySpec(UEscapeLightComboAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	const FGameplayAbilitySpecHandle StanceHandle = ASC->GiveAbility(
+		FGameplayAbilitySpec(UEscapeStanceAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+
+	FGameplayAbilitySpec* PowerSpec = ASC->FindAbilitySpecFromHandle(PowerHandle);
+	FGameplayAbilitySpec* LightSpec = ASC->FindAbilitySpecFromHandle(LightHandle);
+	UEscapePowerAttackAbility* PowerAbility = PowerSpec
+		? Cast<UEscapePowerAttackAbility>(PowerSpec->GetPrimaryInstance())
+		: nullptr;
+	UEscapeLightComboAbility* LightAbility = LightSpec
+		? Cast<UEscapeLightComboAbility>(LightSpec->GetPrimaryInstance())
+		: nullptr;
+	if (!TestNotNull(TEXT("PowerAttack 实例有效"), PowerAbility) ||
+		!TestNotNull(TEXT("LightCombo 实例有效"), LightAbility))
+	{
+		return false;
+	}
+
+	// 1. 轻击默认关闭第四段循环以保护重击终结窗口，且未开窗时 HandleLightComboInput 必须返回 false（不吞键）。
+	TestFalse(TEXT("LightCombo 默认应关闭 bLoopLightCombo，避免第四段重击窗口被轻击循环抢占。"), LightAbility->bLoopLightCombo);
+	ASC->RegisterActiveLightComboAbility(LightAbility);
+	TestFalse(TEXT("未开放 ComboWindow 时 HandleLightComboInput 必须返回 false，不得静默吞键。"), ASC->HandleLightComboInput());
+	ASC->UnregisterActiveLightComboAbility(LightAbility);
+
+	// 2. 重击活跃期间（未到 BlendOut/MoveCancel）必须保留其 BlockAbilitiesWithTag(Ability.Combat.LightCombo) 阻止轻击抢占。
+	UCharacterAnimData* TransientAnimData = NewObject<UCharacterAnimData>(GetTransientPackage());
+	UAnimMontage* TransientMontage = NewObject<UAnimMontage>(GetTransientPackage());
+	FCombatActionDefinition Light1Def;
+	Light1Def.Montage = TransientMontage;
+	TransientAnimData->CombatActionMap.Add(EscapeGameplayTags::Action_Combat_Light_1, Light1Def);
+	LightAbility->CombatData = TransientAnimData;
+
+	ASC->BlockAbilitiesWithTags(PowerAbility->GetBlockAbilitiesWithTagForArbiter());
+	Arbiter->NotifyCombatAbilityActivated(PowerAbility, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_PowerAttack, 0);
+
+	FGameplayTagContainer IgnoredOwned;
+	FGameplayTagContainer IgnoredBlocked;
+	Arbiter->GetPrecheckIgnoredTags(IgnoredOwned, IgnoredBlocked);
+	TestTrue(TEXT("预检应忽略同层 Action.State.Attacking。"), IgnoredOwned.HasTag(EscapeGameplayTags::Action_State_Attacking));
+	TestFalse(TEXT("重击活跃期不得剥离其 BlockAbilitiesWithTag(Ability.Combat.LightCombo)。"),
+		IgnoredBlocked.HasTag(EscapeGameplayTags::Ability_Combat_LightCombo));
+	TestFalse(TEXT("重击活跃期轻击预检必须被 BlockAbilitiesWithTag 拒绝。"),
+		Arbiter->CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_LightCombo));
+
+	// 进入 MoveCancel 或 BlendOut 收招阶段后，允许解除阻止并衔接轻击。
+	WindowComp->PulseWindow(EscapeGameplayTags::Window_Combat_MoveCancel, 501, nullptr, nullptr, true);
+	IgnoredOwned.Reset();
+	IgnoredBlocked.Reset();
+	Arbiter->GetPrecheckIgnoredTags(IgnoredOwned, IgnoredBlocked);
+	TestTrue(TEXT("进入 MoveCancel 收招窗后允许解除重击对轻击的阻止标签。"),
+		IgnoredBlocked.HasTag(EscapeGameplayTags::Ability_Combat_LightCombo));
+	TestTrue(TEXT("进入 MoveCancel 收招窗后轻击预检应放行。"),
+		Arbiter->CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_LightCombo));
+	WindowComp->ForceCloseAllWindows(false);
+
+	// 3. 活跃期即使 Combo 窗口意外开启并按下轻击，仲裁器也绝不取消进行中的 PowerAttack。
+	ActionReq->NotifyStancePressed();
+	Arbiter->StepFSMFrame(0.016f);
+	FGameplayAbilitySpec* StanceSpec = ASC->FindAbilitySpecFromHandle(StanceHandle);
+	UGameplayAbility* LiveActiveAbility = StanceSpec ? StanceSpec->GetPrimaryInstance() : nullptr;
+	if (!TestNotNull(TEXT("用于模拟活跃主干能力的 Stance 实例有效"), LiveActiveAbility) ||
+		!TestTrue(TEXT("模拟活跃主干能力处于 IsActive"), LiveActiveAbility->IsActive()))
+	{
+		return false;
+	}
+	Arbiter->NotifyCombatAbilityActivated(LiveActiveAbility, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_PowerAttack, 0);
+	WindowComp->PulseWindow(EscapeGameplayTags::Window_Combat_Combo, 502, nullptr, nullptr, true);
+	ActionReq->NotifyLightAttackPressed();
+	Arbiter->StepFSMFrame(0.016f);
+	TestEqual(TEXT("重击活跃期收到轻击输入不得切走当前 PowerAttack 动作标签。"),
+		Arbiter->GetComboContext().CurrentActionTag, EscapeGameplayTags::Ability_Combat_PowerAttack.GetTag());
+	TestTrue(TEXT("重击活跃期收到轻击后原活跃能力不得被取消。"), LiveActiveAbility->IsActive());
+
+	ASC->UnBlockAbilitiesWithTags(PowerAbility->GetBlockAbilitiesWithTagForArbiter());
+
+	// 4. 未配置 AttackMontage 的 BossAttack 必须在 Phase 1 预检直接拒绝，不进入激活态也不污染主状态。
+	Arbiter->ResetForRespawn();
+	const FGameplayAbilitySpecHandle BossAttackHandle = ASC->GiveAbility(
+		FGameplayAbilitySpec(UEscapeBossAttackAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	TestTrue(TEXT("BossAttack 授予句柄有效。"), BossAttackHandle.IsValid());
+	TestFalse(TEXT("AttackMontage 为空时 BossAttack 预检必须拒绝。"),
+		Arbiter->CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_BossAttack));
+	TestFalse(TEXT("AttackMontage 为空时 RequestCombatAbilityByTag 不得激活成功。"),
+		Arbiter->RequestCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_BossAttack, EMasterCombatState::Attacking));
+	TestNotEqual(TEXT("BossAttack 预检失败后主状态不得残留 Attacking。"),
+		Arbiter->GetMasterState(), EMasterCombatState::Attacking);
 	return true;
 }

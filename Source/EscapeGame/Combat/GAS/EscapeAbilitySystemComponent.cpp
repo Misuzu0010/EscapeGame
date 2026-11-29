@@ -361,12 +361,13 @@ void UEscapeAbilitySystemComponent::UnregisterActiveLightComboAbility(UEscapeLig
 	}
 }
 
-void UEscapeAbilitySystemComponent::HandleLightComboInput()
+bool UEscapeAbilitySystemComponent::HandleLightComboInput()
 {
 	if (ActiveLightComboAbility)
 	{
-		ActiveLightComboAbility->HandleLightAttackInput();
+		return ActiveLightComboAbility->HandleLightAttackInput();
 	}
+	return false;
 }
 
 bool UEscapeAbilitySystemComponent::CanStartPowerAttack() const
