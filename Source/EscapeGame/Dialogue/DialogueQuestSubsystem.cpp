@@ -3,7 +3,6 @@
 #include "Dialogue/DialogueQuestSubsystem.h"
 
 #include "Combat/FSM/CombatActionArbiterComponent.h"
-#include "VectorVMRuntime.h"
 #include "Dialogue/QuestDefinition.h"
 #include "Dialogue/DialogueDefinition.h"
 #include "Dialogue/DialogueParticipantComponent.h"

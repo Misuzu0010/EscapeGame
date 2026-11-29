@@ -1,4 +1,4 @@
-#include "EditorTools/CharacterAttributeRowWidget.h"
+#include "UI/CharacterAttributeRowWidget.h"
 
 #include "Components/Image.h"
 #include "Components/TextBlock.h"

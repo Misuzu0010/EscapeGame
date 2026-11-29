@@ -1,8 +1,5 @@
-#include "EditorTools/DialogueWidgetBuilderLibrary.h"
+#include "DialogueWidgetBuilderLibrary.h"
 
-#if WITH_EDITOR
-
-#include "AssetToolsModule.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -20,20 +17,17 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/Texture2D.h"
-#include "FileHelpers.h"
-#include "IAssetTools.h"
+#include "EscapeWidgetBlueprintBuilderUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Kismet2/KismetEditorUtilities.h"
-#include "Misc/PackageName.h"
 #include "Styling/SlateBrush.h"
 #include "UI/DialogueOptionWidget.h"
 #include "UI/DialogueWidget.h"
-#include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
-#include "WidgetBlueprintFactory.h"
 
 namespace DialogueWidgetBuilder
 {
+	const TCHAR* ContextLabel = TEXT("dialogue UI");
+
 	constexpr float DesignWidth = 1920.0f;
 	constexpr float DesignHeight = 1080.0f;
 	constexpr float OptionViewportWidth = 695.04f;
@@ -78,137 +72,35 @@ namespace DialogueWidgetBuilder
 		TObjectPtr<UTexture2D> Divider;
 	};
 
-	UTexture2D* LoadRequiredTexture(const TCHAR* ObjectPath, FString& OutError)
-	{
-		UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, ObjectPath);
-		if (!Texture)
-		{
-			OutError = FString::Printf(TEXT("Required dialogue UI texture is missing: %s"), ObjectPath);
-		}
-		return Texture;
-	}
-
 	bool LoadRequiredTextures(FDialogueTextures& OutTextures, FString& OutError)
 	{
-		OutTextures.DialoguePanel = LoadRequiredTexture(DialoguePanelTexturePath, OutError);
-		if (!OutTextures.DialoguePanel)
+		auto LoadTex = [&OutError](const TCHAR* Path)
 		{
-			return false;
-		}
+			return EscapeWidgetBuilderUtils::LoadRequiredTexture(Path, OutError, ContextLabel);
+		};
 
-		OutTextures.PortraitFrame = LoadRequiredTexture(PortraitFrameTexturePath, OutError);
-		if (!OutTextures.PortraitFrame)
-		{
-			return false;
-		}
-
-		OutTextures.Nameplate = LoadRequiredTexture(NameplateTexturePath, OutError);
-		if (!OutTextures.Nameplate)
-		{
-			return false;
-		}
-
-		OutTextures.OptionNormal = LoadRequiredTexture(OptionNormalTexturePath, OutError);
-		if (!OutTextures.OptionNormal)
-		{
-			return false;
-		}
-
-		OutTextures.OptionHovered = LoadRequiredTexture(OptionHoveredTexturePath, OutError);
-		if (!OutTextures.OptionHovered)
-		{
-			return false;
-		}
-
-		OutTextures.OptionPressed = LoadRequiredTexture(OptionPressedTexturePath, OutError);
-		if (!OutTextures.OptionPressed)
-		{
-			return false;
-		}
-
-		OutTextures.OptionDisabled = LoadRequiredTexture(OptionDisabledTexturePath, OutError);
-		if (!OutTextures.OptionDisabled)
-		{
-			return false;
-		}
-
-		OutTextures.HistoryButton = LoadRequiredTexture(HistoryButtonTexturePath, OutError);
-		if (!OutTextures.HistoryButton)
-		{
-			return false;
-		}
-
-		OutTextures.SkipButton = LoadRequiredTexture(SkipButtonTexturePath, OutError);
-		if (!OutTextures.SkipButton)
-		{
-			return false;
-		}
-
-		OutTextures.ContinueIndicator = LoadRequiredTexture(ContinueIndicatorTexturePath, OutError);
-		if (!OutTextures.ContinueIndicator)
-		{
-			return false;
-		}
-
-		OutTextures.Divider = LoadRequiredTexture(DividerTexturePath, OutError);
+		OutTextures.DialoguePanel = LoadTex(DialoguePanelTexturePath);
+		if (!OutTextures.DialoguePanel) return false;
+		OutTextures.PortraitFrame = LoadTex(PortraitFrameTexturePath);
+		if (!OutTextures.PortraitFrame) return false;
+		OutTextures.Nameplate = LoadTex(NameplateTexturePath);
+		if (!OutTextures.Nameplate) return false;
+		OutTextures.OptionNormal = LoadTex(OptionNormalTexturePath);
+		if (!OutTextures.OptionNormal) return false;
+		OutTextures.OptionHovered = LoadTex(OptionHoveredTexturePath);
+		if (!OutTextures.OptionHovered) return false;
+		OutTextures.OptionPressed = LoadTex(OptionPressedTexturePath);
+		if (!OutTextures.OptionPressed) return false;
+		OutTextures.OptionDisabled = LoadTex(OptionDisabledTexturePath);
+		if (!OutTextures.OptionDisabled) return false;
+		OutTextures.HistoryButton = LoadTex(HistoryButtonTexturePath);
+		if (!OutTextures.HistoryButton) return false;
+		OutTextures.SkipButton = LoadTex(SkipButtonTexturePath);
+		if (!OutTextures.SkipButton) return false;
+		OutTextures.ContinueIndicator = LoadTex(ContinueIndicatorTexturePath);
+		if (!OutTextures.ContinueIndicator) return false;
+		OutTextures.Divider = LoadTex(DividerTexturePath);
 		return OutTextures.Divider != nullptr;
-	}
-
-	UWidgetBlueprint* LoadOrCreateWidgetBlueprint(
-		const FString& AssetDirectory,
-		const FString& AssetName,
-		UClass* ParentClass,
-		FString& OutError)
-	{
-		const FString ObjectPath = FString::Printf(
-			TEXT("%s/%s.%s"),
-			*AssetDirectory,
-			*AssetName,
-			*AssetName);
-		UWidgetBlueprint* Blueprint = LoadObject<UWidgetBlueprint>(nullptr, *ObjectPath);
-		if (!Blueprint)
-		{
-			UWidgetBlueprintFactory* Factory = NewObject<UWidgetBlueprintFactory>();
-			Factory->ParentClass = ParentClass;
-
-			IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
-			Blueprint = Cast<UWidgetBlueprint>(AssetTools.CreateAsset(
-				AssetName,
-				AssetDirectory,
-				UWidgetBlueprint::StaticClass(),
-				Factory));
-		}
-
-		if (!Blueprint)
-		{
-			OutError = FString::Printf(TEXT("Could not create Widget Blueprint: %s"), *ObjectPath);
-			return nullptr;
-		}
-
-		if (Blueprint->ParentClass != ParentClass)
-		{
-			Blueprint->Modify();
-			Blueprint->ParentClass = ParentClass;
-			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
-		}
-
-		return Blueprint;
-	}
-
-	FSlateBrush MakeTextureBrush(
-		UTexture2D* Texture,
-		const ESlateBrushDrawType::Type DrawAs = ESlateBrushDrawType::Image,
-		const FMargin& Margin = FMargin(0.0f))
-	{
-		FSlateBrush Brush;
-		Brush.DrawAs = DrawAs;
-		Brush.Margin = Margin;
-		Brush.SetResourceObject(Texture);
-		if (Texture)
-		{
-			Brush.SetImageSize(FVector2D(Texture->GetSizeX(), Texture->GetSizeY()));
-		}
-		return Brush;
 	}
 
 	UImage* MakeImage(
@@ -219,7 +111,7 @@ namespace DialogueWidgetBuilder
 		const FMargin& Margin = FMargin(0.0f))
 	{
 		UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), Name);
-		Image->SetBrush(MakeTextureBrush(Texture, DrawAs, Margin));
+		Image->SetBrush(EscapeWidgetBuilderUtils::MakeTextureBrush(Texture, DrawAs, Margin));
 		Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Image;
 	}
@@ -248,34 +140,6 @@ namespace DialogueWidgetBuilder
 		return Text;
 	}
 
-	void FillOverlaySlot(UOverlaySlot* Slot, const FMargin& Padding = FMargin(0.0f))
-	{
-		if (!Slot)
-		{
-			return;
-		}
-
-		Slot->SetHorizontalAlignment(HAlign_Fill);
-		Slot->SetVerticalAlignment(VAlign_Fill);
-		Slot->SetPadding(Padding);
-	}
-
-	UCanvasPanelSlot* AddToCanvas(
-		UCanvasPanel* Canvas,
-		UWidget* Widget,
-		const FVector2D& Position,
-		const FVector2D& Size,
-		const int32 ZOrder)
-	{
-		UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Widget);
-		Slot->SetAnchors(FAnchors(0.0f));
-		Slot->SetAlignment(FVector2D::ZeroVector);
-		Slot->SetPosition(Position);
-		Slot->SetSize(Size);
-		Slot->SetZOrder(ZOrder);
-		return Slot;
-	}
-
 	UButton* MakeTextureContentButton(
 		UWidgetTree* WidgetTree,
 		const FName ButtonName,
@@ -284,15 +148,7 @@ namespace DialogueWidgetBuilder
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), ButtonName);
 		Button->bIsVariable = true;
-
-		FButtonStyle Style = Button->GetStyle();
-		Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.Disabled.DrawAs = ESlateBrushDrawType::NoDrawType;
-		Style.SetNormalPadding(FMargin(0.0f));
-		Style.SetPressedPadding(FMargin(0.0f));
-		Button->SetStyle(Style);
+		Button->SetStyle(EscapeWidgetBuilderUtils::MakeTransparentButtonStyle());
 
 		UImage* Image = MakeImage(WidgetTree, ImageName, Texture);
 		Button->SetContent(Image);
@@ -320,9 +176,7 @@ namespace DialogueWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		USizeBox* Root = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
@@ -337,19 +191,19 @@ namespace DialogueWidgetBuilder
 		OptionButton->bIsVariable = true;
 		FButtonStyle OptionStyle = OptionButton->GetStyle();
 		const FMargin OptionBrushMargin(0.17f, 0.24f, 0.09f, 0.24f);
-		OptionStyle.SetNormal(MakeTextureBrush(
+		OptionStyle.SetNormal(EscapeWidgetBuilderUtils::MakeTextureBrush(
 			Textures.OptionNormal,
 			ESlateBrushDrawType::Box,
 			OptionBrushMargin));
-		OptionStyle.SetHovered(MakeTextureBrush(
+		OptionStyle.SetHovered(EscapeWidgetBuilderUtils::MakeTextureBrush(
 			Textures.OptionHovered,
 			ESlateBrushDrawType::Box,
 			OptionBrushMargin));
-		OptionStyle.SetPressed(MakeTextureBrush(
+		OptionStyle.SetPressed(EscapeWidgetBuilderUtils::MakeTextureBrush(
 			Textures.OptionPressed,
 			ESlateBrushDrawType::Box,
 			OptionBrushMargin));
-		OptionStyle.SetDisabled(MakeTextureBrush(
+		OptionStyle.SetDisabled(EscapeWidgetBuilderUtils::MakeTextureBrush(
 			Textures.OptionDisabled,
 			ESlateBrushDrawType::Box,
 			OptionBrushMargin));
@@ -372,7 +226,9 @@ namespace DialogueWidgetBuilder
 			FLinearColor(0.92f, 0.84f, 0.65f, 1.0f),
 			true,
 			true);
-		FillOverlaySlot(Content->AddChildToOverlay(OptionText), FMargin(92.0f, 8.0f, 48.0f, 8.0f));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Content->AddChildToOverlay(OptionText), FMargin(92.0f, 8.0f, 48.0f, 8.0f));
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 
@@ -394,9 +250,7 @@ namespace DialogueWidgetBuilder
 			return false;
 		}
 
-		Blueprint->Modify();
-		UWidgetTree* WidgetTree = NewObject<UWidgetTree>(Blueprint, NAME_None, RF_Transactional);
-		Blueprint->WidgetTree = WidgetTree;
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
 
 		USafeZone* Root = WidgetTree->ConstructWidget<USafeZone>(
 			USafeZone::StaticClass(),
@@ -422,7 +276,7 @@ namespace DialogueWidgetBuilder
 			TEXT("CanvasPanel_Root"));
 		ReferenceCanvas->SetContent(Canvas);
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			MakeImage(
 				WidgetTree,
@@ -437,13 +291,13 @@ namespace DialogueWidgetBuilder
 		UOverlay* Portrait = WidgetTree->ConstructWidget<UOverlay>(
 			UOverlay::StaticClass(),
 			TEXT("Overlay_Portrait"));
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			Portrait,
 			FVector2D(69.12f, 609.12f),
 			FVector2D(391.68f, 154.98f),
 			4);
-		FillOverlaySlot(Portrait->AddChildToOverlay(MakeImage(
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Portrait->AddChildToOverlay(MakeImage(
 			WidgetTree,
 			TEXT("Image_PortraitFrame"),
 			Textures.PortraitFrame,
@@ -454,20 +308,20 @@ namespace DialogueWidgetBuilder
 			TEXT("Image_SpeakerPortrait"));
 		SpeakerPortrait->bIsVariable = true;
 		SpeakerPortrait->SetVisibility(ESlateVisibility::HitTestInvisible);
-		FillOverlaySlot(
+		EscapeWidgetBuilderUtils::FillOverlaySlot(
 			Portrait->AddChildToOverlay(SpeakerPortrait),
 			FMargin(24.0f, 15.0f, 24.0f, 21.0f));
 
 		UOverlay* Nameplate = WidgetTree->ConstructWidget<UOverlay>(
 			UOverlay::StaticClass(),
 			TEXT("Overlay_Nameplate"));
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			Nameplate,
 			FVector2D(510.72f, 684.72f),
 			FVector2D(387.84f, 37.8f),
 			4);
-		FillOverlaySlot(Nameplate->AddChildToOverlay(MakeImage(
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Nameplate->AddChildToOverlay(MakeImage(
 			WidgetTree,
 			TEXT("Image_Nameplate"),
 			Textures.Nameplate,
@@ -482,14 +336,14 @@ namespace DialogueWidgetBuilder
 			FLinearColor(0.93f, 0.84f, 0.65f, 1.0f),
 			false,
 			true);
-		FillOverlaySlot(Nameplate->AddChildToOverlay(SpeakerName), FMargin(36.0f, 6.0f, 36.0f, 6.0f));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(Nameplate->AddChildToOverlay(SpeakerName), FMargin(36.0f, 6.0f, 36.0f, 6.0f));
 
 		USizeBox* OptionsViewport = WidgetTree->ConstructWidget<USizeBox>(
 			USizeBox::StaticClass(),
 			TEXT("SizeBox_OptionsViewport"));
 		OptionsViewport->SetWidthOverride(OptionViewportWidth);
 		OptionsViewport->SetHeightOverride(OptionViewportHeight);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			OptionsViewport,
 			FVector2D(1092.48f, 532.44f),
@@ -520,7 +374,7 @@ namespace DialogueWidgetBuilder
 			true);
 		DialogueText->SetWrapTextAt(1260.0f);
 		DialogueText->SetLineHeightPercentage(1.15f);
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			DialogueText,
 			FVector2D(480.0f, 768.0f),
@@ -530,7 +384,7 @@ namespace DialogueWidgetBuilder
 		UHorizontalBox* DialogueTools = WidgetTree->ConstructWidget<UHorizontalBox>(
 			UHorizontalBox::StaticClass(),
 			TEXT("HorizontalBox_DialogueTools"));
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			DialogueTools,
 			FVector2D(1532.16f, 710.64f),
@@ -555,7 +409,7 @@ namespace DialogueWidgetBuilder
 		SkipSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		SkipSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
 
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			MakeImage(
 				WidgetTree,
@@ -569,17 +423,17 @@ namespace DialogueWidgetBuilder
 			TEXT("Image_ContinueIndicator"),
 			Textures.ContinueIndicator);
 		ContinueIndicator->bIsVariable = true;
-		AddToCanvas(
+		EscapeWidgetBuilderUtils::AddToCanvas(
 			Canvas,
 			ContinueIndicator,
 			FVector2D(1554.0f, 971.0f),
 			FVector2D(133.0f, 54.0f),
 			4);
+
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 }
-
-#endif
 
 bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgets()
 {
@@ -596,12 +450,12 @@ bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgetsAtPath(
 	const FString& AssetDirectory,
 	FString& OutError)
 {
-#if WITH_EDITOR
 	OutError.Reset();
-	if (!FPackageName::IsValidLongPackageName(AssetDirectory)
-		|| !AssetDirectory.StartsWith(TEXT("/Game/")))
+	if (!EscapeWidgetBuilderUtils::ValidateGameAssetDirectory(
+		AssetDirectory,
+		DialogueWidgetBuilder::ContextLabel,
+		OutError))
 	{
-		OutError = FString::Printf(TEXT("Invalid dialogue UI asset directory: %s"), *AssetDirectory);
 		return false;
 	}
 
@@ -611,78 +465,49 @@ bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgetsAtPath(
 		return false;
 	}
 
-	UWidgetBlueprint* OptionBlueprint = DialogueWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* OptionBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_DialogueOption"),
 		UDialogueOptionWidget::StaticClass(),
 		OutError);
 	if (!OptionBlueprint
-		|| !DialogueWidgetBuilder::BuildOptionTree(OptionBlueprint, Textures, OutError))
+		|| !DialogueWidgetBuilder::BuildOptionTree(OptionBlueprint, Textures, OutError)
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
+			OptionBlueprint,
+			FString::Printf(TEXT("%s/%s"), *AssetDirectory, TEXT("WBP_DialogueOption")),
+			OutError))
 	{
 		return false;
 	}
 
-	FKismetEditorUtilities::CompileBlueprint(OptionBlueprint);
-	if (!OptionBlueprint->GeneratedClass || OptionBlueprint->Status == BS_Error)
-	{
-		OutError = FString::Printf(
-			TEXT("Widget Blueprint failed to compile: %s/%s"),
-			*AssetDirectory,
-			TEXT("WBP_DialogueOption"));
-		return false;
-	}
-
-	UWidgetBlueprint* DialogueBlueprint = DialogueWidgetBuilder::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* DialogueBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_Dialogue"),
 		UDialogueWidget::StaticClass(),
 		OutError);
 	if (!DialogueBlueprint
-		|| !DialogueWidgetBuilder::BuildDialogueTree(DialogueBlueprint, Textures, OutError))
+		|| !DialogueWidgetBuilder::BuildDialogueTree(DialogueBlueprint, Textures, OutError)
+		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
+			DialogueBlueprint,
+			FString::Printf(TEXT("%s/%s"), *AssetDirectory, TEXT("WBP_Dialogue")),
+			OutError))
 	{
 		return false;
 	}
 
-	FKismetEditorUtilities::CompileBlueprint(DialogueBlueprint);
-	if (!DialogueBlueprint->GeneratedClass || DialogueBlueprint->Status == BS_Error)
-	{
-		OutError = FString::Printf(
-			TEXT("Widget Blueprint failed to compile: %s/%s"),
-			*AssetDirectory,
-			TEXT("WBP_Dialogue"));
-		return false;
-	}
-
-	FClassProperty* OptionClassProperty = FindFProperty<FClassProperty>(
+	if (!EscapeWidgetBuilderUtils::ConfigureWidgetClassProperty(
+		DialogueBlueprint,
 		UDialogueWidget::StaticClass(),
-		TEXT("OptionWidgetClass"));
-	if (!OptionClassProperty)
+		TEXT("OptionWidgetClass"),
+		OptionBlueprint->GeneratedClass,
+		OutError))
 	{
-		OutError = TEXT("UDialogueWidget.OptionWidgetClass property was not found.");
 		return false;
 	}
 
-	UObject* DialogueDefaultObject = DialogueBlueprint->GeneratedClass->GetDefaultObject();
-	DialogueDefaultObject->Modify();
-	OptionClassProperty->SetObjectPropertyValue_InContainer(
-		DialogueDefaultObject,
-		OptionBlueprint->GeneratedClass);
-	DialogueBlueprint->MarkPackageDirty();
-
-	TArray<UPackage*> PackagesToSave;
-	PackagesToSave.Add(OptionBlueprint->GetOutermost());
-	PackagesToSave.Add(DialogueBlueprint->GetOutermost());
-	if (!UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, false))
-	{
-		OutError = FString::Printf(
-			TEXT("Could not save dialogue Widget Blueprints under: %s"),
-			*AssetDirectory);
-		return false;
-	}
-
-	return true;
-#else
-	OutError = TEXT("Dialogue Widget Builder is only available in Unreal Editor builds.");
-	return false;
-#endif
+	return EscapeWidgetBuilderUtils::SaveAssetPackages(
+		{ OptionBlueprint, DialogueBlueprint },
+		AssetDirectory,
+		TEXT("dialogue"),
+		OutError);
 }

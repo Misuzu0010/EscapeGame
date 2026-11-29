@@ -26,8 +26,13 @@ namespace
 		];
 	}
 
-	IDetailPropertyRow* AddSourceProperty(IDetailCategoryBuilder& Category, UObject* Source,
-		FName PropertyName, bool bEditable, UBlueprint* Blueprint)
+	IDetailPropertyRow* AddSourceProperty(
+		IDetailCategoryBuilder& Category,
+		UObject* Source,
+		FName PropertyName,
+		bool bEditable,
+		UBlueprint* Blueprint,
+		const FSimpleDelegate& OnPostValueChanged = FSimpleDelegate())
 	{
 		IDetailPropertyRow* Row = Category.AddExternalObjectProperty({Source}, PropertyName);
 		if (!Row)
@@ -37,15 +42,18 @@ namespace
 		Row->IsEnabled(bEditable);
 		if (const TSharedPtr<IPropertyHandle> Handle = Row->GetPropertyHandle())
 		{
-			// 外部对象保留原生撤销和默认值传播，同时标记所属蓝图可保存。
+			// 外部对象保留原生撤销和默认值传播，同时串联蓝图脏标记与附加回调（如强制刷新），防止单播委托被后续覆盖。
 			const TWeakObjectPtr<UBlueprint> WeakBlueprint(Blueprint);
-			Handle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakBlueprint]()
+			const FSimpleDelegate OnChanged = FSimpleDelegate::CreateLambda([WeakBlueprint, OnPostValueChanged]()
 			{
 				if (UBlueprint* ChangedBlueprint = WeakBlueprint.Get())
 				{
 					FBlueprintEditorUtils::MarkBlueprintAsModified(ChangedBlueprint);
 				}
-			}));
+				OnPostValueChanged.ExecuteIfBound();
+			});
+			Handle->SetOnPropertyValueChanged(OnChanged);
+			Handle->SetOnChildPropertyValueChanged(OnChanged);
 		}
 		return Row;
 	}
@@ -103,32 +111,40 @@ void FEscapeEnemyDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 	Attacks.InitiallyCollapsed(false);
 	AddNote(Attacks, NSLOCTEXT("EscapeEnemyDetails", "SharedAbilityNote",
 		"以下配置修改攻击能力蓝图，影响使用同一能力的敌人。修改后请保存该能力蓝图或使用“全部保存”。架势伤害是此敌人命中目标时扣除的目标架势。"));
-	TSharedPtr<IPropertyHandle> StartupHandle;
+
+	// 切换或增删能力后刷新外部配置，避免继续编辑已经移除的能力。
+	const TWeakPtr<IPropertyUtilities> WeakUtilities(DetailBuilder.GetPropertyUtilities());
+	const FSimpleDelegate Refresh = FSimpleDelegate::CreateLambda([WeakUtilities]()
+	{
+		if (const TSharedPtr<IPropertyUtilities> Utilities = WeakUtilities.Pin())
+		{
+			Utilities->RequestForceRefresh();
+		}
+	});
+
 	if (Cast<AAICharacter_1>(Selected))
 	{
-		StartupHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(AAICharacter_1, StartupAbilities));
+		TSharedPtr<IPropertyHandle> StartupHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(AAICharacter_1, StartupAbilities));
 		DetailBuilder.HideProperty(StartupHandle);
 		Attacks.AddProperty(StartupHandle);
-	}
-	else if (IDetailPropertyRow* Row = AddSourceProperty(Attacks, Enemy,
-		GET_MEMBER_NAME_CHECKED(AAICharacter_1, StartupAbilities), bEditingDefaults, EnemyBlueprint))
-	{
-		StartupHandle = Row->GetPropertyHandle();
-	}
-	if (StartupHandle.IsValid())
-	{
-		// 切换或增删能力后刷新外部配置，避免继续编辑已经移除的能力。
-		const TWeakPtr<IPropertyUtilities> WeakUtilities(DetailBuilder.GetPropertyUtilities());
-		const FSimpleDelegate Refresh = FSimpleDelegate::CreateLambda([WeakUtilities]()
+		if (StartupHandle.IsValid())
 		{
-			if (const TSharedPtr<IPropertyUtilities> Utilities = WeakUtilities.Pin())
-			{
-				Utilities->RequestForceRefresh();
-			}
-		});
-		StartupHandle->SetOnPropertyValueChanged(Refresh);
-		StartupHandle->SetOnChildPropertyValueChanged(Refresh);
+			StartupHandle->SetOnPropertyValueChanged(Refresh);
+			StartupHandle->SetOnChildPropertyValueChanged(Refresh);
+		}
 	}
+	else
+	{
+		// 选中 ASC 组件时通过外部属性行编辑敌人 StartupAbilities，直接把 Refresh 串联进 AddSourceProperty，避免覆盖 MarkBlueprintAsModified。
+		AddSourceProperty(
+			Attacks,
+			Enemy,
+			GET_MEMBER_NAME_CHECKED(AAICharacter_1, StartupAbilities),
+			bEditingDefaults,
+			EnemyBlueprint,
+			Refresh);
+	}
+
 	TSet<UClass*> AddedClasses;
 	for (const TSubclassOf<UGameplayAbility>& AbilityClass : Enemy->StartupAbilities)
 	{

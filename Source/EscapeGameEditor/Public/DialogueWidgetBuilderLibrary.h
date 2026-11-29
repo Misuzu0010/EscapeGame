@@ -6,12 +6,12 @@
 #include "DialogueWidgetBuilderLibrary.generated.h"
 
 UCLASS()
-class ESCAPEGAME_API UDialogueWidgetBuilderLibrary : public UBlueprintFunctionLibrary
+class ESCAPEGAMEEDITOR_API UDialogueWidgetBuilderLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintCallable, Category="Editor|Dialogue UI")
+	UFUNCTION(BlueprintCallable, Category = "Editor|Dialogue UI")
 	static bool BuildDialogueWidgets();
 
 	static bool BuildDialogueWidgetsAtPath(

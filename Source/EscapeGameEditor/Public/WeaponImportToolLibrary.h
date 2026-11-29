@@ -5,7 +5,7 @@
 #include "WeaponImportToolLibrary.generated.h"
 
 USTRUCT(BlueprintType)
-struct ESCAPEGAME_API FWeaponImportResult
+struct ESCAPEGAMEEDITOR_API FWeaponImportResult
 {
 	GENERATED_BODY()
 
@@ -31,7 +31,7 @@ struct ESCAPEGAME_API FWeaponImportResult
 };
 
 UCLASS()
-class ESCAPEGAME_API UWeaponImportToolLibrary : public UBlueprintFunctionLibrary
+class ESCAPEGAMEEDITOR_API UWeaponImportToolLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

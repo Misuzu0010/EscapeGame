@@ -7,12 +7,12 @@
 class UWidgetBlueprint;
 
 UCLASS()
-class ESCAPEGAME_API UBatchAnimRootMotionWidgetBuilderLibrary : public UBlueprintFunctionLibrary
+class ESCAPEGAMEEDITOR_API UBatchAnimRootMotionWidgetBuilderLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
-	// 将工具的原生父类和实际 Designer WidgetTree 写入 EUW 资产。
+	/** 将工具的原生父类和实际 Designer WidgetTree 写入 EUW 资产。 */
 	UFUNCTION(BlueprintCallable, Category = "Editor|Animation Tools")
 	static bool BuildBatchAnimRootMotionWidget(UWidgetBlueprint* WidgetBlueprint);
 };

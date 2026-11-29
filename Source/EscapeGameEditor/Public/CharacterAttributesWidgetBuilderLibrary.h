@@ -12,7 +12,7 @@
  * input, equipment data, and live attribute binding are intentionally not owned here.
  */
 UCLASS()
-class ESCAPEGAME_API UCharacterAttributesWidgetBuilderLibrary : public UBlueprintFunctionLibrary
+class ESCAPEGAMEEDITOR_API UCharacterAttributesWidgetBuilderLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

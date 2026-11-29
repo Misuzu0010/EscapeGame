@@ -1,13 +1,11 @@
 #include "BatchAnimRootMotionEditorWidget.h"
 
-#if WITH_EDITOR
-#include "Blueprint/WidgetTree.h"
+#include "Animation/AnimSequence.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
 #include "Components/TextBlock.h"
 #include "EditorAssetLibrary.h"
 #include "EditorUtilityLibrary.h"
-#include "Animation/AnimSequence.h"
 
 void UBatchAnimRootMotionEditorWidget::NativeConstruct()
 {
@@ -79,4 +77,3 @@ void UBatchAnimRootMotionEditorWidget::ExecuteBatch()
 	}
 	UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
 }
-#endif

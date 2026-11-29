@@ -1,4 +1,4 @@
-#include "EditorTools/CharacterEquipmentSlotWidget.h"
+#include "UI/CharacterEquipmentSlotWidget.h"
 
 #include "Components/Image.h"
 #include "Engine/Texture2D.h"
