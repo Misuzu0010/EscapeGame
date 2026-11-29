@@ -1,26 +1,12 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
 #include "UI/QuestListRowWidget.h"
 
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "Dialogue/EscapeDialogueRuntimeTypes.h"
 
 #define LOCTEXT_NAMESPACE "QuestListRowWidget"
-
-namespace
-{
-// Row 只处理 Journal 本轮允许显示的两种状态；其他状态属于错误输入。
-FText GetJournalQuestStateText(const EQuestState QuestState)
-{
-	switch (QuestState)
-	{
-	case EQuestState::Active:
-		return LOCTEXT("QuestStateActive", "进行中");
-	case EQuestState::ReadyToTurnIn:
-		return LOCTEXT("QuestStateReadyToTurnIn", "可提交");
-	default:
-		return LOCTEXT("QuestStateUnavailable", "不可用");
-	}
-}
-}
 
 void UQuestListRowWidget::NativeOnInitialized()
 {
@@ -28,13 +14,33 @@ void UQuestListRowWidget::NativeOnInitialized()
 
 	if (!Button_SelectQuest)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("QuestRow 初始化失败：Button_SelectQuest 未绑定。Widget=%s。"),
+		UE_LOG(LogEscapeDialogue, Warning, TEXT("QuestRow 初始化失败：Button_SelectQuest 未绑定。Widget=%s。"),
 			*GetNameSafe(this));
 		return;
 	}
 
-	// NativeOnInitialized 对同一实例只执行一次，适合绑定自身固定按钮。
-	Button_SelectQuest->OnClicked.AddDynamic(this, &UQuestListRowWidget::HandleSelectQuestClicked);
+	// NativeOnInitialized 对同一实例只执行一次，使用 AddUniqueDynamic 保证幂等。
+	Button_SelectQuest->OnClicked.AddUniqueDynamic(this, &UQuestListRowWidget::HandleSelectQuestClicked);
+}
+
+void UQuestListRowWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	if (Button_SelectQuest)
+	{
+		Button_SelectQuest->OnClicked.AddUniqueDynamic(this, &UQuestListRowWidget::HandleSelectQuestClicked);
+	}
+}
+
+void UQuestListRowWidget::NativeDestruct()
+{
+	if (Button_SelectQuest)
+	{
+		Button_SelectQuest->OnClicked.RemoveDynamic(this, &UQuestListRowWidget::HandleSelectQuestClicked);
+	}
+
+	Super::NativeDestruct();
 }
 
 void UQuestListRowWidget::SetQuestData(const FQuestDisplayData& QuestDisplayData, const bool bSelected)
@@ -48,22 +54,45 @@ void UQuestListRowWidget::SetQuestData(const FQuestDisplayData& QuestDisplayData
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("QuestRow 显示不完整：Text_QuestTitle 未绑定。QuestID=%s。"),
+		UE_LOG(LogEscapeDialogue, Warning, TEXT("QuestRow 显示不完整：Text_QuestTitle 未绑定。QuestID=%s。"),
 			*CachedQuestID.ToString());
 	}
 
 	if (Text_QuestStatus)
 	{
-		Text_QuestStatus->SetText(GetJournalQuestStateText(QuestDisplayData.QuestState));
+		// 与 HUD 追踪器共用 EscapeQuestText::GetQuestStateDisplayText 单一本地化真源（ReadyToTurnIn 统一显示“可交付”）。
+		Text_QuestStatus->SetText(EscapeQuestText::GetQuestStateDisplayText(QuestDisplayData.QuestState));
 	}
 
 	if (Text_QuestDistance)
 	{
-		// 距离目标的数据来源尚未设计，本轮明确显示占位而不是伪造距离。
+		// 距离目标的数据来源尚未设计，明确显示占位而不是伪造距离。
 		Text_QuestDistance->SetText(LOCTEXT("QuestDistanceUnavailable", "--"));
 	}
 
 	SetSelected(bSelected);
+}
+
+void UQuestListRowWidget::ResetQuestRow()
+{
+	CachedQuestID = FGameplayTag();
+
+	if (Text_QuestTitle)
+	{
+		Text_QuestTitle->SetText(FText::GetEmpty());
+	}
+
+	if (Text_QuestStatus)
+	{
+		Text_QuestStatus->SetText(FText::GetEmpty());
+	}
+
+	if (Text_QuestDistance)
+	{
+		Text_QuestDistance->SetText(FText::GetEmpty());
+	}
+
+	SetSelected(false);
 }
 
 void UQuestListRowWidget::SetSelected(const bool bSelected)
@@ -76,7 +105,7 @@ void UQuestListRowWidget::HandleSelectQuestClicked()
 {
 	if (!CachedQuestID.IsValid())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("QuestRow 点击被忽略：缓存的 QuestID 无效。Widget=%s。"),
+		UE_LOG(LogEscapeDialogue, Warning, TEXT("QuestRow 点击被忽略：缓存的 QuestID 无效。Widget=%s。"),
 			*GetNameSafe(this));
 		return;
 	}

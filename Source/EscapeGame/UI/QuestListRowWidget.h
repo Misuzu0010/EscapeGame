@@ -1,8 +1,10 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Dialogue/EscapeDialogueTypes.h"
+#include "Dialogue/EscapeQuestTypes.h"
 
 #include "QuestListRowWidget.generated.h"
 
@@ -25,6 +27,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void SetQuestData(const FQuestDisplayData& QuestDisplayData, bool bSelected);
 
+	/** 供任务日志对象池折叠回收本行时清空缓存的 QuestID、展示文案与选中视觉。 */
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	void ResetQuestRow();
+
 	/** 通知 WBP 切换选中视觉；具体 Brush、颜色和动画仍由美术蓝图决定。 */
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void SetSelected(bool bSelected);
@@ -38,8 +44,14 @@ public:
 	FOnQuestListRowSelected OnQuestSelected;
 
 protected:
-	/** 同一 Row 实例只调用一次，在这里绑定固定按钮可避免重复 AddDynamic。 */
+	/** 同一 Row 实例首次初始化时绑定固定选择按钮，避免重复绑定。 */
 	virtual void NativeOnInitialized() override;
+
+	/** 控件重新进入视口时幂等恢复按钮绑定，兼容复用。 */
+	virtual void NativeConstruct() override;
+
+	/** 控件销毁或移出视口时对称解绑按钮事件，防止残留回调。 */
+	virtual void NativeDestruct() override;
 
 	/** 覆盖整行的选择按钮；必须在 WBP_QuestRow 中勾选 Is Variable。 */
 	UPROPERTY(meta=(BindWidgetOptional))
@@ -51,12 +63,12 @@ protected:
 
 	/**
 	 * 任务目标距离文本。
-	 * 本轮尚无可靠世界目标位置，因此固定显示“--”，字段保留给后续距离解析切片。
+	 * 当前尚无可靠世界目标位置，固定显示“--”，字段保留给后续距离解析切片。
 	 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_QuestDistance;
 
-	/** 显示任务状态；本轮只映射 Active=进行中、ReadyToTurnIn=可提交。 */
+	/** 显示统一本地化任务状态文本（共享 EscapeQuestText::GetQuestStateDisplayText）。 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_QuestStatus;
 

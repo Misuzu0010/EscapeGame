@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
-#include "Dialogue/EscapeDialogueTypes.h"
+#include "Dialogue/EscapeQuestTypes.h"
 #include "QuestDefinition.generated.h"
 
 // 任务内容资产。
