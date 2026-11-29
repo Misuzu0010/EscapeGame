@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -10,12 +10,14 @@ class USprintComponent;
 class UAnimMontage;
 
 /**
- * 
+ * 定时移动加速增益道具行为定义。
+ * 区分发起异步蒙太奇动作（OnUse）与 Notify 提交帧直接应用加速效果（ApplyCommittedEffect -> ApplyBuff）。
  */
 UCLASS()
 class ESCAPEGAME_API UItemAction_Boosting : public UItemDefinition
 {
 	GENERATED_BODY()
+
 public:
 	/** Buff 动作的稳定类型身份；由该 DataAsset 的类类型区分不同 Buff。 */
 	UFUNCTION(BlueprintCallable, Category = "Buff")
@@ -41,12 +43,15 @@ public:
 	float Duration = 15.0f;
 
 	/** 背包和日志显示的物品名称。 */
-	UPROPERTY(EditAnyWhere, BlueprintReadWrite,Category ="SprintBuff", meta = (DisplayName = "物品名称与说明"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SprintBuff", meta = (DisplayName = "物品名称与说明"))
 	FItemText ItemName;
 
-	// --- 重写函数 (Override) ---
+	/** 校验目标具备 GAS 与冲刺组件，并在角色状态下具备与地空姿态匹配的有效蒙太奇。 */
+	virtual bool CanUse_Implementation(AActor* TargetActor) const override;
+
+	/** 触发 Buff 异步动作蒙太奇流程。 */
 	virtual bool OnUse_Implementation(AActor* TargetActor) override;
 
-
-	
+	/** 异步动画 Notify 提交帧直接应用定时加速效果，不重复拉起蒙太奇。 */
+	virtual bool ApplyCommittedEffect(AActor* TargetActor) override { return ApplyBuff(TargetActor); }
 };

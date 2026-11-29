@@ -1,18 +1,63 @@
 #include "Inventory/UI/InventoryWidgetStyle.h"
 
-#include "Components/Button.h"
-#include "Components/TextBlock.h"
-#include "Components/ScrollBox.h"
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Button.h"
+#include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
 #include "Inventory/ItemData.h"
+#include "UObject/SoftObjectPath.h"
+
+namespace
+{
+	/**
+	 * 缓存 /Game/UI/Inventory/Components/ 下的静态 UI 贴图，
+	 * 避免每次构造按钮三态或分类样式时重复拼接路径并同步 LoadObject。
+	 */
+	UTexture2D* LoadCachedInventoryTexture(const FString& RelativePath)
+	{
+		if (RelativePath.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		static TMap<FName, TWeakObjectPtr<UTexture2D>> TextureCache;
+		const FName CacheKey(*RelativePath);
+		if (const TWeakObjectPtr<UTexture2D>* Cached = TextureCache.Find(CacheKey))
+		{
+			if (UTexture2D* ValidTexture = Cached->Get())
+			{
+				return ValidTexture;
+			}
+		}
+
+		// FSoftObjectPath 需要完整的 Package.Asset 路径，避免 TryLoad 只返回 UPackage。
+		FString FullObjectPath = TEXT("/Game/UI/Inventory/Components/") + RelativePath;
+		if (!RelativePath.Contains(TEXT(".")))
+		{
+			int32 LastSlashIndex = INDEX_NONE;
+			const FString AssetName = RelativePath.FindLastChar(TEXT('/'), LastSlashIndex)
+				? RelativePath.Mid(LastSlashIndex + 1)
+				: RelativePath;
+			FullObjectPath += TEXT(".");
+			FullObjectPath += AssetName;
+		}
+
+		UTexture2D* LoadedTexture = Cast<UTexture2D>(FSoftObjectPath(FullObjectPath).TryLoad());
+		if (LoadedTexture)
+		{
+			TextureCache.Add(CacheKey, LoadedTexture);
+		}
+		return LoadedTexture;
+	}
+}
 
 FSlateBrush InventoryWidgetStyle::TextureBrush(const FString& RelativePath, const FLinearColor& Tint)
 {
 	FSlateBrush Brush;
 	Brush.DrawAs = ESlateBrushDrawType::Image;
-	Brush.SetResourceObject(LoadObject<UTexture2D>(nullptr, *(TEXT("/Game/UI/Inventory/Components/") + RelativePath)));
+	Brush.SetResourceObject(LoadCachedInventoryTexture(RelativePath));
 	Brush.TintColor = FSlateColor(Tint);
 	return Brush;
 }

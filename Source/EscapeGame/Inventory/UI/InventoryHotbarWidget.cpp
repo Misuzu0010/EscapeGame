@@ -67,8 +67,9 @@ void UInventoryHotbarWidget::RefreshHotbar()
 	}
 	for (int32 Index = 0; Index < CachedSlots.Num(); ++Index)
 	{
-		// 空格也必须初始化，才能作为物品拖放目标。
+		// 空格也必须初始化，才能作为物品拖放目标，并同步显示 1..5 快捷栏键位编号。
 		CachedSlots[Index]->InitSlot(InventoryRef.Get(), Index);
+		CachedSlots[Index]->SetShortcutNumber(Index + 1);
 		CachedSlots[Index]->OnSlotSelected.AddUniqueDynamic(this, &UInventoryHotbarWidget::HandleSlotSelected);
 		CachedSlots[Index]->SetSelectionMode(false);
 		CachedSlots[Index]->SetSelected(Index == SelectedSlotIndex);

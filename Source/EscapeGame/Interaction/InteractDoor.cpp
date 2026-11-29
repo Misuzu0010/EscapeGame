@@ -1,61 +1,63 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Interaction/InteractDoor.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/Pawn.h"
+#include "Interaction/InteractComponent.h"
 #include "Inventory/InventoryComponent.h"
 
-// Sets default values
 AInteractDoor::AInteractDoor()
 {
- 	// Set this actor to call Tick() every frame.  You can turn this off to improve performance if you don't need it.
 	PrimaryActorTick.bCanEverTick = false;
-
 }
 
-// Called when the game starts or when spawned
 void AInteractDoor::BeginPlay()
 {
 	Super::BeginPlay();
-	
+
+	if (!DoorMesh)
+	{
+		DoorMesh = FindComponentByClass<UStaticMeshComponent>();
+	}
 }
 
-// Called every frame
-void AInteractDoor::Tick(float DeltaTime)
+bool AInteractDoor::CanInteract_Implementation(AActor* Interactor) const
 {
-	//Super::Tick(DeltaTime);
-
+	return bIsInteractable && !bIsOpen;
 }
 
 FText AInteractDoor::GetInteractText_Implementation(AActor* Interactor) const
 {
-	if (!bIsInteractable)
+	if (!CanInteract_Implementation(Interactor))
 	{
-		UE_LOG(LogTemp, VeryVerbose, TEXT("门交互文本为空：Door=%s 当前不可交互，Interactor=%s。"),
-			*GetNameSafe(this),
-			*GetNameSafe(Interactor));
+		UE_LOG(LogEscapeInteraction, VeryVerbose, TEXT("门交互文本为空：Door=%s 当前不可交互或已打开，Interactor=%s。"),
+			*GetNameSafe(this), *GetNameSafe(Interactor));
 		return FText::GetEmpty();
 	}
 
-	if (!RequireKeyID.ID.IsNone()) 
+	if (RequireKeyID.IsValidItem())
 	{
-		return FText::FromString("Use Key to Open Door");
+		return NSLOCTEXT("EscapeGameInteraction", "DoorUseKeyPrompt", "使用钥匙开门");
 	}
 
-	return FText::FromString(TEXT("Open Door"));
+	return NSLOCTEXT("EscapeGameInteraction", "DoorOpenPrompt", "开门");
 }
 
-bool AInteractDoor::Interact_Implementation(APawn* InstigatorPawn) 
+bool AInteractDoor::Interact_Implementation(APawn* InstigatorPawn)
 {
-	if (!InstigatorPawn || !bIsInteractable)
+	if (!IsValid(InstigatorPawn) || !IInteractableInterface::Execute_CanInteract(this, InstigatorPawn))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("开门失败：Door=%s, InstigatorPawn=%s, bIsInteractable=%s。"),
+		UE_LOG(LogEscapeInteraction, Verbose,
+			TEXT("开门交互被拒绝：Door=%s, InstigatorPawn=%s, bIsInteractable=%s, bIsOpen=%s。"),
 			*GetNameSafe(this),
 			*GetNameSafe(InstigatorPawn),
-			bIsInteractable ? TEXT("true") : TEXT("false"));
+			bIsInteractable ? TEXT("true") : TEXT("false"),
+			bIsOpen ? TEXT("true") : TEXT("false"));
 		return false;
 	}
 
-	if (RequireKeyID.ID.IsNone()) 
+	if (!RequireKeyID.IsValidItem())
 	{
 		bIsOpen = true;
 		OnDoorOpen();
@@ -63,40 +65,26 @@ bool AInteractDoor::Interact_Implementation(APawn* InstigatorPawn)
 	}
 
 	UInventoryComponent* InventoryComp = InstigatorPawn->FindComponentByClass<UInventoryComponent>();
-
-	if (InventoryComp) 
+	if (!InventoryComp)
 	{
-		if (InventoryComp->GetTotalCountOfItem(RequireKeyID.ID) > 0) 
-		{
-			bIsOpen = true;
-			OnDoorOpen();
-			// 钥匙验证通过后先触发开门事件，再按配置决定是否消耗钥匙。
-
-			if (bConsumeKey) 
-			{
-				InventoryComp->RemoveItem(RequireKeyID, 1);
-			}
-			return true;
-
-		}
-		else 
-		{
-			UE_LOG(LogTemp, Warning, TEXT("开门失败：Pawn=%s 缺少钥匙 ItemID=%s。"),
-				*GetNameSafe(InstigatorPawn),
-				*RequireKeyID.ID.ToString());
-			OnDoorLocked();
-			return false;
-
-
-		}
-
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("开门失败：Pawn=%s 没有 InventoryComponent，无法校验钥匙 ItemID=%s。"),
+			*GetNameSafe(InstigatorPawn), *RequireKeyID.ID.ToString());
+		return false;
 	}
-	UE_LOG(LogTemp, Warning, TEXT("开门失败：Pawn=%s 没有 InventoryComponent，无法检查钥匙 ItemID=%s。"),
-		*GetNameSafe(InstigatorPawn),
-		*RequireKeyID.ID.ToString());
+
+	if (InventoryComp->GetUnreservedCountOfItem(RequireKeyID.ID) > 0)
+	{
+		if (bConsumeKey)
+		{
+			InventoryComp->RemoveItem(RequireKeyID, 1);
+		}
+		bIsOpen = true;
+		OnDoorOpen();
+		return true;
+	}
+
+	UE_LOG(LogEscapeInteraction, Log, TEXT("开门失败：Pawn=%s 缺少未预留钥匙 ItemID=%s。"),
+		*GetNameSafe(InstigatorPawn), *RequireKeyID.ID.ToString());
+	OnDoorLocked();
 	return false;
-}
-bool AInteractDoor::CanInteract_Implementation(AActor* Interactor) const
-{
-	return bIsInteractable && !bIsOpen;
 }

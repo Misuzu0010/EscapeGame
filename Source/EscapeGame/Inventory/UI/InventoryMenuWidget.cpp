@@ -135,7 +135,7 @@ void UInventoryMenuWidget::BuildInteractionView()
 	UCanvasPanel* Canvas = Cast<UCanvasPanel>(GetWidgetFromName(TEXT("FrameCanvas")));
 	if (!Canvas)
 	{
-		UE_LOG(LogTemp, Error, TEXT("背包交互装配失败：缺少 FrameCanvas。"));
+		UE_LOG(LogEscapeInventory, Error, TEXT("背包交互装配失败：缺少 FrameCanvas。"));
 		return;
 	}
 	using namespace InventoryMenuView;
@@ -423,36 +423,6 @@ void UInventoryMenuWidget::BuildConfirmationPanel(UCanvasPanel* Canvas)
 	ModalPanel->SetVisibility(ESlateVisibility::Collapsed);
 }
 
-bool UInventoryMenuWidget::MatchesFilters(const FItemStack& Stack) const
-{
-	if (Stack.Count <= 0 || Stack.ItemData.ID.IsNone())
-	{
-		return false;
-	}
-	const EItemType Type = Stack.ItemData.ItemType;
-	const bool bEquipment = Type == EItemType::Weapon || Type == EItemType::Armor || Type == EItemType::Accessory;
-	const bool bConsumable = Type == EItemType::Consumable || Type == EItemType::BuffItem;
-	const bool bQuest = Type == EItemType::Key || Type == EItemType::QuestItem;
-	if ((ActiveCategory == 0 && !bEquipment) || (ActiveCategory == 1 && !bConsumable)
-		|| (ActiveCategory == 2 && Type != EItemType::Tool) || (ActiveCategory == 3 && !bQuest))
-	{
-		return false;
-	}
-	if (TypeFilter > 0 && static_cast<int32>(Type) != TypeFilter - 1)
-	{
-		return false;
-	}
-	if ((QuantityFilter == 1 && Stack.Count != 1) || (QuantityFilter == 2 && Stack.Count <= 1)
-		|| (MarkFilter == 1 && !Stack.bMarked) || (MarkFilter == 2 && Stack.bMarked))
-	{
-		return false;
-	}
-	return SearchQuery.IsEmpty()
-		|| Stack.ItemData.ItemText.Name.ToString().Contains(SearchQuery)
-		|| Stack.ItemData.ItemText.Description.ToString().Contains(SearchQuery)
-		|| Stack.ItemData.ID.ToString().Contains(SearchQuery);
-}
-
 void UInventoryMenuWidget::RefreshInventory()
 {
 	if (!bViewBuilt || !ItemGrid)
@@ -460,7 +430,7 @@ void UInventoryMenuWidget::RefreshInventory()
 		return;
 	}
 	// 打开确认窗后，物品更新立即取消旧快照，避免确认过期数量。
-	if (PendingAction != 0)
+	if (PendingAction != EInventoryPendingModalAction::None)
 	{
 		CloseAmountDialog();
 		SetStatus(TEXT("背包已变化，请重新选择操作数量。"));
@@ -469,58 +439,9 @@ void UInventoryMenuWidget::RefreshInventory()
 	int32 UsedCount = 0;
 	const int32 Capacity = InventoryRef.IsValid()
 		? FMath::Max(InventoryRef->InventoryCapacity, InventoryRef->Items.Num()) : 0;
-	const bool bFiltered = (ActiveCategory >= 0 && ActiveCategory < 4) || TypeFilter != 0
-		|| QuantityFilter != 0 || MarkFilter != 0 || !SearchQuery.IsEmpty();
 	if (InventoryRef.IsValid())
 	{
-		for (int32 Index = 0; Index < InventoryRef->Items.Num(); ++Index)
-		{
-			const FItemStack& Stack = InventoryRef->Items[Index];
-			UsedCount += Stack.Count > 0 && !Stack.ItemData.ID.IsNone() ? 1 : 0;
-			if (MatchesFilters(Stack))
-			{
-				VisibleIndices.Add(Index);
-			}
-		}
-		if (SortMode != 0)
-		{
-			VisibleIndices.StableSort([this](int32 A, int32 B)
-			{
-				const FItemStack& Left = InventoryRef->Items[A];
-				const FItemStack& Right = InventoryRef->Items[B];
-				if (SortMode == 2 && Left.ItemData.ItemType != Right.ItemData.ItemType)
-				{
-					return static_cast<uint8>(Left.ItemData.ItemType) < static_cast<uint8>(Right.ItemData.ItemType);
-				}
-				if (SortMode == 3 && Left.Count != Right.Count)
-				{
-					return Left.Count > Right.Count;
-				}
-				return Left.ItemData.ItemText.Name.ToString().Compare(Right.ItemData.ItemText.Name.ToString()) < 0;
-			});
-		}
-		if (!bFiltered)
-		{
-			if (SortMode == 0)
-			{
-				// 原槽位视图保留中间空格，维持与快捷栏相同的位置关系。
-				VisibleIndices.Reset();
-				for (int32 Index = 0; Index < InventoryRef->Items.Num(); ++Index)
-				{
-					VisibleIndices.Add(Index);
-				}
-			}
-			else
-			{
-				for (int32 Index = 0; Index < InventoryRef->Items.Num(); ++Index)
-				{
-					if (InventoryRef->Items[Index].Count <= 0 || InventoryRef->Items[Index].ItemData.ID.IsNone())
-					{
-						VisibleIndices.Add(Index);
-					}
-				}
-			}
-		}
+		FilterState.BuildVisibleSlotIndices(InventoryRef->Items, VisibleIndices, UsedCount);
 	}
 	// 仅领取当前筛选结果需要的格子，多余对象离开容器并归还池中。
 	SlotPool.Resize(ItemGrid, SlotWidgetClass, VisibleIndices.Num());
@@ -542,7 +463,7 @@ void UInventoryMenuWidget::RefreshInventory()
 	}
 	for (int32 Index = 0; Index < CategoryButtons.Num(); ++Index)
 	{
-		CategoryButtons[Index]->SetStyle(ActiveCategory == Index ? CategorySelectedStyles[Index] : CategoryNormalStyles[Index]);
+		CategoryButtons[Index]->SetStyle(FilterState.ActiveCategory == Index ? CategorySelectedStyles[Index] : CategoryNormalStyles[Index]);
 	}
 	CapacityText->SetText(FText::Format(FText::FromString(TEXT("已用 {0} / {1} 格")), FText::AsNumber(UsedCount), FText::AsNumber(Capacity)));
 	CapacityBar->SetPercent(Capacity > 0 ? static_cast<float>(UsedCount) / Capacity : 0.0f);
@@ -563,7 +484,7 @@ const FItemStack* UInventoryMenuWidget::GetSelectedStack() const
 		return nullptr;
 	}
 	const FItemStack& Stack = InventoryRef->Items[SelectedIndex];
-	return Stack.Count > 0 && !Stack.ItemData.ID.IsNone() && Stack.ItemData.ID == SelectedItemId ? &Stack : nullptr;
+	return Stack.IsValidStack() && Stack.ItemData.ID == SelectedItemId ? &Stack : nullptr;
 }
 
 void UInventoryMenuWidget::RefreshSelection()
@@ -578,7 +499,7 @@ void UInventoryMenuWidget::RefreshSelection()
 		InventoryWidgetStyle::ItemTypeText(static_cast<uint8>(Stack->ItemData.ItemType)),
 		FText::AsNumber(Stack->Count), FText::FromString(Stack->bMarked ? TEXT("  ★") : TEXT(""))) : FText::GetEmpty());
 	DetailDescription->SetText(Stack ? Stack->ItemData.ItemText.Description : FText::FromString(TEXT("点击一个物品查看说明。\n\n右键或双击物品可使用。\n拖拽到另一格可交换位置。")));
-	DetailIcon->SetBrushFromTexture(Stack ? Stack->ItemData.Icon : nullptr, true);
+	DetailIcon->SetBrushFromTexture(Stack ? Stack->ItemData.Icon.Get() : nullptr, true);
 	DetailIcon->SetVisibility(Stack && IsValid(Stack->ItemData.Icon) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	const bool bHasLogic = Stack && IsValid(Stack->ItemData.ItemLogic);
 	UseButton->SetIsEnabled(bHasLogic);
@@ -613,7 +534,7 @@ void UInventoryMenuWidget::SetStatus(const FString& Message)
 
 void UInventoryMenuWidget::HandleSlotSelected(int32 SlotIndex)
 {
-	if (PendingAction != 0)
+	if (PendingAction != EInventoryPendingModalAction::None)
 	{
 		return;
 	}
@@ -627,9 +548,9 @@ void UInventoryMenuWidget::HandleSlotSelected(int32 SlotIndex)
 void UInventoryMenuWidget::SetCategory(int32 Category)
 {
 	bResetGridScroll = true;
-	ActiveCategory = ActiveCategory == Category ? INDEX_NONE : Category;
+	FilterState.ActiveCategory = FilterState.ActiveCategory == Category ? INDEX_NONE : Category;
 	// 分类页签替换类型筛选，避免旧的细分类型把另一个页签筛成空集。
-	TypeFilter = 0;
+	FilterState.TypeFilter = 0;
 	if (FilterCombos.IsValidIndex(1))
 	{
 		bUpdatingControls = true;
@@ -647,6 +568,11 @@ void UInventoryMenuWidget::HandleMiscClicked() { SetCategory(4); }
 
 void UInventoryMenuWidget::HandleCloseButtonClicked()
 {
+	if (OnRequestCloseMenu.IsBound())
+	{
+		OnRequestCloseMenu.Broadcast();
+		return;
+	}
 	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
 	{
 		Controller->ToggleInventoryUI();
@@ -655,6 +581,11 @@ void UInventoryMenuWidget::HandleCloseButtonClicked()
 
 void UInventoryMenuWidget::HandleAttributesClicked()
 {
+	if (OnRequestToggleAttributesMenu.IsBound())
+	{
+		OnRequestToggleAttributesMenu.Broadcast();
+		return;
+	}
 	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
 	{
 		Controller->ToggleCharacterAttributesUI();
@@ -664,9 +595,13 @@ void UInventoryMenuWidget::HandleAttributesClicked()
 void UInventoryMenuWidget::HandleSortClicked()
 {
 	bResetGridScroll = true;
-	SortMode = (SortMode + 1) % 4;
+	const uint8 NextMode = (static_cast<uint8>(FilterState.SortMode) + 1) % 4;
+	FilterState.SortMode = static_cast<EInventorySortMode>(NextMode);
 	bUpdatingControls = true;
-	FilterCombos[0]->SetSelectedIndex(SortMode);
+	if (FilterCombos.IsValidIndex(0))
+	{
+		FilterCombos[0]->SetSelectedIndex(static_cast<int32>(FilterState.SortMode));
+	}
 	bUpdatingControls = false;
 	RefreshInventory();
 	SetStatus(TEXT("已更新显示顺序，快捷栏仍使用原槽位。"));
@@ -676,7 +611,7 @@ void UInventoryMenuWidget::HandleSearchChanged(const FText& Text)
 {
 	if (!bUpdatingControls)
 	{
-		SearchQuery = Text.ToString().TrimStartAndEnd();
+		FilterState.SearchQuery = Text.ToString().TrimStartAndEnd();
 		bResetGridScroll = true;
 		RefreshInventory();
 	}
@@ -684,9 +619,10 @@ void UInventoryMenuWidget::HandleSearchChanged(const FText& Text)
 
 void UInventoryMenuWidget::HandleSortChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-	if (!bUpdatingControls)
+	if (!bUpdatingControls && FilterCombos.IsValidIndex(0))
 	{
-		SortMode = FilterCombos[0]->FindOptionIndex(SelectedItem);
+		const int32 Index = FMath::Clamp(FilterCombos[0]->FindOptionIndex(SelectedItem), 0, 3);
+		FilterState.SortMode = static_cast<EInventorySortMode>(Index);
 		bResetGridScroll = true;
 		RefreshInventory();
 	}
@@ -694,20 +630,21 @@ void UInventoryMenuWidget::HandleSortChanged(FString SelectedItem, ESelectInfo::
 
 void UInventoryMenuWidget::HandleTypeChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-	if (!bUpdatingControls)
+	if (!bUpdatingControls && FilterCombos.IsValidIndex(1))
 	{
-		TypeFilter = FilterCombos[1]->FindOptionIndex(SelectedItem);
+		FilterState.TypeFilter = FMath::Max(0, FilterCombos[1]->FindOptionIndex(SelectedItem));
 		bResetGridScroll = true;
-		ActiveCategory = INDEX_NONE;
+		FilterState.ActiveCategory = INDEX_NONE;
 		RefreshInventory();
 	}
 }
 
 void UInventoryMenuWidget::HandleQuantityChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-	if (!bUpdatingControls)
+	if (!bUpdatingControls && FilterCombos.IsValidIndex(2))
 	{
-		QuantityFilter = FilterCombos[2]->FindOptionIndex(SelectedItem);
+		const int32 Index = FMath::Clamp(FilterCombos[2]->FindOptionIndex(SelectedItem), 0, 2);
+		FilterState.QuantityFilter = static_cast<EInventoryQuantityFilter>(Index);
 		bResetGridScroll = true;
 		RefreshInventory();
 	}
@@ -715,9 +652,10 @@ void UInventoryMenuWidget::HandleQuantityChanged(FString SelectedItem, ESelectIn
 
 void UInventoryMenuWidget::HandleMarkFilterChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
 {
-	if (!bUpdatingControls)
+	if (!bUpdatingControls && FilterCombos.IsValidIndex(3))
 	{
-		MarkFilter = FilterCombos[3]->FindOptionIndex(SelectedItem);
+		const int32 Index = FMath::Clamp(FilterCombos[3]->FindOptionIndex(SelectedItem), 0, 2);
+		FilterState.MarkFilter = static_cast<EInventoryMarkFilter>(Index);
 		bResetGridScroll = true;
 		RefreshInventory();
 	}
@@ -727,10 +665,11 @@ void UInventoryMenuWidget::HandleFilterClicked()
 {
 	bResetGridScroll = true;
 	bUpdatingControls = true;
-	ActiveCategory = INDEX_NONE;
-	SortMode = TypeFilter = QuantityFilter = MarkFilter = 0;
-	SearchQuery.Reset();
-	SearchInput->SetText(FText::GetEmpty());
+	FilterState.Reset();
+	if (SearchInput)
+	{
+		SearchInput->SetText(FText::GetEmpty());
+	}
 	for (UComboBoxString* Combo : FilterCombos)
 	{
 		Combo->SetSelectedIndex(0);
@@ -766,17 +705,19 @@ void UInventoryMenuWidget::HandleUseClicked()
 	SetStatus(TEXT("正在尝试使用物品。"));
 }
 
-void UInventoryMenuWidget::HandleSplitClicked() { OpenAmountDialog(1); }
-void UInventoryMenuWidget::HandleDiscardClicked() { OpenAmountDialog(2); }
+void UInventoryMenuWidget::HandleSplitClicked() { OpenAmountDialog(EInventoryPendingModalAction::Split); }
+void UInventoryMenuWidget::HandleDiscardClicked() { OpenAmountDialog(EInventoryPendingModalAction::Discard); }
 
-void UInventoryMenuWidget::OpenAmountDialog(int32 Action)
+void UInventoryMenuWidget::OpenAmountDialog(EInventoryPendingModalAction Action)
 {
 	const FItemStack* Stack = GetSelectedStack();
-	if (!Stack || (Action == 1 && !InventoryRef->CanSplitStack(SelectedIndex)))
+	const bool bIsSplit = Action == EInventoryPendingModalAction::Split;
+	if (!Stack || Action == EInventoryPendingModalAction::None
+		|| (bIsSplit && !InventoryRef->CanSplitStack(SelectedIndex)))
 	{
 		return;
 	}
-	const int32 Maximum = Action == 1 ? Stack->Count - 1 : InventoryRef->GetDiscardableCount(SelectedIndex);
+	const int32 Maximum = bIsSplit ? Stack->Count - 1 : InventoryRef->GetDiscardableCount(SelectedIndex);
 	if (Maximum <= 0)
 	{
 		return;
@@ -784,15 +725,15 @@ void UInventoryMenuWidget::OpenAmountDialog(int32 Action)
 	PendingAction = Action;
 	PendingIndex = SelectedIndex;
 	PendingStack = *Stack;
-	ModalTitle->SetText(FText::FromString(Action == 1 ? TEXT("拆分物品") : TEXT("确认丢弃物品")));
-	ModalDescription->SetText(FText::Format(FText::FromString(Action == 1
+	ModalTitle->SetText(FText::FromString(bIsSplit ? TEXT("拆分物品") : TEXT("确认丢弃物品")));
+	ModalDescription->SetText(FText::Format(FText::FromString(bIsSplit
 		? TEXT("{0}\n选择拆出的数量，将放入首个空格。")
 		: TEXT("{0}\n确认后永久移除所选数量，不会掉落到地面。")), Stack->ItemData.ItemText.Name));
 	AmountInput->SetMinValue(1.0f);
 	AmountInput->SetMaxValue(static_cast<float>(Maximum));
 	AmountInput->SetMinSliderValue(1.0f);
 	AmountInput->SetMaxSliderValue(static_cast<float>(Maximum));
-	AmountInput->SetValue(Action == 1 ? static_cast<float>(FMath::Max(1, Stack->Count / 2)) : 1.0f);
+	AmountInput->SetValue(bIsSplit ? static_cast<float>(FMath::Max(1, Stack->Count / 2)) : 1.0f);
 	ModalShield->SetVisibility(ESlateVisibility::Visible);
 	ModalPanel->SetVisibility(ESlateVisibility::Visible);
 	// 丢弃默认聚焦取消，避免重复按确认键误删。
@@ -801,7 +742,7 @@ void UInventoryMenuWidget::OpenAmountDialog(int32 Action)
 
 void UInventoryMenuWidget::CloseAmountDialog()
 {
-	PendingAction = 0;
+	PendingAction = EInventoryPendingModalAction::None;
 	PendingIndex = INDEX_NONE;
 	PendingStack = FItemStack();
 	if (ModalShield)
@@ -819,7 +760,7 @@ void UInventoryMenuWidget::HandleCancelClicked()
 
 void UInventoryMenuWidget::HandleConfirmClicked()
 {
-	if (PendingAction == 0 || !InventoryRef.IsValid() || !InventoryRef->Items.IsValidIndex(PendingIndex))
+	if (PendingAction == EInventoryPendingModalAction::None || !InventoryRef.IsValid() || !InventoryRef->Items.IsValidIndex(PendingIndex))
 	{
 		CloseAmountDialog();
 		return;
@@ -831,16 +772,16 @@ void UInventoryMenuWidget::HandleConfirmClicked()
 		SetStatus(TEXT("物品已变化，操作已取消。"));
 		return;
 	}
-	const int32 Action = PendingAction;
+	const EInventoryPendingModalAction Action = PendingAction;
 	const int32 SourceIndex = PendingIndex;
 	const int32 Amount = FMath::RoundToInt(AmountInput->GetValue());
 	CloseAmountDialog();
-	if (Action == 1)
+	if (Action == EInventoryPendingModalAction::Split)
 	{
 		const int32 NewIndex = InventoryRef->SplitStack(SourceIndex, Amount);
 		SetStatus(NewIndex != INDEX_NONE ? TEXT("已拆分到空格。") : TEXT("拆分失败：检查数量和空格。"));
 	}
-	else
+	else if (Action == EInventoryPendingModalAction::Discard)
 	{
 		const bool bRemoved = InventoryRef->DiscardFromSlot(SourceIndex, Amount);
 		SetStatus(bRemoved ? TEXT("已移除指定数量。") : TEXT("丢弃失败：可用数量不足，可能正在使用中。"));
@@ -852,7 +793,7 @@ FReply UInventoryMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry,
 {
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
-		if (PendingAction != 0)
+		if (PendingAction != EInventoryPendingModalAction::None)
 		{
 			HandleCancelClicked();
 		}
@@ -868,7 +809,7 @@ FReply UInventoryMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry,
 		return FReply::Handled();
 	}
 	const bool bEditingSearch = SearchInput && (SearchInput->HasKeyboardFocus() || SearchInput->HasFocusedDescendants());
-	if (!bEditingSearch && PendingAction == 0)
+	if (!bEditingSearch && PendingAction == EInventoryPendingModalAction::None)
 	{
 		AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer());
 		const AEscapeGameCharacter* Character = Controller ? Cast<AEscapeGameCharacter>(Controller->GetPawn()) : nullptr;
@@ -884,7 +825,14 @@ FReply UInventoryMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry,
 		if (Input && Character && Character->GetQuestInputAction()
 			&& Input->QueryKeysMappedToAction(Character->GetQuestInputAction()).Contains(InKeyEvent.GetKey()))
 		{
-			Controller->ToggleQuestJournalUI();
+			if (OnRequestToggleQuestJournal.IsBound())
+			{
+				OnRequestToggleQuestJournal.Broadcast();
+			}
+			else if (Controller)
+			{
+				Controller->ToggleQuestJournalUI();
+			}
 			return FReply::Handled();
 		}
 	}
@@ -899,7 +847,7 @@ FReply UInventoryMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const 
 
 FReply UInventoryMenuWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (PendingAction == 0)
+	if (PendingAction == EInventoryPendingModalAction::None)
 	{
 		SetKeyboardFocus();
 	}

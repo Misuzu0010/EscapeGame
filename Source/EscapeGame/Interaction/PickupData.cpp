@@ -1,142 +1,189 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Interaction/PickupData.h"
+
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Inventory/InventoryComponent.h" // 引用背包组件
-#include "Engine/DataTable.h" // 必须引用这个才能用 FindRow
-#include "Kismet/GameplayStatics.h"
-
-// PickupData.cpp 构造函数
+#include "Engine/DataTable.h"
+#include "GameFramework/Pawn.h"
+#include "Interaction/InteractComponent.h"
+#include "Inventory/InventoryComponent.h"
 
 APickupData::APickupData()
 {
-    PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = false;
 
-    // 1. 网格体设置
-    MeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComp"));
-    RootComponent = MeshComp;
+	MeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComp"));
+	RootComponent = MeshComp;
+	MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-    // 关掉 Mesh 的物理碰撞，我们只用 SphereComp 来做检测
-    // 这样就算你的 Key 模型自带了 BlockAll，这里也会把它关掉，防止绊倒玩家
-    MeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SphereComp = CreateDefaultSubobject<USphereComponent>(TEXT("SphereComp"));
+	SphereComp->SetupAttachment(RootComponent);
+	SphereComp->SetSphereRadius(80.0f);
 
-    // 2. 检测球设置
-    SphereComp = CreateDefaultSubobject<USphereComponent>(TEXT("SphereComp"));
-    SphereComp->SetupAttachment(RootComponent);
-    SphereComp->SetSphereRadius(80.0f);
-
-    // --- 核心碰撞逻辑 (The Holy Grail) ---
-
-    // 开启查询 (Query)，禁用物理模拟 (Physics)
-    SphereComp->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-
-    // 第一步：先清空所有，把所有频道都设为 Ignore (忽略)
-    SphereComp->SetCollisionResponseToAllChannels(ECR_Ignore);
-
-    // 第二步：允许 玩家 (Pawn) 踩上去 -> 触发重叠事件 (Overlap)
-    // 这样你就能穿过它，不会被卡住脚
-    SphereComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
-
-    // 第三步：允许 射线 (WorldDynamic) 打中它 -> 触发阻挡 (Block)
-    // 这样你的交互射线 (SweepMultiByChannel) 就能检测到它！
-    SphereComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
-
-    // (额外保险) 如果你的射线用的是 Visibility 频道，把这个也加上
-    SphereComp->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	// 仅开启查询碰撞；清空全部通道并保持 ECC_Visibility 为 Ignore，避免阻挡相机弹簧臂和战斗锁定视线。
+	SphereComp->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	SphereComp->SetCollisionResponseToAllChannels(ECR_Ignore);
+	SphereComp->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+	SphereComp->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 }
-// Called when the game starts or when spawned
+
 void APickupData::BeginPlay()
 {
 	Super::BeginPlay();
-	
 }
 
-bool APickupData::AttemptPickUp_Implementation(APawn* InstigatorPawn) 
+void APickupData::ConfigurePickup(UDataTable* InDataTable, FName InItemID, int32 InItemCount)
 {
-    if (!InstigatorPawn)
-    {
-        UE_LOG(LogTemp, Warning, TEXT("拾取失败：InstigatorPawn 为空，Pickup=%s, ItemID=%s。"),
-            *GetNameSafe(this),
-            *ItemID.ToString());
-        return false;
-    }
+	ItemDataTable = InDataTable;
+	ItemID = InItemID;
+	ItemCount = FMath::Max(0, InItemCount);
 
-    if (!ItemDataTable || ItemID.IsNone()) 
-    {
-        UE_LOG(LogTemp, Error, TEXT("PickupData: 缺少 DataTable 或 ItemID，无法捡起！"));
-        return false;
+	if (const FItemData* RowData = FindPickupItemData())
+	{
+		if (MeshComp && RowData->WorldMesh)
+		{
+			MeshComp->SetStaticMesh(RowData->WorldMesh);
+		}
+	}
+}
 
-    }
+const FItemData* APickupData::FindPickupItemData() const
+{
+	if (!IsValid(ItemDataTable) || ItemID.IsNone())
+	{
+		return nullptr;
+	}
+	return ItemDataTable->FindRow<FItemData>(ItemID, TEXT("APickupData::FindPickupItemData"), false);
+}
 
-    FItemData* RowData = ItemDataTable->FindRow<FItemData>(ItemID, TEXT("Pickup Attempt"));
-    
-    if (!RowData) 
-    {
-        UE_LOG(LogTemp, Error, TEXT("PickUpData: ID %s 不存在"), *ItemID.ToString());
-        return false;
-    }
+bool APickupData::Interact_Implementation(APawn* InstigatorPawn)
+{
+	return AttemptPickUp_Implementation(InstigatorPawn);
+}
+
+bool APickupData::CanInteract_Implementation(AActor* Interactor) const
+{
+	return CanPickUp_Implementation(Interactor);
+}
+
+FText APickupData::GetInteractText_Implementation(AActor* Interactor) const
+{
+	return GetPickUpText_Implementation(Interactor);
+}
+
+bool APickupData::CanPickUp_Implementation(AActor* Interactor) const
+{
+	if (IsActorBeingDestroyed() || ItemCount <= 0 || !FindPickupItemData())
+	{
+		return false;
+	}
+
+	if (const APawn* InteractorPawn = Cast<APawn>(Interactor))
+	{
+		return InteractorPawn->FindComponentByClass<UInventoryComponent>() != nullptr;
+	}
+
+	return true;
+}
+
+FText APickupData::GetPickUpText_Implementation(AActor* Interactor) const
+{
+	if (!CanPickUp_Implementation(Interactor))
+	{
+		return FText::GetEmpty();
+	}
+
+	const FItemData* RowData = FindPickupItemData();
+	const FText DisplayName = (RowData && !RowData->ItemText.Name.IsEmpty())
+		? RowData->ItemText.Name
+		: FText::FromName(ItemID);
+	return FText::Format(NSLOCTEXT("EscapeGameInteraction", "PickupPromptFormat", "拾取 {0}"), DisplayName);
+}
+
+bool APickupData::AttemptPickUp_Implementation(APawn* InstigatorPawn)
+{
+	if (!IsValid(InstigatorPawn))
+	{
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("拾取失败：InstigatorPawn 无效，Pickup=%s, ItemID=%s。"),
+			*GetNameSafe(this), *ItemID.ToString());
+		return false;
+	}
+
+	if (!CanPickUp_Implementation(InstigatorPawn))
+	{
+		UE_LOG(LogEscapeInteraction, Verbose, TEXT("拾取被拒绝：Pickup=%s 不满足拾取条件，ItemID=%s, Count=%d。"),
+			*GetNameSafe(this), *ItemID.ToString(), ItemCount);
+		return false;
+	}
+
+	const FItemData* RowData = FindPickupItemData();
+	if (!RowData)
+	{
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("拾取失败：ItemDataTable 中找不到 ItemID=%s，Pickup=%s。"),
+			*ItemID.ToString(), *GetNameSafe(this));
+		return false;
+	}
 
 	UInventoryComponent* Inventory = InstigatorPawn->FindComponentByClass<UInventoryComponent>();
+	if (!Inventory)
+	{
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("拾取失败：Pawn=%s 没有 InventoryComponent，ItemID=%s。"),
+			*GetNameSafe(InstigatorPawn), *ItemID.ToString());
+		return false;
+	}
 
-    if (Inventory) 
-    {
-        int32 LeftOver = Inventory->AddItem(*RowData, ItemCount);
+	FItemData ItemToGrant = *RowData;
+	if (!ItemToGrant.IsValidItem())
+	{
+		ItemToGrant.ID = ItemID;
+	}
 
-        if (LeftOver < ItemCount) 
-        {
-            UE_LOG(LogTemp, Log, TEXT("Picked up: %s"), *ItemID.ToString());
+	const int32 LeftOver = Inventory->AddItem(ItemToGrant, ItemCount);
+	if (LeftOver < ItemCount)
+	{
+		UE_LOG(LogEscapeInteraction, Log, TEXT("拾取物品成功：Pawn=%s, ItemID=%s, 获得=%d, 剩余=%d。"),
+			*GetNameSafe(InstigatorPawn), *ItemToGrant.ID.ToString(), ItemCount - LeftOver, LeftOver);
 
-            if (LeftOver <= 0)
-            {
-                Destroy();
-                return true;
-            }
-            else
-            {
-                ItemCount = LeftOver;
-                return true;
-            }
-        }
-        else
-        {
-            UE_LOG(LogTemp, Warning, TEXT("Inventory Full!!!"));
-            return false;
-        }
-    }
-    UE_LOG(LogTemp, Warning, TEXT("拾取失败：Pawn=%s 没有 InventoryComponent，ItemID=%s。"),
-        *GetNameSafe(InstigatorPawn),
-        *ItemID.ToString());
-    return false;
+		if (LeftOver <= 0)
+		{
+			ItemCount = 0;
+			Destroy();
+		}
+		else
+		{
+			ItemCount = LeftOver;
+		}
+		return true;
+	}
 
+	UE_LOG(LogEscapeInteraction, Log, TEXT("拾取失败：背包已满，Pawn=%s, ItemID=%s。"),
+		*GetNameSafe(InstigatorPawn), *ItemToGrant.ID.ToString());
+	return false;
 }
 
-// === 可视化逻辑：自动换模型 ===
-// 只要你在编辑器里修改 ItemID，或者拖动 Actor，这个函数就会跑
 void APickupData::OnConstruction(const FTransform& Transform)
 {
-    Super::OnConstruction(Transform);
+	Super::OnConstruction(Transform);
 
-    // ... 你的判断 ...
-    if (ItemDataTable && !ItemID.IsNone())
-    {
-        // 加上这一句！看看是不是真的找到了！
-        FItemData* RowData = ItemDataTable->FindRow<FItemData>(ItemID, TEXT("Debug"));
+	if (!IsValid(ItemDataTable) || ItemID.IsNone())
+	{
+		return;
+	}
 
-        if (RowData)
-        {
-            UE_LOG(LogTemp, Warning, TEXT("喵！查表成功！模型应该是: %s"),
-                RowData->WorldMesh ? *RowData->WorldMesh->GetName() : TEXT("空"));
+	if (const FItemData* RowData = FindPickupItemData())
+	{
+		UE_LOG(LogEscapeInteraction, Verbose, TEXT("PickupData 查表同步模型成功：Pickup=%s, ItemID=%s, WorldMesh=%s。"),
+			*GetNameSafe(this), *ItemID.ToString(), *GetNameSafe(RowData->WorldMesh.Get()));
 
-            if (RowData->WorldMesh)
-            {
-                MeshComp->SetStaticMesh(RowData->WorldMesh);
-            }
-        }
-        else
-        {
-            UE_LOG(LogTemp, Error, TEXT("喵！查表失败！找不到 ID: %s"), *ItemID.ToString());
-        }
-    }
+		if (MeshComp && RowData->WorldMesh)
+		{
+			MeshComp->SetStaticMesh(RowData->WorldMesh);
+		}
+	}
+	else
+	{
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("PickupData 查表失败：在数据表 %s 中找不到 ItemID=%s，Pickup=%s。"),
+			*GetNameSafe(ItemDataTable.Get()), *ItemID.ToString(), *GetNameSafe(this));
+	}
 }
