@@ -2,6 +2,7 @@
 
 #include "Interaction/InteractComponent.h"
 
+#include "Character/EscapeGamePlayerController.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
@@ -12,6 +13,7 @@
 #include "GameFramework/Pawn.h"
 #include "Interfaces/InteractableInterface.h"
 #include "Interfaces/PickupInterface.h"
+#include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY(LogEscapeInteraction);
 
@@ -35,6 +37,117 @@ UInteractComponent::UInteractComponent()
 void UInteractComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	StartFocusScanTimer();
+}
+
+void UInteractComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearFocusScanTimer();
+	CachedFocusedActor.Reset();
+	CachedFocusedPrompt = FText::GetEmpty();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UInteractComponent::StartFocusScanTimer()
+{
+	ClearFocusScanTimer();
+	APawn* PawnOwner = Cast<APawn>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!IsValid(PawnOwner) || !PawnOwner->IsLocallyControlled() || !World)
+	{
+		return;
+	}
+
+	const float Interval = FMath::Max(0.02f, FocusScanInterval);
+	World->GetTimerManager().SetTimer(
+		FocusScanTimerHandle,
+		this,
+		&UInteractComponent::RefreshFocusedInteractableNow,
+		Interval,
+		true);
+}
+
+void UInteractComponent::ClearFocusScanTimer()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(FocusScanTimerHandle);
+	}
+	FocusScanTimerHandle.Invalidate();
+}
+
+FText UInteractComponent::GetCandidateInteractPrompt(AActor* Candidate, AActor* Interactor)
+{
+	if (!IsValid(Candidate))
+	{
+		return FText::GetEmpty();
+	}
+
+	if (Candidate->Implements<UInteractableInterface>())
+	{
+		const FText InteractText = IInteractableInterface::Execute_GetInteractText(Candidate, Interactor);
+		if (!InteractText.IsEmpty())
+		{
+			return InteractText;
+		}
+	}
+
+	if (Candidate->Implements<UPickupInterface>())
+	{
+		const FText PickupText = IPickupInterface::Execute_GetPickUpText(Candidate, Interactor);
+		if (!PickupText.IsEmpty())
+		{
+			return PickupText;
+		}
+		return FText::FromString(TEXT("拾取"));
+	}
+
+	return FText::FromString(TEXT("交互"));
+}
+
+void UInteractComponent::RefreshFocusedInteractableNow()
+{
+	AActor* NewTarget = nullptr;
+	FText NewPrompt = FText::GetEmpty();
+
+	AActor* MyOwner = GetOwner();
+	if (IsValid(MyOwner))
+	{
+		bool bCanShowPrompt = true;
+		if (const UCombatActionArbiterComponent* Arbiter = MyOwner->FindComponentByClass<UCombatActionArbiterComponent>();
+			Arbiter && !Arbiter->CanInteract())
+		{
+			bCanShowPrompt = false;
+		}
+
+		if (bCanShowPrompt)
+		{
+			if (const APawn* PawnOwner = Cast<APawn>(MyOwner))
+			{
+				if (const AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(PawnOwner->GetController());
+					PC && (PC->HasModalGameplayInput() || PC->IsDialogueBlockingCombat()))
+				{
+					bCanShowPrompt = false;
+				}
+			}
+		}
+
+		if (bCanShowPrompt)
+		{
+			NewTarget = FindBestInteractableActor();
+			if (IsValid(NewTarget))
+			{
+				NewPrompt = GetCandidateInteractPrompt(NewTarget, MyOwner);
+			}
+		}
+	}
+
+	if (CachedFocusedActor.Get() != NewTarget || !CachedFocusedPrompt.EqualTo(NewPrompt))
+	{
+		CachedFocusedActor = NewTarget;
+		CachedFocusedPrompt = NewPrompt;
+		OnFocusedInteractableChanged.Broadcast(NewTarget, NewPrompt);
+	}
 }
 
 void UInteractComponent::OnInteract(const FInputActionValue& Value)
@@ -223,6 +336,7 @@ bool UInteractComponent::TryInteract()
 		{
 			UE_LOG(LogEscapeInteraction, Log, TEXT("世界交互成功：Owner=%s, Target=%s。"),
 				*GetNameSafe(MyOwner), *GetNameSafe(Candidate));
+			RefreshFocusedInteractableNow();
 			return true;
 		}
 

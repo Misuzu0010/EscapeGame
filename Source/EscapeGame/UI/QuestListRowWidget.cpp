@@ -47,16 +47,10 @@ void UQuestListRowWidget::SetQuestData(const FQuestDisplayData& QuestDisplayData
 {
 	// 先缓存 ID，后续按钮点击只需广播稳定标识，不依赖外部快照的内存地址。
 	CachedQuestID = QuestDisplayData.QuestID;
+	CachedQuestTitle = QuestDisplayData.QuestTitle;
+	bCachedTracked = QuestDisplayData.bIsTracked;
 
-	if (Text_QuestTitle)
-	{
-		Text_QuestTitle->SetText(QuestDisplayData.QuestTitle);
-	}
-	else
-	{
-		UE_LOG(LogEscapeDialogue, Warning, TEXT("QuestRow 显示不完整：Text_QuestTitle 未绑定。QuestID=%s。"),
-			*CachedQuestID.ToString());
-	}
+	RefreshTitleText();
 
 	if (Text_QuestStatus)
 	{
@@ -76,6 +70,8 @@ void UQuestListRowWidget::SetQuestData(const FQuestDisplayData& QuestDisplayData
 void UQuestListRowWidget::ResetQuestRow()
 {
 	CachedQuestID = FGameplayTag();
+	CachedQuestTitle = FText::GetEmpty();
+	bCachedTracked = false;
 
 	if (Text_QuestTitle)
 	{
@@ -99,6 +95,33 @@ void UQuestListRowWidget::SetSelected(const bool bSelected)
 {
 	// C++ 不猜测美术层使用换图、颜色还是动画，只把逻辑状态交给 WBP。
 	BP_ApplySelectedState(bSelected);
+}
+
+void UQuestListRowWidget::SetTracked(const bool bInTracked)
+{
+	if (bCachedTracked == bInTracked)
+	{
+		return;
+	}
+	bCachedTracked = bInTracked;
+	RefreshTitleText();
+}
+
+void UQuestListRowWidget::RefreshTitleText()
+{
+	if (!Text_QuestTitle)
+	{
+		if (CachedQuestID.IsValid())
+		{
+			UE_LOG(LogEscapeDialogue, Warning, TEXT("QuestRow 显示不完整：Text_QuestTitle 未绑定。QuestID=%s。"),
+				*CachedQuestID.ToString());
+		}
+		return;
+	}
+
+	Text_QuestTitle->SetText(bCachedTracked
+		? FText::Format(LOCTEXT("TrackedQuestTitleFormat", "★ {0}"), CachedQuestTitle)
+		: CachedQuestTitle);
 }
 
 void UQuestListRowWidget::HandleSelectQuestClicked()

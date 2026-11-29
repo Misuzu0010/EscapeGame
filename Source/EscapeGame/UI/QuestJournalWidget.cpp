@@ -2,9 +2,18 @@
 
 #include "UI/QuestJournalWidget.h"
 
+#include "Blueprint/WidgetTree.h"
+#include "Character/EscapeGameCharacter.h"
+#include "Character/EscapeGamePlayerController.h"
+#include "Components/Button.h"
+#include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
 #include "Dialogue/EscapeDialogueRuntimeTypes.h"
+#include "Engine/LocalPlayer.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputCoreTypes.h"
 #include "UI/QuestListRowWidget.h"
 #include "UI/QuestTrackerWidget.h"
 
@@ -24,6 +33,28 @@ int32 GetJournalStatePriority(const EQuestState QuestState)
 }
 }
 
+void UQuestJournalWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+	SetIsFocusable(true);
+
+	if (Button_CloseJournal)
+	{
+		Button_CloseJournal->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleCloseButtonClicked);
+	}
+}
+
+void UQuestJournalWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	SetIsFocusable(true);
+
+	if (Button_CloseJournal)
+	{
+		Button_CloseJournal->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleCloseButtonClicked);
+	}
+}
+
 void UQuestJournalWidget::InitializeQuestJournal(UDialogueQuestSubsystem* NewQuestSubsystem)
 {
 	// 初始化可能因角色/Controller 重建而再次发生，必须先清理旧数据源的委托。
@@ -41,6 +72,9 @@ void UQuestJournalWidget::InitializeQuestJournal(UDialogueQuestSubsystem* NewQue
 	NewQuestSubsystem->OnQuestRuntimeChanged.AddUniqueDynamic(
 		this,
 		&UQuestJournalWidget::HandleQuestRuntimeChanged);
+	NewQuestSubsystem->OnTrackedQuestChanged.AddUniqueDynamic(
+		this,
+		&UQuestJournalWidget::HandleTrackedQuestChanged);
 
 	if (!QuestTrackWidget)
 	{
@@ -194,6 +228,8 @@ void UQuestJournalWidget::RefreshQuestJournal()
 		}
 	}
 
+	UpdateEmptyListIndicator(CachedQuestList.IsEmpty());
+
 	// 第五阶段：在新列表上恢复选择，再决定是否需要保留 Dirty 以便重试失败行。
 	RestoreSelection();
 	// 创建失败时保持 Dirty，修复 WBP 配置后再次打开即可自动重试。
@@ -208,6 +244,11 @@ void UQuestJournalWidget::RefreshQuestJournal()
 void UQuestJournalWidget::NativeDestruct()
 {
 	UnbindQuestSubsystem();
+
+	if (Button_CloseJournal)
+	{
+		Button_CloseJournal->OnClicked.RemoveDynamic(this, &UQuestJournalWidget::HandleCloseButtonClicked);
+	}
 
 	if (QuestTrackWidget)
 	{
@@ -229,6 +270,112 @@ void UQuestJournalWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+void UQuestJournalWidget::HandleCloseButtonClicked()
+{
+	if (OnCloseRequested.IsBound())
+	{
+		OnCloseRequested.Broadcast();
+		return;
+	}
+
+	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
+	{
+		Controller->ToggleQuestJournalUI();
+	}
+	else
+	{
+		HideQuestJournal();
+	}
+}
+
+FReply UQuestJournalWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey PressedKey = InKeyEvent.GetKey();
+	if (PressedKey == EKeys::Escape)
+	{
+		HandleCloseButtonClicked();
+		return FReply::Handled();
+	}
+
+	AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer());
+	const AEscapeGameCharacter* Character = Controller ? Cast<AEscapeGameCharacter>(Controller->GetPawn()) : nullptr;
+	const UEnhancedInputLocalPlayerSubsystem* Input = Controller && Controller->GetLocalPlayer()
+		? Controller->GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>()
+		: nullptr;
+	if (Input && Character)
+	{
+		if (Character->GetQuestInputAction()
+			&& Input->QueryKeysMappedToAction(Character->GetQuestInputAction()).Contains(PressedKey))
+		{
+			HandleCloseButtonClicked();
+			return FReply::Handled();
+		}
+		if (Character->GetInventoryInputAction()
+			&& Input->QueryKeysMappedToAction(Character->GetInventoryInputAction()).Contains(PressedKey))
+		{
+			Controller->ToggleInventoryUI();
+			return FReply::Handled();
+		}
+		if (Character->GetAttributesInputAction()
+			&& Input->QueryKeysMappedToAction(Character->GetAttributesInputAction()).Contains(PressedKey))
+		{
+			Controller->ToggleCharacterAttributesUI();
+			return FReply::Handled();
+		}
+	}
+
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply UQuestJournalWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	return FReply::Handled();
+}
+
+FReply UQuestJournalWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	SetKeyboardFocus();
+	return FReply::Handled();
+}
+
+FReply UQuestJournalWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	return FReply::Handled();
+}
+
+void UQuestJournalWidget::UpdateEmptyListIndicator(const bool bShowEmpty)
+{
+	if (!VerticalBox_QuestList)
+	{
+		return;
+	}
+
+	if (bShowEmpty && !EmptyListText && WidgetTree)
+	{
+		EmptyListText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("QuestJournalEmptyText"));
+		if (EmptyListText)
+		{
+			EmptyListText->SetText(FText::FromString(TEXT("当前没有进行中的任务\n与场景中的 NPC 对话即可接取任务")));
+			EmptyListText->SetAutoWrapText(true);
+			EmptyListText->SetJustification(ETextJustify::Center);
+			FSlateFontInfo FontInfo = EmptyListText->GetFont();
+			FontInfo.Size = 20;
+			EmptyListText->SetFont(FontInfo);
+			EmptyListText->SetColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.78f, 0.86f, 0.9f)));
+			if (UVerticalBoxSlot* EmptySlot = VerticalBox_QuestList->AddChildToVerticalBox(EmptyListText))
+			{
+				EmptySlot->SetHorizontalAlignment(HAlign_Center);
+				EmptySlot->SetPadding(FMargin(16.0f, 64.0f, 16.0f, 16.0f));
+			}
+		}
+	}
+
+	if (EmptyListText)
+	{
+		EmptyListText->SetVisibility(bShowEmpty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
 void UQuestJournalWidget::HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID)
 {
 	// Subsystem 事件就是缓存失效信号，不需要逐字段比较两份快照。
@@ -241,6 +388,30 @@ void UQuestJournalWidget::HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID)
 	if (bIsJournalVisible)
 	{
 		RefreshQuestJournal();
+	}
+}
+
+void UQuestJournalWidget::HandleTrackedQuestChanged(FGameplayTag NewTrackedQuestID)
+{
+	for (FQuestDisplayData& QuestData : CachedQuestList)
+	{
+		QuestData.bIsTracked = NewTrackedQuestID.IsValid() && QuestData.QuestID == NewTrackedQuestID;
+	}
+
+	for (UQuestListRowWidget* QuestRow : QuestRows)
+	{
+		if (IsValid(QuestRow))
+		{
+			const bool bIsRowTracked = NewTrackedQuestID.IsValid() && QuestRow->GetQuestID() == NewTrackedQuestID;
+			QuestRow->SetTracked(bIsRowTracked);
+		}
+	}
+
+	if (QuestTrackWidget)
+	{
+		const bool bHasSelection = SelectedQuestID.IsValid() && FindCachedQuestData(SelectedQuestID) != nullptr;
+		const bool bSelectedIsTracked = bHasSelection && NewTrackedQuestID.IsValid() && SelectedQuestID == NewTrackedQuestID;
+		QuestTrackWidget->SetTrackButtonState(bHasSelection, bSelectedIsTracked);
 	}
 }
 
@@ -272,6 +443,17 @@ void UQuestJournalWidget::HandleTrackQuestRequested()
 		return;
 	}
 
+	// 若当前选中的正是全局追踪任务，再次点击则取消追踪；否则切换为追踪该任务。
+	const bool bIsAlreadyTracked = QuestSubsystem->GetTrackedQuestID() == SelectedQuestID;
+	if (bIsAlreadyTracked)
+	{
+		QuestSubsystem->ClearTrackedQuest();
+		OnTrackQuestRequested.Broadcast(FGameplayTag());
+		UE_LOG(LogEscapeDialogue, Log, TEXT("QuestJournal 已取消全局追踪任务。PreviousQuestID=%s。"),
+			*SelectedQuestID.ToString());
+		return;
+	}
+
 	if (!QuestSubsystem->SetTrackedQuest(SelectedQuestID))
 	{
 		UE_LOG(LogEscapeDialogue, Warning, TEXT("QuestJournal 追踪请求被 Subsystem 拒绝。QuestID=%s。"),
@@ -279,6 +461,7 @@ void UQuestJournalWidget::HandleTrackQuestRequested()
 		return;
 	}
 
+	OnTrackQuestRequested.Broadcast(SelectedQuestID);
 	UE_LOG(LogEscapeDialogue, Log, TEXT("QuestJournal 已切换全局追踪任务。QuestID=%s。"),
 		*SelectedQuestID.ToString());
 }
@@ -290,6 +473,9 @@ void UQuestJournalWidget::UnbindQuestSubsystem()
 		QuestSubsystem->OnQuestRuntimeChanged.RemoveDynamic(
 			this,
 			&UQuestJournalWidget::HandleQuestRuntimeChanged);
+		QuestSubsystem->OnTrackedQuestChanged.RemoveDynamic(
+			this,
+			&UQuestJournalWidget::HandleTrackedQuestChanged);
 	}
 
 	QuestSubsystem.Reset();
@@ -302,7 +488,7 @@ void UQuestJournalWidget::RestoreSelection()
 	{
 		SelectedQuestID = FGameplayTag();
 		QuestTrackWidget->ClearDisplayedQuest();
-		QuestTrackWidget->SetTrackRequestEnabled(false);
+		QuestTrackWidget->SetTrackButtonState(false, false);
 		return;
 	}
 
@@ -348,12 +534,13 @@ void UQuestJournalWidget::RefreshSelectedQuestPreview()
 	if (!SelectedQuestData)
 	{
 		QuestTrackWidget->ClearDisplayedQuest();
-		QuestTrackWidget->SetTrackRequestEnabled(false);
+		QuestTrackWidget->SetTrackButtonState(false, false);
 		return;
 	}
 
 	QuestTrackWidget->DisplayQuestData(*SelectedQuestData);
-	QuestTrackWidget->SetTrackRequestEnabled(true);
+	const bool bIsTracked = QuestSubsystem.IsValid() && QuestSubsystem->GetTrackedQuestID() == SelectedQuestID;
+	QuestTrackWidget->SetTrackButtonState(true, bIsTracked);
 }
 
 const FQuestDisplayData* UQuestJournalWidget::FindCachedQuestData(const FGameplayTag QuestID) const

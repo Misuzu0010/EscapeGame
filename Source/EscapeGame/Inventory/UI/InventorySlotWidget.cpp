@@ -298,11 +298,11 @@ bool UInventorySlotWidget::NativeOnDrop(const FGeometry& InGeometry, const FDrag
 	{
 		return false;
 	}
-	// SwapSlots 会同步广播刷新，排序/筛选可能在回调中重绑本控件的 SlotIndex。
+	// MoveOrMergeSlot 优先合并同类未满堆叠，否则交换，并同步广播刷新。
 	const int32 TargetIndex = SlotIndex;
 	if (Operation->SourceSlotIndex != TargetIndex)
 	{
-		OwnerComponent->SwapSlots(Operation->SourceSlotIndex, TargetIndex);
+		OwnerComponent->MoveOrMergeSlot(Operation->SourceSlotIndex, TargetIndex);
 	}
 	if (bSelectOnly)
 	{

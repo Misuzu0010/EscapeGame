@@ -2,10 +2,19 @@
 
 #include "UI/DialogueWidget.h"
 
+#include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Dialogue/DialogueParticipantComponent.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
 #include "Engine/Texture2D.h"
@@ -23,15 +32,24 @@ void UDialogueWidget::NativeOnInitialized()
 	{
 		Button_Skip->OnClicked.AddUniqueDynamic(this, &UDialogueWidget::HandleSkipButtonClicked);
 	}
+	if (Button_History)
+	{
+		Button_History->OnClicked.AddUniqueDynamic(this, &UDialogueWidget::HandleHistoryButtonClicked);
+	}
 }
 
 void UDialogueWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	SetIsFocusable(true);
 
 	if (Button_Skip)
 	{
 		Button_Skip->OnClicked.AddUniqueDynamic(this, &UDialogueWidget::HandleSkipButtonClicked);
+	}
+	if (Button_History)
+	{
+		Button_History->OnClicked.AddUniqueDynamic(this, &UDialogueWidget::HandleHistoryButtonClicked);
 	}
 
 	for (UDialogueOptionWidget* PooledOption : OptionWidgetPool)
@@ -46,10 +64,19 @@ void UDialogueWidget::NativeConstruct()
 void UDialogueWidget::NativeDestruct()
 {
 	UnbindDialogueSubsystem();
+	SetHistoryOverlayVisible(false);
 
 	if (Button_Skip)
 	{
 		Button_Skip->OnClicked.RemoveDynamic(this, &UDialogueWidget::HandleSkipButtonClicked);
+	}
+	if (Button_History)
+	{
+		Button_History->OnClicked.RemoveDynamic(this, &UDialogueWidget::HandleHistoryButtonClicked);
+	}
+	if (HistoryCloseButton)
+	{
+		HistoryCloseButton->OnClicked.RemoveDynamic(this, &UDialogueWidget::HandleCloseHistoryClicked);
 	}
 
 	for (UDialogueOptionWidget* PooledOption : OptionWidgetPool)
@@ -63,9 +90,19 @@ void UDialogueWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-FReply UDialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+FReply UDialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey PressedKey = InKeyEvent.GetKey();
+	if (bHistoryOverlayVisible)
+	{
+		if (PressedKey == EKeys::Escape)
+		{
+			SetHistoryOverlayVisible(false);
+			return FReply::Handled();
+		}
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
+
 	if (PressedKey == EKeys::SpaceBar || PressedKey == EKeys::Enter || PressedKey == EKeys::Escape)
 	{
 		if (UDialogueQuestSubsystem* Subsystem = DialogueSubsystem.Get();
@@ -83,12 +120,36 @@ FReply UDialogueWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyE
 		}
 	}
 
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
+FReply UDialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bHistoryOverlayVisible)
+	{
+		return FReply::Handled();
+	}
+
+	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		if (UDialogueQuestSubsystem* Subsystem = DialogueSubsystem.Get();
+			IsValid(Subsystem) && Subsystem->IsConversationActive() && Subsystem->GetAvailableOptions().IsEmpty())
+		{
+			if (Subsystem->AdvanceOrCloseConversation())
+			{
+				return FReply::Handled();
+			}
+		}
+	}
+
+	SetKeyboardFocus();
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
 
 void UDialogueWidget::InitializeDialogueWidget(UDialogueQuestSubsystem* InDialogueSubsystem)
 {
 	UnbindDialogueSubsystem();
+	SetHistoryOverlayVisible(false);
 	DialogueSubsystem = InDialogueSubsystem;
 
 	if (IsValid(InDialogueSubsystem))
@@ -133,21 +194,15 @@ void UDialogueWidget::RefreshFromDialogue()
 
 	if (SpeakerNameTextBlock)
 	{
-		if (IsValid(Participant)
-			&& Participant->ParticipantID == CurrentNode.SpeakerID
-			&& !Participant->DisplayName.IsEmpty())
-		{
-			SpeakerNameTextBlock->SetText(Participant->DisplayName);
-		}
-		else
-		{
-			SpeakerNameTextBlock->SetText(FText::FromString(CurrentNode.SpeakerID.ToString()));
-		}
+		SpeakerNameTextBlock->SetText(Subsystem->ResolveSpeakerDisplayName(CurrentNode.SpeakerID));
 	}
 
 	if (Image_SpeakerPortrait)
 	{
-		UTexture2D* PortraitTexture = (IsValid(Participant) && !Participant->Portrait.IsNull())
+		// 仅当当前节点说话者与当前对话参与方一致时显示该 NPC 立绘，避免玩家/旁白台词错配 NPC 头像。
+		const bool bSpeakerMatchesParticipant = IsValid(Participant)
+			&& (!CurrentNode.SpeakerID.IsValid() || Participant->ParticipantID == CurrentNode.SpeakerID);
+		UTexture2D* PortraitTexture = (bSpeakerMatchesParticipant && !Participant->Portrait.IsNull())
 			? Participant->Portrait.LoadSynchronous()
 			: nullptr;
 		if (IsValid(PortraitTexture))
@@ -166,22 +221,40 @@ void UDialogueWidget::RefreshFromDialogue()
 		SpeakerContextTextBlock->SetText(CurrentNode.SpeakerText);
 	}
 
-	const TArray<FDialogueOption> AvailableOptions = Subsystem->GetAvailableOptions();
-	const bool bHasAvailableOptions = !AvailableOptions.IsEmpty();
+	const TArray<FDialogueOptionDisplayData> DisplayOptions = Subsystem->GetDisplayOptions();
+	bool bHasSelectableOptions = false;
+	for (const FDialogueOptionDisplayData& Item : DisplayOptions)
+	{
+		if (Item.bIsAvailable)
+		{
+			bHasSelectableOptions = true;
+			break;
+		}
+	}
 
 	if (Image_ContinueIndicator)
 	{
-		Image_ContinueIndicator->SetVisibility(bHasAvailableOptions
+		Image_ContinueIndicator->SetVisibility(bHasSelectableOptions
 			? ESlateVisibility::Collapsed
 			: ESlateVisibility::HitTestInvisible);
 	}
 
 	if (Button_Skip)
 	{
-		const bool bCanSkipOrAdvance = !bHasAvailableOptions
+		const bool bCanSkipOrAdvance = !bHasSelectableOptions
 			|| !IsValid(Participant)
 			|| (Participant->bCanSkip && CurrentNode.bAllowSkip);
 		Button_Skip->SetIsEnabled(bCanSkipOrAdvance);
+	}
+
+	if (Button_History)
+	{
+		Button_History->SetIsEnabled(!Subsystem->GetActiveSessionTranscript().IsEmpty());
+	}
+
+	if (bHistoryOverlayVisible)
+	{
+		RefreshHistoryOverlay();
 	}
 
 	if (!OptionsBox)
@@ -197,7 +270,7 @@ void UDialogueWidget::RefreshFromDialogue()
 	});
 
 	int32 UsedOptionCount = 0;
-	if (bHasAvailableOptions)
+	if (!DisplayOptions.IsEmpty())
 	{
 		if (!OptionWidgetClass)
 		{
@@ -205,8 +278,9 @@ void UDialogueWidget::RefreshFromDialogue()
 		}
 		else
 		{
-			for (const FDialogueOption& Option : AvailableOptions)
+			for (const FDialogueOptionDisplayData& DisplayItem : DisplayOptions)
 			{
+				const FDialogueOption& Option = DisplayItem.Option;
 				UDialogueOptionWidget* OptionWidget = nullptr;
 				if (UsedOptionCount < OptionWidgetPool.Num())
 				{
@@ -231,6 +305,7 @@ void UDialogueWidget::RefreshFromDialogue()
 					this,
 					&UDialogueWidget::HandleDialogueOptionClicked);
 				OptionWidget->InitializeOption(Option.OptionID, Option.OptionText);
+				OptionWidget->SetOptionEnabled(DisplayItem.bIsAvailable, DisplayItem.UnavailableHint);
 				OptionWidget->SetVisibility(ESlateVisibility::Visible);
 				++UsedOptionCount;
 			}
@@ -244,6 +319,165 @@ void UDialogueWidget::RefreshFromDialogue()
 		{
 			UnusedWidget->SetVisibility(ESlateVisibility::Collapsed);
 		}
+	}
+
+	// 节点刷新后恢复焦点到对话主控件，避免折叠旧选项按钮后键盘 Space/Enter/Escape 失焦。
+	if (IsInViewport() && !bHistoryOverlayVisible)
+	{
+		SetKeyboardFocus();
+	}
+}
+
+void UDialogueWidget::ToggleHistoryOverlay()
+{
+	SetHistoryOverlayVisible(!bHistoryOverlayVisible);
+}
+
+void UDialogueWidget::EnsureHistoryOverlayBuilt()
+{
+	if (HistoryOverlayBorder || !WidgetTree)
+	{
+		return;
+	}
+
+	UCanvasPanel* RootCanvas = Cast<UCanvasPanel>(GetWidgetFromName(TEXT("CanvasPanel_Root")));
+	if (!RootCanvas)
+	{
+		return;
+	}
+
+	HistoryOverlayBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DialogueHistoryOverlay"));
+	HistoryOverlayBorder->SetBrush(FSlateColorBrush(FLinearColor(0.015f, 0.025f, 0.055f, 0.94f)));
+	HistoryOverlayBorder->SetPadding(FMargin(28.0f, 22.0f));
+	if (UCanvasPanelSlot* OverlaySlot = RootCanvas->AddChildToCanvas(HistoryOverlayBorder))
+	{
+		OverlaySlot->SetPosition(FVector2D(460.0f, 140.0f));
+		OverlaySlot->SetSize(FVector2D(1000.0f, 520.0f));
+		OverlaySlot->SetZOrder(40);
+	}
+
+	UVerticalBox* RootBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DialogueHistoryVBox"));
+	HistoryOverlayBorder->SetContent(RootBox);
+
+	UHorizontalBox* HeaderBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DialogueHistoryHeader"));
+	RootBox->AddChildToVerticalBox(HeaderBox);
+
+	UTextBlock* TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("DialogueHistoryTitle"));
+	TitleText->SetText(FText::FromString(TEXT("对话记录")));
+	FSlateFontInfo TitleFont = TitleText->GetFont();
+	TitleFont.Size = 24;
+	TitleText->SetFont(TitleFont);
+	TitleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.84f, 0.58f, 1.0f)));
+	if (UHorizontalBoxSlot* TitleSlot = HeaderBox->AddChildToHorizontalBox(TitleText))
+	{
+		TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		TitleSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	HistoryCloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("DialogueHistoryCloseButton"));
+	UTextBlock* CloseLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("DialogueHistoryCloseText"));
+	CloseLabel->SetText(FText::FromString(TEXT("关闭 (Esc)")));
+	FSlateFontInfo CloseFont = CloseLabel->GetFont();
+	CloseFont.Size = 16;
+	CloseLabel->SetFont(CloseFont);
+	HistoryCloseButton->SetContent(CloseLabel);
+	HistoryCloseButton->OnClicked.AddUniqueDynamic(this, &UDialogueWidget::HandleCloseHistoryClicked);
+	HeaderBox->AddChildToHorizontalBox(HistoryCloseButton);
+
+	HistoryScrollBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("DialogueHistoryScroll"));
+	if (UVerticalBoxSlot* ScrollSlot = RootBox->AddChildToVerticalBox(HistoryScrollBox))
+	{
+		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		ScrollSlot->SetPadding(FMargin(0.0f, 16.0f, 0.0f, 0.0f));
+	}
+
+	HistoryLinesBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DialogueHistoryLines"));
+	HistoryScrollBox->AddChild(HistoryLinesBox);
+	HistoryOverlayBorder->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UDialogueWidget::RefreshHistoryOverlay()
+{
+	if (!HistoryLinesBox || !WidgetTree)
+	{
+		return;
+	}
+
+	HistoryLinesBox->ClearChildren();
+	const UDialogueQuestSubsystem* Subsystem = DialogueSubsystem.Get();
+	if (!IsValid(Subsystem))
+	{
+		return;
+	}
+
+	const TArray<FDialogueTranscriptEntry>& Entries = Subsystem->GetActiveSessionTranscript();
+	if (Entries.IsEmpty())
+	{
+		UTextBlock* EmptyLine = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		EmptyLine->SetText(FText::FromString(TEXT("暂无对话记录")));
+		HistoryLinesBox->AddChildToVerticalBox(EmptyLine);
+		return;
+	}
+
+	for (const FDialogueTranscriptEntry& Entry : Entries)
+	{
+		UTextBlock* LineText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		LineText->SetAutoWrapText(true);
+		FSlateFontInfo LineFont = LineText->GetFont();
+		LineFont.Size = 18;
+		LineText->SetFont(LineFont);
+		LineText->SetColorAndOpacity(FSlateColor(Entry.bIsPlayerChoice
+			? FLinearColor(0.68f, 0.86f, 1.0f, 1.0f)
+			: FLinearColor(0.94f, 0.92f, 0.86f, 1.0f)));
+		LineText->SetText(FText::Format(
+			FText::FromString(TEXT("【{0}】{1}")),
+			Entry.SpeakerName,
+			Entry.ContentText));
+		if (UVerticalBoxSlot* LineSlot = HistoryLinesBox->AddChildToVerticalBox(LineText))
+		{
+			LineSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+		}
+	}
+
+	if (HistoryScrollBox)
+	{
+		HistoryScrollBox->ScrollToEnd();
+	}
+}
+
+void UDialogueWidget::SetHistoryOverlayVisible(bool bVisible)
+{
+	if (bVisible)
+	{
+		EnsureHistoryOverlayBuilt();
+		if (HistoryOverlayBorder)
+		{
+			RefreshHistoryOverlay();
+			HistoryOverlayBorder->SetVisibility(ESlateVisibility::Visible);
+			bHistoryOverlayVisible = true;
+		}
+	}
+	else
+	{
+		bHistoryOverlayVisible = false;
+		if (HistoryOverlayBorder)
+		{
+			HistoryOverlayBorder->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+}
+
+void UDialogueWidget::HandleHistoryButtonClicked()
+{
+	ToggleHistoryOverlay();
+}
+
+void UDialogueWidget::HandleCloseHistoryClicked()
+{
+	SetHistoryOverlayVisible(false);
+	if (IsInViewport())
+	{
+		SetKeyboardFocus();
 	}
 }
 
@@ -279,6 +513,7 @@ void UDialogueWidget::HandleDialogueNodeChanged(FGameplayTag NewNodeID)
 
 void UDialogueWidget::HandleConversationEnded(EInterruptReason Reason)
 {
+	SetHistoryOverlayVisible(false);
 	CollapseAllPooledOptions();
 
 	if (Image_ContinueIndicator)

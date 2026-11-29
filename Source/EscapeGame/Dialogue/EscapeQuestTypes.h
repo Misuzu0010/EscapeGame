@@ -195,6 +195,14 @@ struct ESCAPEGAME_API FQuestObjectiveDisplayData
 	// true：该目标已达成。
 	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "已完成"))
 	bool bCompleted = false;
+
+	// true：该目标为可选目标，不影响主任务完成。
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "可选目标"))
+	bool bOptional = false;
+
+	// 玩家卡住时显示的提示文案。
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "完成提示"))
+	FText HintText;
 };
 
 // 供 HUD 追踪器与任务日志只读消费的任务展示快照。
@@ -222,6 +230,14 @@ struct ESCAPEGAME_API FQuestDisplayData
 	// 任务唯一标识，供 UI 选择与追踪请求回传。
 	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务标识"))
 	FGameplayTag QuestID;
+
+	// true：该任务是当前 HUD 正在追踪的全局任务。
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "当前追踪中"))
+	bool bIsTracked = false;
+
+	// 任务奖励的只读展示摘要列表，供任务日志右栏详情呈现。
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "奖励摘要列表"))
+	TArray<FText> RewardSummaries;
 };
 
 // 任务完成后能给玩家的奖励静态配置。

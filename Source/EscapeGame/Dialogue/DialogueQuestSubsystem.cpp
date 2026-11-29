@@ -249,6 +249,7 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 	ActiveSession.StartTimeSeconds = IsValid(ConversationWorld) ? ConversationWorld->GetTimeSeconds() : 0.0f;
 
 	bConversationOpen = true;
+	ActiveSessionTranscript.Reset();
 	ActiveParticipantComponent = Participant;
 	ActiveInstigatorActor = Instigator;
 	ActiveConversationWorld = ConversationWorld;
@@ -322,6 +323,15 @@ bool UDialogueQuestSubsystem::SelectOption(FGameplayTag OptionID)
 		*SelectedOption.NextNodeID.ToString());
 
 	ActiveSession.LastSelectedOptionID = OptionID;
+
+	if (!SelectedOption.OptionText.IsEmpty())
+	{
+		FDialogueTranscriptEntry ChoiceEntry;
+		ChoiceEntry.SpeakerName = FText::FromString(TEXT("我"));
+		ChoiceEntry.ContentText = SelectedOption.OptionText;
+		ChoiceEntry.bIsPlayerChoice = true;
+		ActiveSessionTranscript.Add(MoveTemp(ChoiceEntry));
+	}
 
 	FDialogueRuntimeState& State = DialogueRuntimeMap.FindOrAdd(ActiveSession.DialogueID);
 	State.DialogueID = ActiveSession.DialogueID;
@@ -586,6 +596,92 @@ TArray<FDialogueOption> UDialogueQuestSubsystem::GetAvailableOptions() const
 	});
 
 	return AvailableOptions;
+}
+
+TArray<FDialogueOptionDisplayData> UDialogueQuestSubsystem::GetDisplayOptions() const
+{
+	if (!IsConversationActive())
+	{
+		return TArray<FDialogueOptionDisplayData>();
+	}
+
+	const FDialogueNode* CurrentNode = FindCurrentNode();
+	if (!CurrentNode || !CurrentNode->NodeID.IsValid())
+	{
+		return TArray<FDialogueOptionDisplayData>();
+	}
+
+	TArray<FDialogueOptionDisplayData> DisplayOptions;
+	DisplayOptions.Reserve(CurrentNode->Options.Num());
+
+	for (const FDialogueOption& Option : CurrentNode->Options)
+	{
+		bool bAllConditionsPassed = true;
+		FText FirstFailureHint;
+		for (const FDialogueCondition& Condition : Option.Conditions)
+		{
+			if (!EvaluateCondition(Condition))
+			{
+				bAllConditionsPassed = false;
+				if (FirstFailureHint.IsEmpty() && !Condition.FailureHint.IsEmpty())
+				{
+					FirstFailureHint = Condition.FailureHint;
+				}
+				break;
+			}
+		}
+
+		if (bAllConditionsPassed || !Option.bHideWhenUnavailable)
+		{
+			FDialogueOptionDisplayData Entry;
+			Entry.Option = Option;
+			Entry.bIsAvailable = bAllConditionsPassed;
+			Entry.UnavailableHint = bAllConditionsPassed
+				? FText::GetEmpty()
+				: (!FirstFailureHint.IsEmpty() ? FirstFailureHint : FText::FromString(TEXT("条件未满足")));
+			DisplayOptions.Add(MoveTemp(Entry));
+		}
+	}
+
+	Algo::StableSort(DisplayOptions, [](const FDialogueOptionDisplayData& Left, const FDialogueOptionDisplayData& Right)
+	{
+		return Left.Option.SortOrder < Right.Option.SortOrder;
+	});
+
+	return DisplayOptions;
+}
+
+FText UDialogueQuestSubsystem::ResolveSpeakerDisplayName(const FGameplayTag& SpeakerID) const
+{
+	const UDialogueParticipantComponent* Participant = ActiveParticipantComponent.Get();
+	if (IsValid(Participant)
+		&& (!SpeakerID.IsValid() || Participant->ParticipantID == SpeakerID)
+		&& !Participant->DisplayName.IsEmpty())
+	{
+		return Participant->DisplayName;
+	}
+
+	if (!SpeakerID.IsValid())
+	{
+		return FText::FromString(TEXT("旁白"));
+	}
+
+	const FString TagStr = SpeakerID.ToString();
+	if (TagStr.EndsWith(TEXT(".Player"), ESearchCase::IgnoreCase) || TagStr.Equals(TEXT("Player"), ESearchCase::IgnoreCase))
+	{
+		return FText::FromString(TEXT("我"));
+	}
+	if (TagStr.Contains(TEXT("Narrator"), ESearchCase::IgnoreCase))
+	{
+		return FText::FromString(TEXT("旁白"));
+	}
+
+	int32 LastDotIndex = INDEX_NONE;
+	if (TagStr.FindLastChar(TEXT('.'), LastDotIndex) && LastDotIndex + 1 < TagStr.Len())
+	{
+		return FText::FromString(TagStr.Mid(LastDotIndex + 1));
+	}
+	return FText::FromString(TagStr);
 }
 
 FInterruptPolicy UDialogueQuestSubsystem::ResolveEffectiveInterruptPolicy() const
@@ -1202,6 +1298,37 @@ bool UDialogueQuestSubsystem::BuildQuestDisplayData(const FGameplayTag& QuestID,
 	OutDisplayData.QuestTitle = QuestDefinition->QuestTitle;
 	OutDisplayData.QuestDisplayDescription = QuestDefinition->QuestDescription;
 	OutDisplayData.QuestID = QuestID;
+	OutDisplayData.bIsTracked = TrackedGameplayTag.IsValid() && TrackedGameplayTag == QuestID;
+	OutDisplayData.RewardSummaries.Reset();
+	OutDisplayData.RewardSummaries.Reserve(QuestDefinition->Rewards.Num());
+	for (const FQuestRewardDefinition& Reward : QuestDefinition->Rewards)
+	{
+		if (!Reward.MessageText.IsEmpty())
+		{
+			OutDisplayData.RewardSummaries.Add(Reward.MessageText);
+		}
+		else if (Reward.RewardType == ERewardType::Item && Reward.TargetID.IsValid())
+		{
+			OutDisplayData.RewardSummaries.Add(FText::Format(
+				FText::FromString(TEXT("物品 {0} x{1}")),
+				FText::FromString(Reward.TargetID.ToString()),
+				FText::AsNumber(FMath::Max(1, Reward.Count))));
+		}
+		else if (Reward.RewardType == ERewardType::Attribute && Reward.TargetID.IsValid())
+		{
+			OutDisplayData.RewardSummaries.Add(FText::Format(
+				FText::FromString(TEXT("属性 {0} {1}")),
+				FText::FromString(Reward.TargetID.ToString()),
+				FText::AsNumber(Reward.AttributeDelta)));
+		}
+		else if (Reward.RewardType == ERewardType::Unlock && Reward.UnlockID.IsValid())
+		{
+			OutDisplayData.RewardSummaries.Add(FText::Format(
+				FText::FromString(TEXT("解锁 {0}")),
+				FText::FromString(Reward.UnlockID.ToString())));
+		}
+	}
+
 	OutDisplayData.Objectives.Reset();
 	OutDisplayData.Objectives.Reserve(QuestDefinition->Objectives.Num());
 
@@ -1210,6 +1337,8 @@ bool UDialogueQuestSubsystem::BuildQuestDisplayData(const FGameplayTag& QuestID,
 		FQuestObjectiveDisplayData& QuestObjectiveDisplayData = OutDisplayData.Objectives.Emplace_GetRef();
 		QuestObjectiveDisplayData.RequiredCount = Definition.RequiredCount;
 		QuestObjectiveDisplayData.ObjectiveDisplayText = Definition.Description;
+		QuestObjectiveDisplayData.bOptional = Definition.bOptional;
+		QuestObjectiveDisplayData.HintText = Definition.HintText;
 
 		if (const FObjectiveRuntimeState* RuntimeState = QuestState->ObjectiveStates.Find(Definition.ObjectiveID))
 		{
@@ -1307,6 +1436,22 @@ bool UDialogueQuestSubsystem::SetTrackedQuest(FGameplayTag QuestID)
 	UE_LOG(LogEscapeDialogue, Log, TEXT("SetTrackedQuest 成功：PreviousQuestID=%s，NewQuestID=%s。"),
 		*PreviousTrackedQuestID.ToString(),
 		*TrackedGameplayTag.ToString());
+	return true;
+}
+
+bool UDialogueQuestSubsystem::ClearTrackedQuest()
+{
+	if (!TrackedGameplayTag.IsValid())
+	{
+		return false;
+	}
+
+	const FGameplayTag PreviousTrackedQuestID = TrackedGameplayTag;
+	TrackedGameplayTag = FGameplayTag();
+	OnTrackedQuestChanged.Broadcast(FGameplayTag());
+
+	UE_LOG(LogEscapeDialogue, Log, TEXT("ClearTrackedQuest 成功：PreviousQuestID=%s。"),
+		*PreviousTrackedQuestID.ToString());
 	return true;
 }
 
@@ -1640,6 +1785,15 @@ void UDialogueQuestSubsystem::EnterDialogueNode(const FGameplayTag& TargetNodeID
 
 	if (const FDialogueNode* EnteredNode = FindCurrentNode())
 	{
+		if (!EnteredNode->SpeakerText.IsEmpty())
+		{
+			FDialogueTranscriptEntry LineEntry;
+			LineEntry.SpeakerName = ResolveSpeakerDisplayName(EnteredNode->SpeakerID);
+			LineEntry.ContentText = EnteredNode->SpeakerText;
+			LineEntry.bIsPlayerChoice = false;
+			ActiveSessionTranscript.Add(MoveTemp(LineEntry));
+		}
+
 		const TArray<FDialogueEffect> EnterEffects = EnteredNode->OnEnterEffects;
 		for (const FDialogueEffect& Effect : EnterEffects)
 		{

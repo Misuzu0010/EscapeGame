@@ -154,6 +154,25 @@ struct ESCAPEGAME_API FDialogueOption
 	int32 SortOrder = 0;
 };
 
+// 供对话 UI 展示的选项快照：支持将 bHideWhenUnavailable=false 的未达标选项以禁用态连同原因一起显示。
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FDialogueOptionDisplayData
+{
+	GENERATED_BODY()
+
+	// 原始选项配置副本。
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue", meta = (DisplayName = "选项配置"))
+	FDialogueOption Option;
+
+	// true：全部条件已满足，可点击执行；false：条件未满足，以禁用态展示。
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue", meta = (DisplayName = "是否可选"))
+	bool bIsAvailable = true;
+
+	// 条件未满足时的首条失败提示文案（来自 FDialogueCondition::FailureHint）。
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue", meta = (DisplayName = "不可选提示"))
+	FText UnavailableHint;
+};
+
 // 对话树里的一个节点。
 // 可以是一句台词、一个选项页、一个分支点、一个奖励点，或结束点。
 USTRUCT(BlueprintType)

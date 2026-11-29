@@ -144,6 +144,33 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 
 }
 
+void AEscapeGameCharacter::SelectHotbarSlot(int32 SlotIndex)
+{
+	const int32 MaxSlot = InventoryComp && InventoryComp->InventoryCapacity > 0
+		? FMath::Min(5, InventoryComp->InventoryCapacity) - 1
+		: 4;
+	const int32 ClampedIndex = FMath::Clamp(SlotIndex, 0, FMath::Max(0, MaxSlot));
+	if (CurrentSelectedSlotIndex != ClampedIndex)
+	{
+		CurrentSelectedSlotIndex = ClampedIndex;
+		OnSelectedHotbarSlotChanged.Broadcast(CurrentSelectedSlotIndex);
+	}
+}
+
+void AEscapeGameCharacter::Input_ToggleInventory()
+{
+	if (InteractComp && InteractComp->OnRequestToggleInventory.IsBound())
+	{
+		InteractComp->RequestToggleInventory();
+		return;
+	}
+
+	if (AEscapeGamePlayerController* EscapePlayerController = Cast<AEscapeGamePlayerController>(GetController()))
+	{
+		EscapePlayerController->ToggleInventoryUI();
+	}
+}
+
 void AEscapeGameCharacter::Input_ToggleQuestJournal()
 {
 	AEscapeGamePlayerController* EscapePlayerController =
@@ -158,6 +185,27 @@ void AEscapeGameCharacter::Input_ToggleQuestJournal()
 
 	EscapePlayerController->ToggleQuestJournalUI();
 }
+
+void AEscapeGameCharacter::Input_ToggleCharacterAttributes()
+{
+	AEscapeGamePlayerController* EscapePlayerController =
+		Cast<AEscapeGamePlayerController>(GetController());
+	if (!EscapePlayerController)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("角色属性菜单输入转发失败：PlayerController 类型不匹配。Character=%s，Controller=%s。"),
+			*GetNameSafe(this),
+			*GetNameSafe(GetController()));
+		return;
+	}
+
+	EscapePlayerController->ToggleCharacterAttributesUI();
+}
+
+void AEscapeGameCharacter::Input_SelectHotbarSlot1() { if (CanRouteGameplayInput()) { SelectHotbarSlot(0); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot2() { if (CanRouteGameplayInput()) { SelectHotbarSlot(1); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot3() { if (CanRouteGameplayInput()) { SelectHotbarSlot(2); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot4() { if (CanRouteGameplayInput()) { SelectHotbarSlot(3); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot5() { if (CanRouteGameplayInput()) { SelectHotbarSlot(4); } }
 
 void AEscapeGameCharacter::PossessedBy(AController* NewController)
 {
@@ -239,33 +287,18 @@ void AEscapeGameCharacter::BeginPlay()
 		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 InventoryComp：Character=%s。"), *GetNameSafe(this));
 	}
 
-	// 本地玩家创建 HUD，并以 PlayerController 作为 OwningObject 确保快捷栏等子控件可获取 OwningPlayer/Pawn。
-	if (IsLocallyControlled() && HUDWidgetClass)
+	// HUD 生命周期统一由 AEscapeGamePlayerController 托管与复用，防止角色重生/切换 Pawn 时重复创建泄漏。
+	if (IsLocallyControlled())
 	{
-		AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController());
-		UGameHUDWidget* HUD = PC
-			? CreateWidget<UGameHUDWidget>(PC, HUDWidgetClass)
-			: CreateWidget<UGameHUDWidget>(GetWorld(), HUDWidgetClass);
-		if (HUD)
+		if (AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController()))
 		{
-			HUD->AddToViewport();
-			HUD->InitializeGASWidget(AbilityAttributeSet, InventoryComp);
+			PC->EnsureHUDForPawn(this);
 		}
-		else
+		else if (!HUDWidgetClass)
 		{
-			UE_LOG(LogEscapeGame, Error, TEXT("HUD 创建失败：请检查 HUDWidgetClass 是否继承自 UGameHUDWidget。Class=%s。"),
-				*GetNameSafe(HUDWidgetClass));
+			UE_LOG(LogEscapeGame, Warning, TEXT("跳过 HUD 创建：本地玩家角色未配置 HUDWidgetClass。Character=%s。"),
+				*GetNameSafe(this));
 		}
-
-		if (PC && InteractComp)
-		{
-			InteractComp->OnRequestToggleInventory.AddUniqueDynamic(PC, &AEscapeGamePlayerController::ToggleInventoryUI);
-		}
-	}
-	else if (IsLocallyControlled())
-	{
-		UE_LOG(LogEscapeGame, Warning, TEXT("跳过 HUD 创建：本地玩家角色未配置 HUDWidgetClass。Character=%s。"),
-			*GetNameSafe(this));
 	}
 }
 

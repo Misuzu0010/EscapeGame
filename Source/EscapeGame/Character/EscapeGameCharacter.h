@@ -42,6 +42,8 @@ struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSelectedHotbarSlotChanged, int32, NewSlotIndex);
+
 /**
  *  A simple player-controllable third person character
  *  Implements a controllable orbiting camera
@@ -150,10 +152,38 @@ protected:
 	UPROPERTY(EditAnywhere,Category="Input", meta = (DisplayName = "任务日志输入动作"))
 	UInputAction* QuestAction;
 
+	/** 打开/关闭角色属性菜单的 Enhanced Input Action（默认键位 O）。 */
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (DisplayName = "角色属性菜单输入动作"))
+	UInputAction* AttributesAction = nullptr;
+
+	/** 快捷栏 1~5 号槽位切换输入动作。 */
+	UPROPERTY(EditAnywhere, Category = "Input|Hotbar", meta = (DisplayName = "快捷栏槽位 1"))
+	UInputAction* HotbarSlot1Action = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input|Hotbar", meta = (DisplayName = "快捷栏槽位 2"))
+	UInputAction* HotbarSlot2Action = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input|Hotbar", meta = (DisplayName = "快捷栏槽位 3"))
+	UInputAction* HotbarSlot3Action = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input|Hotbar", meta = (DisplayName = "快捷栏槽位 4"))
+	UInputAction* HotbarSlot4Action = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = "Input|Hotbar", meta = (DisplayName = "快捷栏槽位 5"))
+	UInputAction* HotbarSlot5Action = nullptr;
+
 
 public:
 	// ... 其他输入变量 ...
 	int32 CurrentSelectedSlotIndex = 0;
+
+	/** 快捷栏选中槽位变化事件，通知 HUD 快捷栏立即更新选中高亮。 */
+	UPROPERTY(BlueprintAssignable, Category = "Inventory", meta = (DisplayName = "快捷栏槽位变化事件"))
+	FOnSelectedHotbarSlotChanged OnSelectedHotbarSlotChanged;
+
+	/** 切换当前选中的快捷栏槽位（0..4）并广播变化事件。 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void SelectHotbarSlot(int32 SlotIndex);
 
 	/** 提供给仲裁器读取当前选中的道具槽索引。 */
 	int32 GetCurrentSelectedSlotIndex() const { return CurrentSelectedSlotIndex; }
@@ -163,6 +193,12 @@ public:
 
 	/** 背包界面转发任务日志快捷键时复用角色现有映射。 */
 	const UInputAction* GetQuestInputAction() const { return QuestAction; }
+
+	/** 菜单界面转发角色属性快捷键时复用角色现有映射。 */
+	const UInputAction* GetAttributesInputAction() const { return AttributesAction; }
+
+	/** 供 PlayerController 统一接管 HUD 生命周期时读取角色蓝图配置的 HUD 控件类。 */
+	TSubclassOf<UUserWidget> GetHUDWidgetClass() const { return HUDWidgetClass; }
 
 	/** 声明冲刺的输入动作插槽 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (AllowPrivateAccess = "true", DisplayName = "冲刺输入动作"))
@@ -235,8 +271,21 @@ protected:
 	void Input_Execution();
 	void Input_ExecutionReleased();
 
+	// InventoryAction 的输入回调：优先通过 InteractComp 委托，否则直接转发给 PlayerController。
+	void Input_ToggleInventory();
+
 	// QuestAction 的输入回调：查找项目 PlayerController 并调用 ToggleQuestJournalUI。
 	void Input_ToggleQuestJournal();
+
+	// AttributesAction 的输入回调：查找项目 PlayerController 并调用 ToggleCharacterAttributesUI。
+	void Input_ToggleCharacterAttributes();
+
+	// 快捷栏 1~5 号槽位切换回调。
+	void Input_SelectHotbarSlot1();
+	void Input_SelectHotbarSlot2();
+	void Input_SelectHotbarSlot3();
+	void Input_SelectHotbarSlot4();
+	void Input_SelectHotbarSlot5();
 	
 public:
 

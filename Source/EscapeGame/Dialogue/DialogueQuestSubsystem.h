@@ -158,6 +158,18 @@ public:
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	TArray<FDialogueOption> GetAvailableOptions() const;
 
+	// 获取当前节点面向 UI 的完整展示选项（保留 bHideWhenUnavailable=false 的未达标选项及其失败提示），按 SortOrder 稳定排序。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	TArray<FDialogueOptionDisplayData> GetDisplayOptions() const;
+
+	// 获取本次会话的有序对话历史记录，供对话界面历史按钮回看。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	const TArray<FDialogueTranscriptEntry>& GetActiveSessionTranscript() const { return ActiveSessionTranscript; }
+
+	// 将 SpeakerID 解析为可读显示名（优先匹配当前参与者 DisplayName，其次语义化玩家/旁白/末段标签）。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	FText ResolveSpeakerDisplayName(const FGameplayTag& SpeakerID) const;
+
 	// 解析当前生效的中断策略（优先当前节点定制策略，其次对话资产默认策略，最后默认 FInterruptPolicy）。
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	FInterruptPolicy ResolveEffectiveInterruptPolicy() const;
@@ -189,6 +201,10 @@ public:
 	// 请求切换全局 HUD 追踪任务；只允许已存在、非终态且具备静态定义的任务，成功变化时广播 OnTrackedQuestChanged。
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	bool SetTrackedQuest(FGameplayTag QuestID);
+
+	// 取消当前全局 HUD 追踪任务并广播 OnTrackedQuestChanged(空标签)；原本未追踪时返回 false。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool ClearTrackedQuest();
 
 	// 将当前对话进度、任务进度、全局旗标与追踪任务写入指定 SaveGame 对象（纯内存序列化）。
 	UFUNCTION(BlueprintCallable, Category="Dialogue|Save")
@@ -278,4 +294,8 @@ private:
 
 	// 本次对话已绑定 OnDeathRequested 的 GAS 属性集列表，供结束时对称解绑。
 	TArray<TWeakObjectPtr<UEscapeAttributeSet>> BoundLifecycleAttributeSets;
+
+	// 当前会话的有序对白历史记录（仅存于当前会话生命周期，不写入存档）。
+	UPROPERTY(Transient)
+	TArray<FDialogueTranscriptEntry> ActiveSessionTranscript;
 };

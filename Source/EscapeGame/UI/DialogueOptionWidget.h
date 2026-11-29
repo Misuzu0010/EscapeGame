@@ -25,6 +25,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	void InitializeOption(const FGameplayTag& InOptionID, const FText& InOptionText);
 
+	// 设置该选项的可用状态（对应 bHideWhenUnavailable=false 的条件未满足选项）及不可选提示。
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	void SetOptionEnabled(bool bInEnabled, const FText& InUnavailableHint = FText::GetEmpty());
+
 	// 玩家点击该选项时触发，由上层 DialogueWidget 转发给子系统。
 	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "对话选项点击事件"))
 	FOnDialogueOptionClicked OnOptionClicked;

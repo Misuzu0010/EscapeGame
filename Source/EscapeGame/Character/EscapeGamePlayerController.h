@@ -11,6 +11,8 @@
 
 class UCombatActionArbiterComponent;
 
+class UGameHUDWidget;
+class UInteractComponent;
 class UInventoryComponent;
 class UInputMappingContext;
 class UCombatLockMarkerWidget;
@@ -46,6 +48,14 @@ protected:
 
 	/** Pointer to the mobile controls widget */
 	TObjectPtr<UUserWidget> MobileControlsWidget;
+
+	/** 主 HUD 控件类；为空时自动回退读取所控角色蓝图的 HUDWidgetClass。 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (DisplayName = "主界面控件类"))
+	TSubclassOf<UUserWidget> HUDWidgetClass;
+
+	/** 本地玩家唯一主 HUD 实例，由控制器托管生命周期并在换 Pawn / 重生时复用重绑，避免重复叠加泄漏。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UGameHUDWidget> HUDWidgetInstance;
 
 	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (DisplayName = "背包菜单控件类"))
 	TSubclassOf<UUserWidget> InventoryMenuClass;
@@ -108,8 +118,8 @@ protected:
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
 
-	// 辅助函数：专门用来开关
-	void SetInventoryVisibility(bool bVisible);
+	// 辅助函数：专门用来开关背包（bRefreshInputMode=false 用于切页时避免先闪回 GameOnly）。
+	void SetInventoryVisibility(bool bVisible, bool bRefreshInputMode = true);
 
 	UFUNCTION()
 	void HandleDialogueConversationStarted(const FConversationSession& Session);
@@ -121,11 +131,21 @@ protected:
 	void HideDialogueUI();
 
 	// 只负责 Journal 的 Visible/Collapsed 与输入模式，不查询或修改任务状态。
-	void SetQuestJournalVisibility(bool bVisible);
+	void SetQuestJournalVisibility(bool bVisible, bool bRefreshInputMode = true);
+
+	/** 响应任务日志关闭按钮或 Esc 请求并恢复游戏输入模式。 */
+	UFUNCTION()
+	void HandleQuestJournalCloseRequested();
+
+	/** 关闭角色属性菜单；bRefreshInputMode=false 用于切页时合并输入模式刷新。 */
+	void CloseCharacterAttributesMenu(bool bRefreshInputMode = true);
 
 	/** 响应属性菜单关闭请求并恢复游戏输入模式。 */
 	UFUNCTION()
 	void HandleCharacterAttributesMenuCloseRequested();
+
+	/** 关闭除 ExceptWidget 以外的所有全屏游戏菜单且暂不刷新输入模式，由目标界面打开后统一刷新一次。 */
+	void CloseOtherGameplayMenus(const UUserWidget* ExceptWidget);
 private:
 	/** 只创建一个本地锁定标记，解锁时折叠，换目标时复用。 */
 	UPROPERTY(Transient)
@@ -152,6 +172,9 @@ private:
 	/** 当前绑定的角色动作仲裁器弱引用（切 Pawn 或 EndPlay 时解绑）。 */
 	TWeakObjectPtr<UCombatActionArbiterComponent> BoundCombatArbiter;
 
+	/** 当前绑定的角色交互组件弱引用（切 Pawn 或 EndPlay 时解绑）。 */
+	TWeakObjectPtr<UInteractComponent> BoundInteractComponent;
+
 	/** 将标记显隐同步到现有组件；不在控制器另存一份目标。 */
 	UFUNCTION()
 	void HandleCombatLockTargetChanged(AActor* NewTarget);
@@ -162,14 +185,26 @@ private:
 	/** 有阻止游戏操作的菜单持有输入时为 true，同时记录本控制器持有的移动与视角锁。 */
 	bool bModalGameplayInput = false;
 
+	/** 非锁玩家移动对话（bLockPlayer=false）开启鼠标交互时为 true，仅拦截战斗出招、允许移动脱距。 */
+	bool bDialogueCursorActive = false;
+
 	/** 根据当前显示的菜单更新输入归属、焦点和鼠标。 */
 	void RefreshGameplayInputMode();
 
 public:
 	/** 键盘鼠标刷新前取消所有待提交手势，防止把失焦当成正常松键。 */
 	virtual void FlushPressedKeys() override;
-	/** 当前游戏输入是否由菜单拦截。 */
+	/** 当前游戏输入是否由菜单或锁人对话完全拦截。 */
 	bool HasModalGameplayInput() const { return bModalGameplayInput; }
+	/** 当前对话界面是否正在拦截战斗出招（含可边走边听的非锁移动对话）。 */
+	bool IsDialogueBlockingCombat() const;
+
+	/** 确保本地玩家持有唯一主 HUD 实例并重新绑定至指定 Pawn 的 GAS、背包与交互组件。 */
+	void EnsureHUDForPawn(APawn* NewPawn);
+
+	/** 获取控制器当前托管的主 HUD 实例。 */
+	UFUNCTION(BlueprintPure, Category = "UI")
+	UGameHUDWidget* GetHUDWidget() const { return HUDWidgetInstance; }
 
 	/** 在开发版本控制台执行 ToggleCombatDebugHUD 切换只读调试面板。 */
 	UFUNCTION(Exec, BlueprintCallable, Category = "UI|Debug")

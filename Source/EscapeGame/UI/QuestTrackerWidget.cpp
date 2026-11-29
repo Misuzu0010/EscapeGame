@@ -128,6 +128,15 @@ void UQuestTrackerWidget::SetTrackRequestEnabled(const bool bEnabled)
 	}
 }
 
+void UQuestTrackerWidget::SetTrackButtonState(const bool bEnabled, const bool bIsCurrentlyTracked)
+{
+	SetTrackRequestEnabled(bEnabled);
+	if (Text_TrackQuestLabel)
+	{
+		Text_TrackQuestLabel->SetText(FText::FromString(bIsCurrentlyTracked ? TEXT("取消追踪") : TEXT("追踪任务")));
+	}
+}
+
 void UQuestTrackerWidget::RefreshTrackedQuest()
 {
 	UE_LOG(LogEscapeDialogue, Log, TEXT("[QuestHUD] Tracker 开始刷新：Widget=%s，SubsystemValid=%s，TrackedQuest=%s。"),
@@ -235,7 +244,19 @@ void UQuestTrackerWidget::ApplyQuestDisplayData(const FQuestDisplayData& QuestDi
 
 	if (Text_QuestDescription)
 	{
-		Text_QuestDescription->SetText(QuestDisplayData.QuestDisplayDescription);
+		FText FullDescription = QuestDisplayData.QuestDisplayDescription;
+		if (bJournalPreviewMode && !QuestDisplayData.RewardSummaries.IsEmpty())
+		{
+			FString Combined = FullDescription.ToString();
+			Combined += TEXT("\n\n任务奖励：");
+			for (const FText& RewardLine : QuestDisplayData.RewardSummaries)
+			{
+				Combined += TEXT("\n· ");
+				Combined += RewardLine.ToString();
+			}
+			FullDescription = FText::FromString(Combined);
+		}
+		Text_QuestDescription->SetText(FullDescription);
 	}
 
 	if (Text_QuestState)
@@ -332,17 +353,26 @@ void UQuestTrackerWidget::ClearQuestDisplay()
 
 	if (Text_QuestTitle)
 	{
-		Text_QuestTitle->SetText(FText::GetEmpty());
+		Text_QuestTitle->SetText(bJournalPreviewMode
+			? FText::FromString(TEXT("暂无选中任务"))
+			: FText::GetEmpty());
 	}
 
 	if (Text_QuestDescription)
 	{
-		Text_QuestDescription->SetText(FText::GetEmpty());
+		Text_QuestDescription->SetText(bJournalPreviewMode
+			? FText::FromString(TEXT("当前没有可预览的任务。与场景中的 NPC 对话接取任务后，可在此查看详情与进度。"))
+			: FText::GetEmpty());
 	}
 
 	if (Text_QuestState)
 	{
 		Text_QuestState->SetText(FText::GetEmpty());
+	}
+
+	if (Text_TrackQuestLabel)
+	{
+		Text_TrackQuestLabel->SetText(FText::FromString(TEXT("追踪任务")));
 	}
 
 	// 折叠全部池化目标行以保留对象池，避免下次显示再重新分配 Widget。

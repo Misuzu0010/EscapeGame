@@ -123,6 +123,9 @@ private:
 	/** 独立的角色属性菜单入口。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> EquipmentMenuButton;
+	/** 独立的任务日志菜单入口。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> QuestJournalMenuButton;
 	/** 筛选结果为空时的提示。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> EmptyText;
@@ -195,6 +198,7 @@ private:
 	UFUNCTION() void HandleMiscClicked();
 	UFUNCTION() void HandleCloseButtonClicked();
 	UFUNCTION() void HandleAttributesClicked();
+	UFUNCTION() void HandleQuestJournalClicked();
 	UFUNCTION() void HandleSortClicked();
 	UFUNCTION() void HandleSplitClicked();
 	UFUNCTION() void HandleDiscardClicked();

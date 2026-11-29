@@ -43,6 +43,29 @@ void UDialogueOptionWidget::InitializeOption(const FGameplayTag& InOptionID, con
 	{
 		OptionTextBlock->SetText(InOptionText);
 	}
+
+	SetOptionEnabled(true, FText::GetEmpty());
+}
+
+void UDialogueOptionWidget::SetOptionEnabled(bool bInEnabled, const FText& InUnavailableHint)
+{
+	if (OptionButton)
+	{
+		OptionButton->SetIsEnabled(bInEnabled);
+		OptionButton->SetToolTipText(bInEnabled ? FText::GetEmpty() : InUnavailableHint);
+	}
+
+	SetToolTipText(bInEnabled ? FText::GetEmpty() : InUnavailableHint);
+	SetRenderOpacity(bInEnabled ? 1.0f : 0.55f);
+
+	if (!bInEnabled && OptionTextBlock && !InUnavailableHint.IsEmpty())
+	{
+		const FText BaseText = OptionTextBlock->GetText();
+		OptionTextBlock->SetText(FText::Format(
+			FText::FromString(TEXT("{0}（{1}）")),
+			BaseText,
+			InUnavailableHint));
+	}
 }
 
 void UDialogueOptionWidget::HandleButtonClicked()

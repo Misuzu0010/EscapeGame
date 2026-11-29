@@ -106,7 +106,7 @@ void UEscapeAttributeSet::PostAttributeChange(const FGameplayAttribute& Attribut
 		return;
 	}
 
-	// 4. 架势与最大架势变化：无论通过 GE 还是直接 SetPosture/ApplyModToAttribute，均实时对齐 State.Status.Executable。
+	// 4. 架势与最大架势变化：无论通过 GE 还是直接 SetPosture/ApplyModToAttribute，均实时对齐 State.Status.Executable 并广播 HUD。
 	if (Attribute == GetPostureAttribute() || Attribute == GetMaxPostureAttribute())
 	{
 		if (UAbilitySystemComponent* OwningASC = GetOwningAbilitySystemComponent())
@@ -114,6 +114,7 @@ void UEscapeAttributeSet::PostAttributeChange(const FGameplayAttribute& Attribut
 			const int32 ExecutableTagCount = (GetPosture() <= 0.f && GetMaxPosture() > 0.f) ? 1 : 0;
 			OwningASC->SetLooseGameplayTagCount(EscapeGameplayTags::State_Status_Executable, ExecutableTagCount);
 		}
+		OnPostureChanged.Broadcast(GetPosture(), GetMaxPosture());
 	}
 }
 

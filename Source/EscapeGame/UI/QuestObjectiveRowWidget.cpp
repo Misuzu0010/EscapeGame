@@ -10,8 +10,14 @@ void UQuestObjectiveRowWidget::SetObjectiveData(const FQuestObjectiveDisplayData
 {
 	if (Text_ObjectiveDescription)
 	{
-		Text_ObjectiveDescription->SetText(ObjectiveData.ObjectiveDisplayText);
+		const FText DisplayText = ObjectiveData.bOptional
+			? FText::Format(LOCTEXT("OptionalObjectiveFormat", "（可选）{0}"), ObjectiveData.ObjectiveDisplayText)
+			: ObjectiveData.ObjectiveDisplayText;
+		Text_ObjectiveDescription->SetText(DisplayText);
+		Text_ObjectiveDescription->SetToolTipText(ObjectiveData.HintText);
 	}
+
+	SetToolTipText(ObjectiveData.HintText);
 
 	if (Text_ObjectiveProgress)
 	{

@@ -130,6 +130,25 @@ struct ESCAPEGAME_API FConversationSession
 	EInterruptReason InterruptReason = EInterruptReason::LeaveRange;
 };
 
+// 单次对话会话中的历史发言记录条目，供对话界面历史按钮回看。
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FDialogueTranscriptEntry
+{
+	GENERATED_BODY()
+
+	// 发言人显示名称（已解析为可读名字，如 NPC DisplayName 或“我”）。
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue", meta = (DisplayName = "说话者名称"))
+	FText SpeakerName;
+
+	// 发言正文或玩家所选选项文本。
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue", meta = (DisplayName = "对白内容"))
+	FText ContentText;
+
+	// true：该条记录为玩家点击的对话选项；false：为节点对白。
+	UPROPERTY(BlueprintReadOnly, Category="Dialogue", meta = (DisplayName = "是否玩家选项"))
+	bool bIsPlayerChoice = false;
+};
+
 // 某段对话的长期运行时进度。
 USTRUCT(BlueprintType)
 struct ESCAPEGAME_API FDialogueRuntimeState

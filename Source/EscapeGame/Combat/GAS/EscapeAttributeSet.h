@@ -9,6 +9,7 @@
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeHealthChanged, float, CurrentHealth, float, MaxHealth);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnEscapeDeathRequested);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeStaminaChanged, float, CurrentStamina, float, MaxStamina);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapePostureChanged, float, CurrentPosture, float, MaxPosture);
 
 #define ESCAPE_ATTRIBUTE_ACCESSORS(ClassName, PropertyName) \
 	GAMEPLAYATTRIBUTE_PROPERTY_GETTER(ClassName, PropertyName) \
@@ -39,6 +40,10 @@ public:
 	/** GAS Stamina 变化事件，供 Dodge、技能和 HUD 使用。 */
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes", meta = (DisplayName = "耐力值变化事件"))
 	FOnEscapeStaminaChanged OnStaminaChanged;
+
+	/** GAS Posture 变化事件，供玩家/敌人 HUD 架势条使用。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes", meta = (DisplayName = "架势值变化事件"))
+	FOnEscapePostureChanged OnPostureChanged;
 
 	/** 当前生命值，归零表示角色进入死亡判定。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "当前生命值"))

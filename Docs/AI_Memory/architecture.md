@@ -23,8 +23,8 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 | 对象 | 持有或协调的内容 |
 | --- | --- |
-| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、以 `PlayerController` 为 `OwningObject` 创建 HUD 与组件聚合；将独立分键（含独立 `RollAction`/`IA_Roll`）/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
-| `AEscapeGamePlayerController` | 输入上下文、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托协调背包/属性/任务日志切换、被动受击/入战按中断策略自动中断对话与 UI |
+| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、快捷栏槽位选择（`SelectHotbarSlot`/`OnSelectedHotbarSlotChanged`，对应 `1–5` 键）、属性菜单输入（`AttributesAction`/`O` 键）与组件聚合；主 HUD 生命周期已移交 `AEscapeGamePlayerController::EnsureHUDForPawn`；将独立分键（含独立 `RollAction`/`IA_Roll`）/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
+| `AEscapeGamePlayerController` | 输入上下文、本地玩家唯一 `HUDWidgetInstance` 托管与换 Pawn 重绑、统一 `EscapeUIZOrder`（`MainHUD=0`/`GameplayMenu=20`/`Dialogue=30`/`DebugHUD=100`）、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托（含 `QuestJournalWidget::OnCloseRequested`）零闪屏互斥切换背包/属性/任务日志、按 `ActiveSession.bLockPlayer` 控制对话锁移动/显示鼠标、被动受击/入战按中断策略自动中断对话与 UI |
 | `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机及死亡清理 |
 | `AEscapeMeleeEnemyCharacter` | 普通持械敌人的武器/剑鞘装配和攻击中断清理 |
 | `UActionRequestComponent` | Layer 1 输入边沿、防连发屏蔽、带离散 TTL 过期裁剪（`MaxBufferHoldSeconds`，`MoveCancel` 持续摇杆豁免）的双门控预输入缓冲（`AllowLatch`/`AllowEmit`）、`Interact` 抑制与 AI 请求汇聚 |
@@ -51,9 +51,10 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
   → HUD 更新显示；角色执行死亡与 AI 清理
 ```
 
-- [EscapeAttributeSet.h](../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.h)：属性、访问器和变化事件；基础属性包含攻击、防御、暴击率和暴击伤害。
+- [EscapeAttributeSet.h](../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.h)：属性、访问器和变化事件（含 `OnHealthChanged`/`OnStaminaChanged`/`OnPostureChanged`/`OnDeathRequested`）；基础属性包含攻击、防御、暴击率和暴击伤害。
 - [SprintComponent.cpp](../../Source/EscapeGame/Character/Components/SprintComponent.cpp)：只缓存 GAS 对象引用，耐力查询和修改通过属性集/ASC。
-- [GameHUDWidget.h](../../Source/EscapeGame/UI/GameHUDWidget.h)：`InitializeGASWidget(AttributeSet, Inventory)`；销毁时解除订阅。
+- [GameHUDWidget.h](../../Source/EscapeGame/UI/GameHUDWidget.h)：`InitializeGASWidget(AttributeSet, Inventory)`、`BindInteractComponent(InteractComp)`、`BindHotbarCharacter(Character)`；绑定血/耐/架势条、底部 5 格快捷栏、右上角任务追踪及底部居中 `[E]` 交互提示，销毁时对称解除订阅。
+- [CharacterAttributesMenuWidget.h](../../Source/EscapeGame/UI/CharacterAttributesMenuWidget.h)：`InitializeForCharacter(Character)` 渲染独立 `ComputeCombatPower()` 战斗力与实时 GAS 属性，绑定主武器槽 `Slot_MainWeapon` 与其余 10 槽未开放占位提示，空白立绘 `Image_CharacterPortrait` 自动折叠。
 - [角色战斗属性默认值](../Reference/Guides/character_attribute_defaults.md)：角色蓝图中的初始值入口，以及详情面板与模块加载问题。
 
 攻击、防御、暴击等属性字段的存在不代表所有公式已经接入。具体效果以 `GameplayEffect` 与 Execution 实现为准。
@@ -121,8 +122,8 @@ Subsystem 状态变化
   → 对象池复用行控件（Collapsed / SelfHitTestInvisible）
 ```
 
-- [DialogueWidget.cpp](../../Source/EscapeGame/UI/DialogueWidget.cpp) / [DialogueOptionWidget.cpp](../../Source/EscapeGame/UI/DialogueOptionWidget.cpp)：弱引用持有 Subsystem，单次绑定按钮，接入 `OptionWidgetPool` 对象池、`OnDialogueNodeChanged`/`OnConversationEnded` 监听与 `NativeDestruct` 对称解绑，绑定可选 `Button_Skip`/`Image_SpeakerPortrait`/`Image_ContinueIndicator` 并支持无选项键盘推进。
-- [QuestJournalWidget.cpp](../../Source/EscapeGame/UI/QuestJournalWidget.cpp)：缓存任务快照、Dirty 刷新、池化复用 `QuestRows`、恢复本地选择及右栏预览；追踪按钮调用 `SetTrackedQuest`。
+- [DialogueWidget.cpp](../../Source/EscapeGame/UI/DialogueWidget.cpp) / [DialogueOptionWidget.cpp](../../Source/EscapeGame/UI/DialogueOptionWidget.cpp)：弱引用持有 Subsystem，单次绑定按钮，接入 `OptionWidgetPool` 对象池、`OnDialogueNodeChanged`/`OnConversationEnded` 监听与 `NativeDestruct` 对称解绑；通过 `GetDisplayOptions()` 支持灰显不可选选项与 `FailureHint`、通过 `ResolveSpeakerDisplayName()` 渲染可读说话人名、绑定 `Button_History` 运行时可滚动对话记录浮层、`Button_Skip`/`Image_SpeakerPortrait`/`Image_ContinueIndicator`、`NativeOnPreviewKeyDown` 键盘焦点恢复与无选项点击推进。
+- [QuestJournalWidget.cpp](../../Source/EscapeGame/UI/QuestJournalWidget.cpp)：缓存任务快照、Dirty 刷新、池化复用 `QuestRows`（含 `★ ` 追踪标记）、恢复本地选择、空状态提示及右栏预览（含奖励摘要）；`Button_CloseJournal` 在 C++ 绑定并广播 `OnCloseRequested` 交由控制器收口，追踪按钮在 `SetTrackedQuest` / `ClearTrackedQuest` 间切换。
 - [QuestTrackerWidget.h](../../Source/EscapeGame/UI/QuestTrackerWidget.h)：HUD 自动追踪模式下按 `ChangedQuestID` 过滤无关任务刷新、接入 `ObjectiveRowPool` 池化复用目标行，并与 Journal 手动预览保持边界。
 - [QuestListRowWidget.h](../../Source/EscapeGame/UI/QuestListRowWidget.h) / [QuestObjectiveRowWidget.h](../../Source/EscapeGame/UI/QuestObjectiveRowWidget.h)：直接依赖轻量头 `EscapeQuestTypes.h`，共享 `EscapeQuestText::GetQuestStateDisplayText`（统一 `ReadyToTurnIn` 为“可交付”）。
 
@@ -171,6 +172,6 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 - **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（`39.86s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界持续保持纯净。
 - **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`77/77` 全部通过（`0` 失败，`LOGCLASS_INIT_ISSUES=0`）**，含新增的 `BufferTTLAndAirborneJumpGate`（离散预输入 TTL 与滞空防落地二连跳）与 `PowerAttackPreemptionProtectionAndComboInputBool`（重击活跃期防轻击抢占、第四段默认禁循环及未开窗防吞键）。
 - **编辑器资产与契约巡检（`ue-mcp`）**：`/Game/ThirdPerson/Blueprints`（11/11）、`/Game/EditorTools`（2/2，已修复 `EUW_WeaponImporter` 失效 `BaseDamage` 引脚）、`/Game/UI`（185/185）与 `/Game/AI`（357/357）全量校验有效且零报错零警告；轻击 1–4 段与重击蒙太奇已按 60fps 骨骼采样校准 `BlendIn`、`ANS_ComboWindow` 与 `MoveCancel`；`BP_GA_LightCombo_Yuno` 已同步关闭 `bLoopLightCombo`。
-- **尚未覆盖边界**：上述 C++ 升级与蒙太奇/蓝图校准后，游戏内 PIE 实机战斗手感（轻击 1–4 段衔接、重击防抢占、滞空跳跃落地）以及 Boss 三阶段、处决配对、对话/任务/背包 UI 实机体验仍待用户按 `Alt+P` 现场验收。
+- **尚未覆盖边界**：本轮已完成 UI 拼接优化与后端接入收尾（`EscapeGameEditor` + `EscapeGame.exe` 双目标构建、`EscapeGame` `75/75` 无头测试、`/Game/UI` `183/183` + `/Game/ThirdPerson/Blueprints` `12/12` + `/Game/Input` `32/32` 资产校验、`dirtyPackageCount=0`，以及 `BattleScene` 下 HUD/快捷栏/背包/属性/任务日志/对话+历史浮层的实时 PIE 截图验收）；战斗手感（轻重击、翻滚、跳劈 `MoveCancel`）、Boss 三阶段（待填入 `BP_GA_BossAttack.AttackMontage`）、处决配对与防具/饰品 10 槽后端仍待后续实测与接入。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

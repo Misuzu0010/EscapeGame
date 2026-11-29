@@ -54,6 +54,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void SetTrackRequestEnabled(bool bEnabled);
 
+	/** 同时更新 Journal 预览模式下追踪按钮的启用态与文案（追踪任务 / 取消追踪）。 */
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	void SetTrackButtonState(bool bEnabled, bool bIsCurrentlyTracked);
+
 	/** Journal 监听此事件，并用自己的 SelectedQuestID 形成完整追踪请求。 */
 	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务请求事件"))
 	FOnTrackQuestRequested OnTrackQuestRequested;
@@ -93,6 +97,10 @@ protected:
 	 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UButton> Button_TrackQuest;
+
+	/** 追踪按钮上的文案文本块；用于同步切换“追踪任务 / 取消追踪”。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> Text_TrackQuestLabel;
 
 	/** 动态目标行使用的 WBP 类，应在 WBP_QuestTracker Class Defaults 中配置。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务目标行控件类"))

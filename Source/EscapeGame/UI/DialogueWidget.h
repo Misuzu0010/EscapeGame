@@ -8,15 +8,17 @@
 #include "GameplayTagContainer.h"
 #include "DialogueWidget.generated.h"
 
+class UBorder;
 class UButton;
 class UDialogueQuestSubsystem;
 class UDialogueOptionWidget;
 class UImage;
+class UScrollBox;
 class UTextBlock;
 class UVerticalBox;
 
 // 主对话界面控件。
-// 弱持有 UDialogueQuestSubsystem，监听节点切换与会话结束，池化复用选项控件并支持无选项节点继续/跳过。
+// 弱持有 UDialogueQuestSubsystem，监听节点切换与会话结束，池化复用选项控件并支持历史回看、禁用提示与无选项继续/跳过。
 UCLASS()
 class ESCAPEGAME_API UDialogueWidget : public UUserWidget
 {
@@ -31,6 +33,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dialogue")
 	void RefreshFromDialogue();
 
+	// 开关当前会话的对白历史回看面板。
+	UFUNCTION(BlueprintCallable, Category = "Dialogue")
+	void ToggleHistoryOverlay();
+
 	// 供蓝图安全读取当前弱引用的对话子系统。
 	UFUNCTION(BlueprintPure, Category = "Dialogue")
 	UDialogueQuestSubsystem* GetDialogueSubsystem() const { return DialogueSubsystem.Get(); }
@@ -40,17 +46,20 @@ public:
 	void HandleDialogueOptionClicked(FGameplayTag OptionID);
 
 protected:
-	// 控件首次初始化时开启键盘焦点支持并单次绑定跳过按钮。
+	// 控件首次初始化时开启键盘焦点支持并单次绑定跳过/历史按钮。
 	virtual void NativeOnInitialized() override;
 
 	// 控件重新进入视口时幂等恢复按钮与池化选项委托，兼容 Controller 复用实例。
 	virtual void NativeConstruct() override;
 
-	// 控件移出视口或销毁时对称解绑子系统、跳过按钮及池内选项委托。
+	// 控件移出视口或销毁时对称解绑子系统、按钮及池内选项委托。
 	virtual void NativeDestruct() override;
 
-	// 支持 SpaceBar / Enter / Escape 推进无选项节点或触发可跳过关闭，避免对白卡死。
-	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	// 预览阶段拦截 SpaceBar / Enter / Escape，避免子按钮持有焦点导致快捷键失效。
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+
+	// 点击对白面板空白区可在无选项节点推进/关闭会话。
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 	// 动态选项列表容器，需与 WBP_Dialogue 契约保持一致。
 	UPROPERTY(meta = (BindWidget))
@@ -67,6 +76,10 @@ protected:
 	// 跳过/继续工具按钮，对接 WBP_Dialogue 既有控件。
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UButton> Button_Skip;
+
+	// 历史回看工具按钮，对接 WBP_Dialogue 既有控件。
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Button_History;
 
 	// 说话者头像图像控件，对接 WBP_Dialogue 既有控件。
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -93,6 +106,19 @@ private:
 	UFUNCTION()
 	void HandleSkipButtonClicked();
 
+	// 响应历史按钮点击：开关本场会话的滚动对白记录面板。
+	UFUNCTION()
+	void HandleHistoryButtonClicked();
+
+	// 响应历史弹窗内关闭按钮点击。
+	UFUNCTION()
+	void HandleCloseHistoryClicked();
+
+	// 按需构建并刷新历史回看浮层。
+	void EnsureHistoryOverlayBuilt();
+	void RefreshHistoryOverlay();
+	void SetHistoryOverlayVisible(bool bVisible);
+
 	// 对称解绑当前对话子系统的节点变化与会话结束委托。
 	void UnbindDialogueSubsystem();
 
@@ -105,4 +131,19 @@ private:
 	// 池化复用的对话选项控件列表，按需扩容，多余项折叠隐藏而非频繁销毁重建。
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDialogueOptionWidget>> OptionWidgetPool;
+
+	// 运行时按需构造的轻量对话历史回看浮层。
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> HistoryOverlayBorder;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> HistoryScrollBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> HistoryLinesBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> HistoryCloseButton;
+
+	bool bHistoryOverlayVisible = false;
 };

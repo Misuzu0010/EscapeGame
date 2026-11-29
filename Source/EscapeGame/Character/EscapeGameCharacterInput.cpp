@@ -69,12 +69,17 @@ void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 	Bind(InteractAction, ETriggerEvent::Canceled, &ThisClass::Input_InteractReleased);
 	// ToggleCameraAction（第一人称切换）已废弃，不再绑定输入。
 
-	// GameAndUI 下允许菜单自己的快捷键关闭已打开的界面。
-	if (InventoryAction && InteractComp)
-	{
-		Input->BindAction(InventoryAction, ETriggerEvent::Started, InteractComp, &UInteractComponent::RequestToggleInventory);
-	}
+	// GameAndUI 下允许菜单自己的快捷键关闭已打开的界面；直接转发兼顾延迟 Possess 与 InteractComp 委托。
+	Bind(InventoryAction, ETriggerEvent::Started, &ThisClass::Input_ToggleInventory);
 	Bind(QuestAction, ETriggerEvent::Started, &ThisClass::Input_ToggleQuestJournal);
+	Bind(AttributesAction, ETriggerEvent::Started, &ThisClass::Input_ToggleCharacterAttributes);
+
+	// 快捷栏 1~5 号槽位切换。
+	Bind(HotbarSlot1Action, ETriggerEvent::Started, &ThisClass::Input_SelectHotbarSlot1);
+	Bind(HotbarSlot2Action, ETriggerEvent::Started, &ThisClass::Input_SelectHotbarSlot2);
+	Bind(HotbarSlot3Action, ETriggerEvent::Started, &ThisClass::Input_SelectHotbarSlot3);
+	Bind(HotbarSlot4Action, ETriggerEvent::Started, &ThisClass::Input_SelectHotbarSlot4);
+	Bind(HotbarSlot5Action, ETriggerEvent::Started, &ThisClass::Input_SelectHotbarSlot5);
 }
 
 bool AEscapeGameCharacter::CanRouteGameplayInput() const
@@ -85,8 +90,10 @@ bool AEscapeGameCharacter::CanRouteGameplayInput() const
 
 bool AEscapeGameCharacter::CanRouteCombatInput() const
 {
+	const AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController());
 	if (!AbilitySystemComponent || !CombatArbiterComp || !ActionRequestComp ||
-		!CanRouteGameplayInput() || AbilitySystemComponent->IsExecutionLocked())
+		!CanRouteGameplayInput() || (PC && PC->IsDialogueBlockingCombat()) ||
+		AbilitySystemComponent->IsExecutionLocked())
 	{
 		return false;
 	}

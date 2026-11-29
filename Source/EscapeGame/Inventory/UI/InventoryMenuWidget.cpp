@@ -205,7 +205,13 @@ void UInventoryMenuWidget::BuildInteractionView()
 	SearchInput->SetRevertTextOnEscape(true);
 	Place(Canvas, SearchInput, FVector2D(1062.0f, 180.0f), FVector2D(309.0f, 40.0f));
 	SearchInput->OnTextChanged.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleSearchChanged);
-	if (UButton* FilterButton = Cast<UButton>(GetWidgetFromName(TEXT("ChooseButton"))))
+	UButton* FilterButton = Cast<UButton>(GetWidgetFromName(TEXT("ChooseButton")));
+	if (!FilterButton)
+	{
+		FilterButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ChooseButton"));
+		Place(Canvas, FilterButton, FVector2D(1378.0f, 179.0f), FVector2D(42.0f, 42.0f));
+	}
+	if (FilterButton)
 	{
 		FButtonStyle FilterStyle;
 		FilterStyle.Normal = InventoryWidgetStyle::TextureBrush(TEXT("search/T_filter_button"));
@@ -272,8 +278,10 @@ void UInventoryMenuWidget::BuildInteractionView()
 	Place(Canvas, CapacityBar, FVector2D(108.0f, 301.0f), FVector2D(158.0f, 8.0f));
 	UTextBlock* CapacityLabel = MakeText(WidgetTree, Canvas, TEXT("InventoryCapacityLabel"), FVector2D(151.0f, 354.0f), FVector2D(125.0f, 27.0f), 16);
 	CapacityLabel->SetText(FText::FromString(TEXT("背包格数")));
-	EquipmentMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryAttributesButton"), TEXT("角色属性"), FVector2D(99.0f, 637.0f), FVector2D(176.0f, 42.0f));
+	EquipmentMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryAttributesButton"), TEXT("角色属性 (O)"), FVector2D(99.0f, 637.0f), FVector2D(176.0f, 42.0f));
 	EquipmentMenuButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleAttributesClicked);
+	QuestJournalMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryQuestButton"), TEXT("任务日志 (J)"), FVector2D(99.0f, 687.0f), FVector2D(176.0f, 42.0f));
+	QuestJournalMenuButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleQuestJournalClicked);
 
 	// 图标由 ScaleBox 等比缩放，避免细长物品图被压成方形。
 	UScaleBox* IconScale = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("InventoryDetailIconScale"));
@@ -592,6 +600,19 @@ void UInventoryMenuWidget::HandleAttributesClicked()
 	}
 }
 
+void UInventoryMenuWidget::HandleQuestJournalClicked()
+{
+	if (OnRequestToggleQuestJournal.IsBound())
+	{
+		OnRequestToggleQuestJournal.Broadcast();
+		return;
+	}
+	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
+	{
+		Controller->ToggleQuestJournalUI();
+	}
+}
+
 void UInventoryMenuWidget::HandleSortClicked()
 {
 	bResetGridScroll = true;
@@ -701,8 +722,8 @@ void UInventoryMenuWidget::HandleUseClicked()
 		SetStatus(TEXT("当前状态不满足物品的使用条件。"));
 		return;
 	}
-	InventoryRef->UseItem(SelectedIndex);
-	SetStatus(TEXT("正在尝试使用物品。"));
+	const bool bStarted = InventoryRef->TryUseItem(SelectedIndex);
+	SetStatus(bStarted ? TEXT("已发起物品使用。") : TEXT("当前无法使用该物品：请检查状态、冷却或可用库存。"));
 }
 
 void UInventoryMenuWidget::HandleSplitClicked() { OpenAmountDialog(EInventoryPendingModalAction::Split); }
@@ -825,14 +846,13 @@ FReply UInventoryMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry,
 		if (Input && Character && Character->GetQuestInputAction()
 			&& Input->QueryKeysMappedToAction(Character->GetQuestInputAction()).Contains(InKeyEvent.GetKey()))
 		{
-			if (OnRequestToggleQuestJournal.IsBound())
-			{
-				OnRequestToggleQuestJournal.Broadcast();
-			}
-			else if (Controller)
-			{
-				Controller->ToggleQuestJournalUI();
-			}
+			HandleQuestJournalClicked();
+			return FReply::Handled();
+		}
+		if (Input && Character && Character->GetAttributesInputAction()
+			&& Input->QueryKeysMappedToAction(Character->GetAttributesInputAction()).Contains(InKeyEvent.GetKey()))
+		{
+			HandleAttributesClicked();
 			return FReply::Handled();
 		}
 	}

@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void SetSelected(bool bSelected);
 
+	/** 更新该行是否对应全局追踪任务的视觉标识（标题前显示 ★）。 */
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	void SetTracked(bool bInTracked);
+
 	/** 返回本行当前代表的任务 ID，供 Journal 按 ID 更新选中态，避免依赖数组索引对齐。 */
 	UFUNCTION(BlueprintPure, Category="Quest")
 	FGameplayTag GetQuestID() const { return CachedQuestID; }
@@ -77,6 +81,9 @@ protected:
 	void BP_ApplySelectedState(bool bSelected);
 
 private:
+	/** 按缓存标题与追踪状态刷新标题显示。 */
+	void RefreshTitleText();
+
 	/** Button_SelectQuest 的内部回调；验证 CachedQuestID 后再发出 OnQuestSelected。 */
 	UFUNCTION()
 	void HandleSelectQuestClicked();
@@ -86,4 +93,7 @@ private:
 	 * 点击事件只传递该 ID，不传递可能过期的 FQuestDisplayData 指针。
 	 */
 	FGameplayTag CachedQuestID;
+
+	FText CachedQuestTitle;
+	bool bCachedTracked = false;
 };

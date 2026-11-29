@@ -2,6 +2,7 @@
 
 #include "UI/GameHUDWidget.h"
 
+#include "Character/EscapeGameCharacter.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
@@ -9,6 +10,7 @@
 #include "Core/EscapeGame.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
 #include "Engine/GameInstance.h"
+#include "Interaction/InteractComponent.h"
 #include "Inventory/InventoryComponent.h"
 #include "UI/QuestTrackerWidget.h"
 
@@ -18,8 +20,18 @@ void UGameHUDWidget::UnbindAttributeSet()
 	{
 		PreviousAttributeSet->OnHealthChanged.RemoveDynamic(this, &UGameHUDWidget::OnGASHealthUpdate);
 		PreviousAttributeSet->OnStaminaChanged.RemoveDynamic(this, &UGameHUDWidget::OnGASStaminaUpdate);
+		PreviousAttributeSet->OnPostureChanged.RemoveDynamic(this, &UGameHUDWidget::OnGASPostureUpdate);
 	}
 	AttributeSetRef.Reset();
+}
+
+void UGameHUDWidget::UnbindInteractComponent()
+{
+	if (UInteractComponent* PreviousInteract = InteractCompRef.Get())
+	{
+		PreviousInteract->OnFocusedInteractableChanged.RemoveDynamic(this, &UGameHUDWidget::HandleFocusedInteractableChanged);
+	}
+	InteractCompRef.Reset();
 }
 
 void UGameHUDWidget::InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, UInventoryComponent* NewInventoryComp)
@@ -32,8 +44,10 @@ void UGameHUDWidget::InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, U
 		AttributeSetRef = NewAttributeSet;
 		NewAttributeSet->OnHealthChanged.AddUniqueDynamic(this, &UGameHUDWidget::OnGASHealthUpdate);
 		NewAttributeSet->OnStaminaChanged.AddUniqueDynamic(this, &UGameHUDWidget::OnGASStaminaUpdate);
+		NewAttributeSet->OnPostureChanged.AddUniqueDynamic(this, &UGameHUDWidget::OnGASPostureUpdate);
 		OnGASHealthUpdate(NewAttributeSet->GetHealth(), NewAttributeSet->GetMaxHealth());
 		OnGASStaminaUpdate(NewAttributeSet->GetStamina(), NewAttributeSet->GetMaxStamina());
+		OnGASPostureUpdate(NewAttributeSet->GetPosture(), NewAttributeSet->GetMaxPosture());
 	}
 	else
 	{
@@ -46,6 +60,29 @@ void UGameHUDWidget::InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, U
 	}
 
 	InitializeQuestTrackerForHUD();
+}
+
+void UGameHUDWidget::BindInteractComponent(UInteractComponent* NewInteractComp)
+{
+	UnbindInteractComponent();
+	InteractCompRef = NewInteractComp;
+	if (NewInteractComp)
+	{
+		NewInteractComp->OnFocusedInteractableChanged.AddUniqueDynamic(this, &UGameHUDWidget::HandleFocusedInteractableChanged);
+		HandleFocusedInteractableChanged(NewInteractComp->GetFocusedInteractableActor(), NewInteractComp->GetFocusedInteractPrompt());
+	}
+	else
+	{
+		HandleFocusedInteractableChanged(nullptr, FText::GetEmpty());
+	}
+}
+
+void UGameHUDWidget::BindHotbarCharacter(AEscapeGameCharacter* Character)
+{
+	if (HotbarWidget)
+	{
+		HotbarWidget->BindCharacter(Character);
+	}
 }
 
 void UGameHUDWidget::InitializeQuestTrackerForHUD()
@@ -110,6 +147,7 @@ void UGameHUDWidget::InitializeQuestTrackerForHUD()
 void UGameHUDWidget::NativeDestruct()
 {
 	UnbindAttributeSet();
+	UnbindInteractComponent();
 	Super::NativeDestruct();
 }
 
@@ -121,6 +159,40 @@ void UGameHUDWidget::OnGASHealthUpdate(float CurrentHealth, float MaxHealth)
 void UGameHUDWidget::OnGASStaminaUpdate(float CurrentStamina, float MaxStamina)
 {
 	OnStaminaUpdate(CurrentStamina, MaxStamina);
+}
+
+void UGameHUDWidget::OnGASPostureUpdate(float CurrentPosture, float MaxPosture)
+{
+	if (PostureProgressBar)
+	{
+		PostureProgressBar->SetPercent(MaxPosture > 0.0f ? FMath::Clamp(CurrentPosture / MaxPosture, 0.0f, 1.0f) : 0.0f);
+	}
+
+	if (PostureText)
+	{
+		const FString PostureStr = FString::Printf(TEXT("%.0f / %.0f"), CurrentPosture, MaxPosture);
+		PostureText->SetText(FText::FromString(PostureStr));
+	}
+}
+
+void UGameHUDWidget::HandleFocusedInteractableChanged(AActor* NewTarget, const FText& PromptText)
+{
+	const bool bShow = IsValid(NewTarget) && !PromptText.IsEmpty();
+	if (InteractPromptText)
+	{
+		InteractPromptText->SetText(bShow
+			? FText::Format(FText::FromString(TEXT("[E] {0}")), PromptText)
+			: FText::GetEmpty());
+	}
+
+	if (InteractPromptContainer)
+	{
+		InteractPromptContainer->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	else if (InteractPromptText)
+	{
+		InteractPromptText->SetVisibility(bShow ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 }
 
 void UGameHUDWidget::OnHealthUpdate(float CurrentHealth, float MaxHealth)

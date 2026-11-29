@@ -123,6 +123,45 @@ void UInventoryComponent::SwapSlots(int32 IndexA, int32 IndexB)
 	}
 }
 
+bool UInventoryComponent::MoveOrMergeSlot(int32 SourceIndex, int32 TargetIndex)
+{
+	if (!Items.IsValidIndex(SourceIndex) || !Items.IsValidIndex(TargetIndex) || SourceIndex == TargetIndex)
+	{
+		return false;
+	}
+
+	FItemStack& Source = Items[SourceIndex];
+	FItemStack& Target = Items[TargetIndex];
+	if (Source.IsValidStack() && Target.IsValidStack() && Source.ItemData.ID == Target.ItemData.ID)
+	{
+		const UItemDefinition* Logic = Target.ItemData.ItemLogic;
+		const bool bStackable = IsValid(Logic) ? Logic->bStackable : true;
+		const int32 MaxStack = IsValid(Logic) ? FMath::Max(1, Logic->MaxStackCount) : 99;
+		if (bStackable && Target.Count < MaxStack)
+		{
+			const int32 Transfer = FMath::Min(Source.Count, MaxStack - Target.Count);
+			if (Transfer > 0)
+			{
+				Target.Count += Transfer;
+				Target.bMarked = Target.bMarked || Source.bMarked;
+				Source.Count -= Transfer;
+				if (Source.Count <= 0)
+				{
+					Source = FItemStack();
+				}
+				if (OnInventoryUpdated.IsBound())
+				{
+					OnInventoryUpdated.Broadcast();
+				}
+				return true;
+			}
+		}
+	}
+
+	SwapSlots(SourceIndex, TargetIndex);
+	return true;
+}
+
 bool UInventoryComponent::CanSplitStack(int32 SlotIndex) const
 {
 	return Items.IsValidIndex(SlotIndex)
@@ -279,17 +318,22 @@ void UInventoryComponent::RemoveItem(const FItemData& InItemData, int32 InCount)
 
 void UInventoryComponent::UseItem(int32 SlotIndex)
 {
+	TryUseItem(SlotIndex);
+}
+
+bool UInventoryComponent::TryUseItem(int32 SlotIndex)
+{
 	if (!Items.IsValidIndex(SlotIndex))
 	{
 		UE_LOG(LogEscapeInventory, Warning, TEXT("使用物品失败：无效的背包槽位索引 Slot=%d。"), SlotIndex);
-		return;
+		return false;
 	}
 
 	const FItemStack& ItemStack = Items[SlotIndex];
 	if (ItemStack.IsEmpty())
 	{
 		UE_LOG(LogEscapeInventory, Verbose, TEXT("使用物品跳过：背包槽位 Slot=%d 为空。"), SlotIndex);
-		return;
+		return false;
 	}
 
 	UItemDefinition* LogicAsset = ItemStack.ItemData.ItemLogic;
@@ -297,19 +341,17 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 	{
 		UE_LOG(LogEscapeInventory, Warning, TEXT("使用物品失败：Slot=%d, ItemID=%s 未配置有效的 ItemLogic。"),
 			SlotIndex, *ItemStack.ItemData.ID.ToString());
-		return;
+		return false;
 	}
 
 	if (ItemStack.ItemData.ItemType == EItemType::Consumable)
 	{
-		StartConsumableUse(SlotIndex);
-		return;
+		return StartConsumableUse(SlotIndex);
 	}
 
 	if (ItemStack.ItemData.ItemType == EItemType::BuffItem || LogicAsset->IsA<UItemAction_Boosting>())
 	{
-		StartBuffItemUse(SlotIndex);
-		return;
+		return StartBuffItemUse(SlotIndex);
 	}
 
 	const FName ItemId = ItemStack.ItemData.ID;
@@ -317,7 +359,7 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 	{
 		UE_LOG(LogEscapeInventory, Warning, TEXT("使用物品被拒绝：Slot=%d, ItemID=%s 的全部数量均已被预留。"),
 			SlotIndex, *ItemId.ToString());
-		return;
+		return false;
 	}
 
 	AActor* OwnerActor = GetOwner();
@@ -325,7 +367,7 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 	{
 		UE_LOG(LogEscapeInventory, Verbose, TEXT("使用物品被条件门禁拒绝：Slot=%d, ItemID=%s, LogicAsset=%s。"),
 			SlotIndex, *ItemId.ToString(), *GetNameSafe(LogicAsset));
-		return;
+		return false;
 	}
 
 	const bool bUsedSuccessfully = LogicAsset->OnUse(OwnerActor);
@@ -339,22 +381,26 @@ void UInventoryComponent::UseItem(int32 SlotIndex)
 			{
 				OnInventoryUpdated.Broadcast();
 			}
+			return true;
 		}
 		else
 		{
 			UE_LOG(LogEscapeInventory, Error, TEXT("同步物品使用后扣减失败：Slot=%d, ItemID=%s。"),
 				SlotIndex, *ItemId.ToString());
+			return false;
 		}
 	}
 	else if (!bUsedSuccessfully)
 	{
 		UE_LOG(LogEscapeInventory, Warning, TEXT("使用物品失败：Slot=%d, ItemID=%s, LogicAsset=%s 返回 false。"),
 			SlotIndex, *ItemId.ToString(), *GetNameSafe(LogicAsset));
+		return false;
 	}
 	else
 	{
 		UE_LOG(LogEscapeInventory, Log, TEXT("物品使用成功但未消耗：Slot=%d, ItemID=%s。"),
 			SlotIndex, *ItemId.ToString());
+		return true;
 	}
 }
 

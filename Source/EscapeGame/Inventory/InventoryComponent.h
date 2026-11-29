@@ -63,6 +63,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void UseItem(int32 SlotIndex);
 
+	/** 尝试使用指定槽位物品并返回是否成功发起/完成使用，供背包 UI 输出精确反馈。 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool TryUseItem(int32 SlotIndex);
+
 	/**
 	 * 为异步蒙太奇物品（如 Consumable / BuffItem）创建带未预留库存与 CanUse 校验的预留事务。
 	 * 供主仓异步能力对接使用，防止单份物品在动画播放期间被重复触发或丢弃。
@@ -88,6 +92,10 @@ public:
 	/** 原地交换两个合法槽位的堆叠数据并通知 UI 刷新。 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void SwapSlots(int32 IndexA, int32 IndexB);
+
+	/** 拖拽落槽辅助：若两槽为同种可堆叠物品且目标未满则优先合并堆叠，否则原地交换。 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool MoveOrMergeSlot(int32 SourceIndex, int32 TargetIndex);
 
 	/** 查询当前堆叠能否拆分；不改变物品数量或动作预留。 */
 	UFUNCTION(BlueprintPure, Category = "Inventory")

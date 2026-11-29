@@ -17,6 +17,34 @@ void UInventoryHotbarWidget::ReleaseSlateResources(bool bReleaseChildren)
 	Super::ReleaseSlateResources(bReleaseChildren);
 }
 
+void UInventoryHotbarWidget::UnbindCharacter()
+{
+	if (AEscapeGameCharacter* PreviousCharacter = BoundCharacterRef.Get())
+	{
+		PreviousCharacter->OnSelectedHotbarSlotChanged.RemoveDynamic(this, &UInventoryHotbarWidget::HandleCharacterHotbarSlotChanged);
+	}
+	BoundCharacterRef.Reset();
+}
+
+void UInventoryHotbarWidget::BindCharacter(AEscapeGameCharacter* Character)
+{
+	if (BoundCharacterRef.Get() == Character && Character != nullptr)
+	{
+		SelectedSlotIndex = Character->CurrentSelectedSlotIndex;
+		UpdateSelectedSlotVisuals();
+		return;
+	}
+
+	UnbindCharacter();
+	BoundCharacterRef = Character;
+	if (Character)
+	{
+		Character->OnSelectedHotbarSlotChanged.AddUniqueDynamic(this, &UInventoryHotbarWidget::HandleCharacterHotbarSlotChanged);
+		SelectedSlotIndex = Character->CurrentSelectedSlotIndex;
+	}
+	UpdateSelectedSlotVisuals();
+}
+
 void UInventoryHotbarWidget::InitializeHotbar(UInventoryComponent* InventoryComp)
 {
 	if (InventoryRef.IsValid())
@@ -27,6 +55,14 @@ void UInventoryHotbarWidget::InitializeHotbar(UInventoryComponent* InventoryComp
 	if (InventoryRef.IsValid())
 	{
 		InventoryRef->OnInventoryUpdated.AddUniqueDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
+		if (AEscapeGameCharacter* OwnerCharacter = Cast<AEscapeGameCharacter>(InventoryRef->GetOwner()))
+		{
+			BindCharacter(OwnerCharacter);
+		}
+	}
+	else if (AEscapeGameCharacter* PawnCharacter = Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
+	{
+		BindCharacter(PawnCharacter);
 	}
 	RefreshHotbar();
 }
@@ -39,11 +75,23 @@ void UInventoryHotbarWidget::NativeConstruct()
 	{
 		InventoryRef->OnInventoryUpdated.AddUniqueDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
 	}
+	if (!BoundCharacterRef.IsValid())
+	{
+		if (AEscapeGameCharacter* PawnCharacter = Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
+		{
+			BindCharacter(PawnCharacter);
+		}
+	}
+	else
+	{
+		BoundCharacterRef->OnSelectedHotbarSlotChanged.AddUniqueDynamic(this, &UInventoryHotbarWidget::HandleCharacterHotbarSlotChanged);
+	}
 	RefreshHotbar();
 }
 
 void UInventoryHotbarWidget::NativeDestruct()
 {
+	UnbindCharacter();
 	if (InventoryRef.IsValid())
 	{
 		InventoryRef->OnInventoryUpdated.RemoveDynamic(this, &UInventoryHotbarWidget::RefreshHotbar);
@@ -61,7 +109,9 @@ void UInventoryHotbarWidget::RefreshHotbar()
 	const int32 Count = FMath::Max(0, NumSlot);
 	SlotPool.Resize(HotbarGrid, SlotWidgetClass, Count);
 	const auto& CachedSlots = SlotPool.GetActiveSlots();
-	if (const AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
+	if (const AEscapeGameCharacter* Character = BoundCharacterRef.IsValid()
+		? BoundCharacterRef.Get()
+		: Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
 	{
 		SelectedSlotIndex = Character->CurrentSelectedSlotIndex;
 	}
@@ -80,16 +130,29 @@ void UInventoryHotbarWidget::RefreshHotbar()
 	}
 }
 
-void UInventoryHotbarWidget::HandleSlotSelected(int32 SlotIndex)
+void UInventoryHotbarWidget::UpdateSelectedSlotVisuals()
 {
-	SelectedSlotIndex = SlotIndex;
-	if (AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
-	{
-		Character->CurrentSelectedSlotIndex = SlotIndex;
-	}
 	const auto& CachedSlots = SlotPool.GetActiveSlots();
 	for (int32 Index = 0; Index < CachedSlots.Num(); ++Index)
 	{
 		CachedSlots[Index]->SetSelected(Index == SelectedSlotIndex);
 	}
+}
+
+void UInventoryHotbarWidget::HandleCharacterHotbarSlotChanged(int32 NewSlotIndex)
+{
+	SelectedSlotIndex = NewSlotIndex;
+	UpdateSelectedSlotVisuals();
+}
+
+void UInventoryHotbarWidget::HandleSlotSelected(int32 SlotIndex)
+{
+	SelectedSlotIndex = SlotIndex;
+	if (AEscapeGameCharacter* Character = BoundCharacterRef.IsValid()
+		? BoundCharacterRef.Get()
+		: Cast<AEscapeGameCharacter>(GetOwningPlayerPawn()))
+	{
+		Character->SelectHotbarSlot(SlotIndex);
+	}
+	UpdateSelectedSlotVisuals();
 }

@@ -8,9 +8,11 @@
 
 #include "QuestJournalWidget.generated.h"
 
+class UButton;
 class UDialogueQuestSubsystem;
 class UQuestListRowWidget;
 class UQuestTrackerWidget;
+class UTextBlock;
 class UVerticalBox;
 
 /**
@@ -18,6 +20,9 @@ class UVerticalBox;
  * 这里只传递稳定的 QuestID，不传 Widget 或运行时状态指针，避免 UI 与规则层相互持有。
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuestJournalTrackRequested, FGameplayTag, QuestID);
+
+/** Journal 关闭按钮或 Esc 快捷键触发时广播，由 PlayerController 统一管理隐藏与输入模式切换。 */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnQuestJournalCloseRequested);
 
 UCLASS()
 class ESCAPEGAME_API UQuestJournalWidget : public UUserWidget
@@ -58,9 +63,29 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务请求事件"))
 	FOnQuestJournalTrackRequested OnTrackQuestRequested;
 
+	/** Journal 关闭请求事件；由 PlayerController 接管隐藏与输入模式切换，避免蓝图绕过状态机。 */
+	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "关闭任务日志事件"))
+	FOnQuestJournalCloseRequested OnCloseRequested;
+
 protected:
-	/** Widget 真正退出生命周期时解绑子系统、右栏 Tracker 及池内所有任务行委托。 */
+	/** 首次初始化时开启键盘焦点并绑定关闭按钮。 */
+	virtual void NativeOnInitialized() override;
+
+	/** 进入视口时幂等恢复关闭按钮绑定。 */
+	virtual void NativeConstruct() override;
+
+	/** Widget 真正退出生命周期时解绑子系统、右栏 Tracker、关闭按钮及池内所有任务行委托。 */
 	virtual void NativeDestruct() override;
+
+	/** 支持 Esc / 任务快捷键关闭，以及背包/属性快捷键无缝切页。 */
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+
+	/** WBP_QuestJournal 关闭按钮，统一由 C++ 转发给 Controller 关闭。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> Button_CloseJournal;
 
 	/**
 	 * WBP_QuestJournal 左栏中的动态任务容器。
@@ -84,9 +109,17 @@ protected:
 	TSubclassOf<UQuestListRowWidget> QuestRowClass;
 
 private:
+	/** 响应关闭按钮或 Esc 键，通过 OnCloseRequested 交还控制器。 */
+	UFUNCTION()
+	void HandleCloseButtonClicked();
+
 	/** Subsystem 告知某项任务状态变化；打开时立即刷新，关闭时只设置 Dirty。 */
 	UFUNCTION()
 	void HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID);
+
+	/** Subsystem 告知全局追踪任务变化；同步刷新左栏追踪星标与右栏按钮文案。 */
+	UFUNCTION()
+	void HandleTrackedQuestChanged(FGameplayTag NewTrackedQuestID);
 
 	/** 接收某个动态任务行的点击结果，并把该 QuestID 设为 Journal 当前预览选择。 */
 	UFUNCTION()
@@ -95,6 +128,9 @@ private:
 	/** 接收右栏 Tracker 的按钮请求，并把当前 SelectedQuestID 通过公共委托交给规则层。 */
 	UFUNCTION()
 	void HandleTrackQuestRequested();
+
+	/** 按需更新左栏空列表提示文案显隐。 */
+	void UpdateEmptyListIndicator(bool bShowEmpty);
 
 	/** 从当前 Subsystem 解绑任务变化事件，并清空弱引用。 */
 	void UnbindQuestSubsystem();
@@ -123,6 +159,10 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UQuestListRowWidget>> QuestRows;
+
+	/** 列表为空时展示在 VerticalBox_QuestList 内的提示文案。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> EmptyListText;
 
 	/**
 	 * 当前所有可见任务行的显示快照缓存（仅包含本轮可见任务）。
