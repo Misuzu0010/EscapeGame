@@ -12,9 +12,7 @@
  */
 class UProgressBar;
 class UTextBlock;
-class UAttributeComponent;
 class UInventoryComponent;
-class USprintComponent;
 class UEscapeAttributeSet;
 class UQuestTrackerWidget;
 
@@ -23,18 +21,11 @@ class ESCAPEGAME_API UGameHUDWidget : public UUserWidget
 {
 	GENERATED_BODY()
 public:
-	UFUNCTION(BlueprintCallable,Category="UI")
-	void InitializeWidget(UAttributeComponent* NewAttributeComp,USprintComponent*NewSprintComponent,UInventoryComponent*NewInventoryComp);
-
-	/** 使用 GAS AttributeSet 初始化 HUD，作为玩家战斗迁移后的正式入口。 */
+	/** HUD 只订阅角色的 GAS 属性集，背包引用仅用于初始化快捷栏。 */
 	UFUNCTION(BlueprintCallable, Category = "UI")
-	void InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, USprintComponent* NewSprintComponent, UInventoryComponent* NewInventoryComp);
-
-
-
-
+	void InitializeGASWidget(UEscapeAttributeSet* NewAttributeSet, UInventoryComponent* NewInventoryComp);
 protected:
-	/** Widget 销毁时解除旧属性、GAS 属性和冲刺组件的动态委托。 */
+	/** Widget 销毁时解除 GAS 属性的动态委托。 */
 	virtual void NativeDestruct() override;
 
 	//变量名称必须要和UI设计器中的控件名称一致
@@ -49,9 +40,11 @@ protected:
 	UPROPERTY(meta=(BindWidget))
 	UProgressBar* StaminaProgressBar;
 
+	/** 显示当前耐力与最大耐力的文本。 */
 	UPROPERTY(meta=(BindWidget))
 	UTextBlock* StaminaText;
 
+	/** 显示背包快捷物品的控件。 */
 	UPROPERTY(meta=(BindWidget))
 	UInventoryHotbarWidget* HotbarWidget;
 
@@ -78,10 +71,7 @@ private:
 	UFUNCTION()
 	void OnGASStaminaUpdate(float CurrentStamina, float MaxStamina);
 
-	TWeakObjectPtr<UAttributeComponent>AttributeCompRef;
 	/** 当前 HUD 订阅的 GAS 属性集合弱引用，用于销毁时解绑。 */
 	TWeakObjectPtr<UEscapeAttributeSet> AttributeSetRef;
-	/** 当前 HUD 订阅的冲刺组件弱引用，用于销毁时解绑兼容委托。 */
-	TWeakObjectPtr<USprintComponent> SprintComponentRef;
 	
 };

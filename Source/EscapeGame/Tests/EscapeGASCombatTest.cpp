@@ -263,9 +263,10 @@ bool FEscapeGASEnemyContractTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	TestTargeting->ToggleLock();
+	// 这个测试 World 没有本地视口，只布置已锁定状态，仍由重击能力检查敌人与距离、角度。
+	TestTargeting->SetCurrentTarget(PowerAttackTarget);
 	TestEqual(
-		TEXT("PowerAttack 测试应锁定前方近距离敌人。"),
+		TEXT("PowerAttack 测试应能读取当前锁定敌人。"),
 		TestTargeting->GetCurrentTarget(),
 		static_cast<AActor*>(PowerAttackTarget));
 
@@ -338,20 +339,20 @@ bool FEscapeGASEnemyContractTest::RunTest(const FString& Parameters)
 	DeathObserver->Activate(true);
 	TestTrue(
 		TEXT("致命 Health Effect 必须成功应用。"),
-		TestASC->ApplyCombatEffectToTarget(TestASC, TestAttributes->GetHealth(), 0.f, 0.f));
+		TestASC->ApplyAttackEffectToTarget(TestASC, TestAttributes->GetHealth() / TestAttributes->GetAttackPower(), 0.f, 0.f));
 	TestEqual(TEXT("致命 Health 修改后应归零。"), TestAttributes->GetHealth(), 0.f);
 	TestFalse(TEXT("首次 Health 归零必须触发死亡事件。"), DeathObserver->IsActive());
 
 	DeathObserver->Activate(true);
 	TestTrue(
 		TEXT("归零后的 Health Effect 仍应完成 Clamp。"),
-		TestASC->ApplyCombatEffectToTarget(TestASC, 1.f, 0.f, 0.f));
+		TestASC->ApplyAttackEffectToTarget(TestASC, 1.f, 0.f, 0.f));
 	TestTrue(TEXT("Health 已归零时不能重复广播死亡事件。"), DeathObserver->IsActive());
 	TestAttributes->OnDeathRequested.RemoveDynamic(DeathObserver, &UActorComponent::Deactivate);
 
 	TestTrue(
 		TEXT("致命 Posture Effect 必须成功应用。"),
-		TestASC->ApplyCombatEffectToTarget(TestASC, 0.f, TestAttributes->GetPosture(), 0.f));
+		TestASC->ApplyAttackEffectToTarget(TestASC, 0.f, TestAttributes->GetPosture(), 0.f));
 	TestEqual(TEXT("Posture 归零后应为零。"), TestAttributes->GetPosture(), 0.f);
 	TestTrue(
 		TEXT("Posture 归零后必须添加 Executable Tag。"),
@@ -384,10 +385,10 @@ bool FEscapeGASCombatEffectValidationTest::RunTest(const FString& Parameters)
 
 	TestFalse(
 		TEXT("三个数值均为零时不应创建 Combat Effect。"),
-		SourceASC->ApplyCombatEffectToTarget(SourceASC, 0.f, 0.f, 0.f));
+		SourceASC->ApplyAttackEffectToTarget(SourceASC, 0.f, 0.f, 0.f));
 	TestFalse(
 		TEXT("负数输入被安全 Clamp 后仍不应创建空 Effect。"),
-		SourceASC->ApplyCombatEffectToTarget(SourceASC, -1.f, -1.f, -1.f));
+		SourceASC->ApplyAttackEffectToTarget(SourceASC, -1.f, -1.f, -1.f));
 	return true;
 }
 

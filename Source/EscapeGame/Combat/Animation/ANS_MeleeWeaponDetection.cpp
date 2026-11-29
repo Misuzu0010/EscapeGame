@@ -2,8 +2,10 @@
 
 #include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
+#include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/EscapeGameplayTags.h"
 
 namespace
 {
@@ -15,22 +17,43 @@ namespace
 		return Context ? Context->MontageInstanceID : INDEX_NONE;
 	}
 
-	/** 仅在有效 Montage 上向角色 ASC 转发窗口事件。 */
+	/** 仅在有效 Montage 上向 CombatWindowComponent 心跳托管（降级回 ASC）转发检测窗口事件。 */
 	void DispatchWindow(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
-		int32 MontageInstanceId, bool bBegin)
+		int32 MontageInstanceId, bool bBeginOrPulse, bool bIsBegin)
 	{
 		if (!IsValid(MeshComp) || !IsValid(MeshComp->GetOwner()) || !Animation || MontageInstanceId == INDEX_NONE)
 		{
 			return;
 		}
-		if (UEscapeAbilitySystemComponent* ASC =
-			MeshComp->GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>())
+
+		AActor* Owner = MeshComp->GetOwner();
+		if (UCombatWindowComponent* WindowComp = Owner->FindComponentByClass<UCombatWindowComponent>())
 		{
-			if (bBegin)
+			if (bBeginOrPulse)
+			{
+				WindowComp->PulseWindow(
+					EscapeGameplayTags::Window_Combat_MeleeDetection,
+					MontageInstanceId,
+					MeshComp,
+					Animation);
+			}
+			else
+			{
+				WindowComp->EndWindowExplicit(
+					EscapeGameplayTags::Window_Combat_MeleeDetection,
+					MontageInstanceId);
+			}
+			return;
+		}
+
+		if (UEscapeAbilitySystemComponent* ASC =
+			Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
+		{
+			if (bIsBegin)
 			{
 				ASC->NotifyMeleeDetectionBegin(MeshComp, Animation, MontageInstanceId);
 			}
-			else
+			else if (!bBeginOrPulse)
 			{
 				ASC->NotifyMeleeDetectionEnd(MeshComp, Animation, MontageInstanceId);
 			}
@@ -47,26 +70,38 @@ UANS_MeleeWeaponDetection::UANS_MeleeWeaponDetection()
 void UANS_MeleeWeaponDetection::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
-	DispatchWindow(MeshComp, Animation, GetMontageInstanceId(EventReference), true);
+	DispatchWindow(MeshComp, Animation, GetMontageInstanceId(EventReference), true, true);
+}
+
+void UANS_MeleeWeaponDetection::NotifyTick(USkeletalMeshComponent* MeshComp,
+	UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
+{
+	DispatchWindow(MeshComp, Animation, GetMontageInstanceId(EventReference), true, false);
 }
 
 void UANS_MeleeWeaponDetection::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	DispatchWindow(MeshComp, Animation, GetMontageInstanceId(EventReference), false);
+	DispatchWindow(MeshComp, Animation, GetMontageInstanceId(EventReference), false, false);
 }
 
 void UANS_MeleeWeaponDetection::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& BranchingPointPayload)
 {
 	// UE 默认实现转发给 NotifyBegin 时不会携带 Montage 实例上下文。
 	DispatchWindow(BranchingPointPayload.SkelMeshComponent, BranchingPointPayload.SequenceAsset,
-		BranchingPointPayload.MontageInstanceID, true);
+		BranchingPointPayload.MontageInstanceID, true, true);
+}
+
+void UANS_MeleeWeaponDetection::BranchingPointNotifyTick(FBranchingPointNotifyPayload& BranchingPointPayload, float FrameDeltaTime)
+{
+	DispatchWindow(BranchingPointPayload.SkelMeshComponent, BranchingPointPayload.SequenceAsset,
+		BranchingPointPayload.MontageInstanceID, true, false);
 }
 
 void UANS_MeleeWeaponDetection::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& BranchingPointPayload)
 {
 	DispatchWindow(BranchingPointPayload.SkelMeshComponent, BranchingPointPayload.SequenceAsset,
-		BranchingPointPayload.MontageInstanceID, false);
+		BranchingPointPayload.MontageInstanceID, false, false);
 }
 
 FString UANS_MeleeWeaponDetection::GetNotifyName_Implementation() const

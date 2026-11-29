@@ -40,17 +40,17 @@ public:
 	
 	// 对话运行时进度缓存。
 	// Key 是 DialogueID，Value 记录已看节点、已选选项、当前节点等。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "对话运行时状态表"))
 	TMap<FGameplayTag, FDialogueRuntimeState> DialogueRuntimeMap;
 
 	// 任务运行时进度缓存。
 	// Key 是 QuestID，Value 记录任务状态、目标进度和奖励领取情况。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务运行时状态表"))
 	TMap<FGameplayTag, FQuestRuntimeState> QuestRuntimeMap;
 
 	// 全局旗标缓存。
 	// 用于记录门、机关、剧情分支、Boss 状态等跨系统共享状态。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "全局旗标状态表"))
 	TMap<FGameplayTag, FGlobalFlagState> GlobalFlagMap;
 
 	// 已加载的对话资产缓存。
@@ -68,15 +68,15 @@ public:
 	TObjectPtr<UEscapeDialogueSaveGame> CurrentSaveGame;
 
 	// 存档槽名。例："DialogueQuestSlot"。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save", meta = (DisplayName = "存档槽名称"))
 	FString SaveSlotName;
 
 	// UE SaveGame 使用的用户索引。单机项目通常保持 0。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save", meta = (DisplayName = "用户索引"))
 	int32 UserIndex = 0;
 
 	// true：关键对话效果执行后允许自动保存。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Save", meta = (DisplayName = "启用自动存档"))
 	bool bAutoSaveEnabled = true;
 
 	// true：当前有对话 UI 或对话流程处于打开状态。
@@ -84,18 +84,18 @@ public:
 	bool bConversationOpen = false;
 	
 	// 对话成功开始时广播。Controller 用它来创建并显示对话 UI。
-	UPROPERTY(BlueprintAssignable, Category="Dialogue")
+	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "对话开始事件"))
 	FOnDialogueConversationStarted OnConversationStarted;
 
 	// 对话结束时广播。Controller 用它来关闭 UI 并恢复输入模式。
-	UPROPERTY(BlueprintAssignable, Category="Dialogue")
+	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "对话结束事件"))
 	FOnDialogueConversationEnded OnConversationEnded;
 	
-	UPROPERTY(BlueprintAssignable, Category="Dialogue")
+	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "任务运行时状态变化事件"))
 	FOnQuestRuntimeChanged OnQuestRuntimeChanged;
 
 	// 全局追踪任务 ID 改变时广播；HUD Tracker 用它重新查询显示快照，不与任务进度事件混用。
-	UPROPERTY(BlueprintAssignable, Category="Quest")
+	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务变化事件"))
 	FOnTrackedQuestChanged OnTrackedQuestChanged;
 
 	// 等待发放的奖励队列。

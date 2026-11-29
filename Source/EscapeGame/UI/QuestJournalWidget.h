@@ -53,7 +53,7 @@ public:
 	 * UI 层向外发送的追踪命令。
 	 * 规则层 SetTrackedQuest 由开发者实现后，应消费本事件并执行合法性校验；UI 不直接写 TrackedGameplayTag。
 	 */
-	UPROPERTY(BlueprintAssignable, Category="Quest")
+	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务请求事件"))
 	FOnQuestJournalTrackRequested OnTrackQuestRequested;
 
 protected:
@@ -78,7 +78,7 @@ protected:
 	 * 动态任务行使用的 Widget Blueprint 类，Class Defaults 中应配置为 WBP_QuestRow。
 	 * 使用 TSubclassOf 保证编辑器只能选择 UQuestListRowWidget 的派生类。
 	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务行控件类"))
 	TSubclassOf<UQuestListRowWidget> QuestRowClass;
 
 private:

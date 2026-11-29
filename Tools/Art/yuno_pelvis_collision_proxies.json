@@ -1,0 +1,160 @@
+{
+  "driver": "下半身",
+  "margin_cm": 0.35,
+  "shapes": [
+    {
+      "kind": "capsule",
+      "start": [
+        -8.0,
+        -5.8,
+        114.0
+      ],
+      "end": [
+        -8.0,
+        -5.8,
+        128.0
+      ],
+      "radius": 10.5,
+      "label": "右臀"
+    },
+    {
+      "kind": "capsule",
+      "start": [
+        8.0,
+        -5.8,
+        114.0
+      ],
+      "end": [
+        8.0,
+        -5.8,
+        128.0
+      ],
+      "radius": 10.5,
+      "label": "左臀"
+    },
+    {
+      "kind": "capsule",
+      "start": [
+        -5.0,
+        -1.5,
+        131.0
+      ],
+      "end": [
+        5.0,
+        -1.5,
+        131.0
+      ],
+      "radius": 9.0,
+      "label": "腰臀过渡"
+    },
+    {
+      "kind": "capsule",
+      "start": [
+        0.0,
+        -4.5,
+        116.0
+      ],
+      "end": [
+        0.0,
+        -4.5,
+        126.0
+      ],
+      "radius": 11.5,
+      "label": "骶骨与中央后臀"
+    },
+    {
+      "kind": "sphere",
+      "center": [
+        -12.0,
+        -0.5,
+        120.0
+      ],
+      "radius": 9.0,
+      "label": "右髋侧"
+    },
+    {
+      "kind": "sphere",
+      "center": [
+        12.0,
+        -0.5,
+        120.0
+      ],
+      "radius": 9.0,
+      "label": "左髋侧"
+    }
+  ],
+  "coverage": [
+    {
+      "height_cm": [
+        112,
+        118
+      ],
+      "samples": 342,
+      "old": {
+        "outside": 64,
+        "maxOutsideCm": 3.907
+      },
+      "new": {
+        "outside": 0,
+        "maxOutsideCm": 0.201
+      }
+    },
+    {
+      "height_cm": [
+        118,
+        124
+      ],
+      "samples": 196,
+      "old": {
+        "outside": 113,
+        "maxOutsideCm": 4.516
+      },
+      "new": {
+        "outside": 0,
+        "maxOutsideCm": 0.015
+      }
+    },
+    {
+      "height_cm": [
+        124,
+        130
+      ],
+      "samples": 254,
+      "old": {
+        "outside": 241,
+        "maxOutsideCm": 6.281
+      },
+      "new": {
+        "outside": 0,
+        "maxOutsideCm": -0.671
+      }
+    },
+    {
+      "height_cm": [
+        130,
+        136
+      ],
+      "samples": 250,
+      "old": {
+        "outside": 250,
+        "maxOutsideCm": 10.154
+      },
+      "new": {
+        "outside": 0,
+        "maxOutsideCm": -1.283
+      }
+    }
+  ],
+  "说明": {
+    "driver": "全部臀部代理绑定的骨盆骨，避免随单侧大腿摆动",
+    "margin_cm": "骨点接触包络相对拟合形状的余量",
+    "shapes": "组件参考空间的臀部形状",
+    "radius": "参考身体包络半径；写入时减去节点骨点半径以避免重复膨胀",
+    "kind": "形状类型",
+    "start": "胶囊第一个球心",
+    "end": "胶囊第二个球心",
+    "center": "球体中心",
+    "label": "中文部位",
+    "coverage": "参考后侧皮肤及短裙采样的形状覆盖情况，不能代替运行验证"
+  }
+}

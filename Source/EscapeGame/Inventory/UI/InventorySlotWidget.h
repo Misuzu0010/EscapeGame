@@ -38,7 +38,7 @@ public:
 	void SetShortcutNumber(int32 Number);
 
 	/** 菜单监听此事件更新详情，格子不直接持有菜单。 */
-	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	UPROPERTY(BlueprintAssignable, Category = "Inventory", meta = (DisplayName = "格子选中事件"))
 	FOnInventorySlotSelected OnSlotSelected;
 
 protected:
@@ -55,7 +55,7 @@ protected:
 	TObjectPtr<UButton> SlotButton;
 
 	/** 对应组件的真实槽位，不使用排序后的显示下标。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (DisplayName = "背包槽位索引"))
 	int32 SlotIndex = INDEX_NONE;
 
 	/** 当前显示快照。 */
@@ -63,11 +63,11 @@ protected:
 	FItemStack CurrentItem;
 
 	/** 所属背包组件弱引用。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (DisplayName = "所属背包组件"))
 	TWeakObjectPtr<UInventoryComponent> OwnerComponent;
 
 	/** 可选的自定义提示控件；缺省时使用文字提示。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Tooltip")
+	UPROPERTY(EditDefaultsOnly, Category = "Tooltip", meta = (DisplayName = "物品提示控件类"))
 	TSubclassOf<UItemToolTipWidget> TooltipClass;
 
 	virtual void NativeOnInitialized() override;

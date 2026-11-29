@@ -27,7 +27,7 @@ public:
 	void HandleDialogueOptionClicked(FGameplayTag OptionID);
 
 protected:
-	UPROPERTY(BlueprintReadOnly, Category = "Dialogue")
+	UPROPERTY(BlueprintReadOnly, Category = "Dialogue", meta = (DisplayName = "对话任务子系统"))
 	TObjectPtr<UDialogueQuestSubsystem> DialogueSubsystem;
 	
 	UPROPERTY(meta = (BindWidget))
@@ -39,7 +39,7 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock> SpeakerContextTextBlock;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dialogue")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dialogue", meta = (DisplayName = "对话选项控件类"))
 	TSubclassOf<UDialogueOptionWidget> OptionWidgetClass;
 	
 	

@@ -30,6 +30,12 @@ namespace EscapeGameplayTags
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_State_Dodging);
     // 翻滚能力存续期间持有，用于禁止起跳；结束或中断时由 GAS 自动移除。
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_State_Rolling);
+    // 弹反动作存续期间持有，用于状态互斥与输入阻断。
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_State_Parrying);
+    // 使用道具（如喝药）期间持有。
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_State_UsingItem);
+    // 战技架势（L2 居合/战姿）持续期间持有。
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_State_Stance);
     //死亡
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Action_State_Dead);
     //4轻击
@@ -60,21 +66,31 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_Parry);
 	// 对失衡目标使用的处决能力。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_Execution);
+	// 战技架势能力（按住 L2 进入，派生 R1/R2 战技）。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_Stance);
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_Buff);
 	/** 所有帧同步消耗品共用的喝药 Ability 标签。 */
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_DrinkPotion);
 	// 供行为树激活的 Boss 基础攻击能力。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_BossAttack);
+	/** 普通近战敌人的单次攻击，不沿用 Boss 的弹反分类。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_EnemyMelee);
+	// 允许锁存预输入（AllowLatchMask）的通用动画脉冲窗口。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_InputLatch);
 	// 允许缓存下一段轻攻击输入的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_Combo);
 	// 允许闪避取消当前攻击的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_DodgeCancel);
+	// 允许移动提前取消收招后摇的动画脉冲窗口。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_MoveCancel);
 	// 闪避动作中的无敌帧动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_DodgeIFrame);
 	// 接受弹反判定的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_Parry);
 	// 允许响应攻击 Trace Notify 的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_AttackTrace);
+	// 近战武器射线检测开启期间的动画脉冲窗口。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_MeleeDetection);
 	// 预留给处决对位与命中时机的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_Execution);
 	// 玩家当前持有一次 PowerAttack 使用资格。
@@ -102,6 +118,33 @@ namespace EscapeGameplayTags
     //燃烧
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debuff_Burn);
 
+	// ==========================================
+	// 3.5 FSM 主态事实源与跨层锁标签 (仅 Arbiter / GE 可写)
+	// ==========================================
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Idle);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Moving);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Crouching);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Sprinting);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Jumping);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Interacting);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Stance);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Attacking);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Dodging);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Parrying);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_UsingItem);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_HitReact);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_KnockDown);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Stunned);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Execution);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Master_Dead);
+	// 上层探索/交战模式标签（脱战冲刺免耐/纳刀 vs 交战态）。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_CombatMode_OutOfCombat);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_CombatMode_InCombat);
+	// 处决/演出期间暂缓 Boss 转阶段。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Lock_PhaseTransition);
+	// 处决/抓投演出期间延迟死亡结算。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Lock_DeathDeferred);
+
     // ==========================================
     // 4. 事件与属性 (Events & Data)
     // ==========================================
@@ -111,8 +154,10 @@ namespace EscapeGameplayTags
 
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage_Physical);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage_Fire);
-	// GameplayEffect 的生命伤害 SetByCaller 键。
-	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Damage);
+	// 普通攻击只传动作倍率，生命伤害由属性集参与计算。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_DamageMultiplier);
+	// 处决暂时沿用已有伤害规则，与普通属性攻击分开。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_ExecutionDamage);
 	// GameplayEffect 的架势伤害 SetByCaller 键。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_PostureDamage);
 	// GameplayEffect 的架势恢复 SetByCaller 键。

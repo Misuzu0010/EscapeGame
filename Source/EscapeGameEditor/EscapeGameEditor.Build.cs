@@ -19,7 +19,12 @@ public class EscapeGameEditor : ModuleRules
 			"AssetTools",
 			"DesktopPlatform",
 			"EscapeGame",
+			"GameplayAbilities",
+			"InputCore", // 数值编辑控件的键盘处理需要链接 EKeys。
 			"PythonScriptPlugin",
+			"PropertyEditor",
+			"Settings",
+			"Slate",
 			"UnrealEd",
 			"UMGEditor"
 		});

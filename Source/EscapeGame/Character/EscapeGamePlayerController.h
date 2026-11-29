@@ -3,17 +3,23 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Character/Components/StateMachineComponent.h"
+#include "Combat/FSM/CombatFSMTypes.h"
 #include "Dialogue/EscapeDialogueTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "EscapeGamePlayerController.generated.h"
 
+class UCombatActionArbiterComponent;
+
 class UInventoryComponent;
 class UInputMappingContext;
+class UCombatLockMarkerWidget;
 class UUserWidget;
 class UDialogueQuestSubsystem;
 class UDialogueWidget;
 class UQuestJournalWidget;
 class UCharacterAttributesMenuWidget;
+class UCombatPlayerDebugWidget;
 
 /**
  *  Basic PlayerController class for a third person game
@@ -27,21 +33,21 @@ class AEscapeGamePlayerController : public APlayerController
 protected:
 
 	/** Input Mapping Contexts */
-	UPROPERTY(EditAnywhere, Category ="Input|Input Mappings")
+	UPROPERTY(EditAnywhere, Category ="Input|Input Mappings", meta = (DisplayName = "默认输入映射上下文"))
 	TArray<UInputMappingContext*> DefaultMappingContexts;
 
 	/** Input Mapping Contexts */
-	UPROPERTY(EditAnywhere, Category="Input|Input Mappings")
+	UPROPERTY(EditAnywhere, Category="Input|Input Mappings", meta = (DisplayName = "移动端排除的输入映射上下文"))
 	TArray<UInputMappingContext*> MobileExcludedMappingContexts;
 
 	/** Mobile controls widget to spawn */
-	UPROPERTY(EditAnywhere, Category="Input|Touch Controls")
+	UPROPERTY(EditAnywhere, Category="Input|Touch Controls", meta = (DisplayName = "移动端操作控件类"))
 	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 
 	/** Pointer to the mobile controls widget */
 	TObjectPtr<UUserWidget> MobileControlsWidget;
 
-	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (DisplayName = "背包菜单控件类"))
 	TSubclassOf<UUserWidget> InventoryMenuClass;
 
 	// 运行时保存的实例
@@ -49,7 +55,7 @@ protected:
 	UUserWidget* InventoryMenuInstance;
 
 	// 对话 UI 蓝图类。需要在 PlayerController 蓝图里设置为继承 UDialogueWidget 的 WBP。
-	UPROPERTY(EditDefaultsOnly, Category = "UI|Dialogue")
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Dialogue", meta = (DisplayName = "对话控件类"))
 	TSubclassOf<UDialogueWidget> DialogueWidgetClass;
 
 	// 当前正在显示的对话 UI 实例。
@@ -61,7 +67,7 @@ protected:
 	TObjectPtr<UDialogueQuestSubsystem> DialogueSubsystem;
 
 	// 要创建的 Journal WBP 类；应在 PlayerController 蓝图中配置为 WBP_QuestJournal。
-	UPROPERTY(EditDefaultsOnly, Category="UI|Quest")
+	UPROPERTY(EditDefaultsOnly, Category="UI|Quest", meta = (DisplayName = "任务日志控件类"))
 	TSubclassOf<UQuestJournalWidget> QuestJournalClass;
 
 	// Journal 唯一运行时实例。UPROPERTY 强引用防止 GC；创建后常驻 Viewport 以保留缓存和委托。
@@ -69,15 +75,35 @@ protected:
 	TObjectPtr<UQuestJournalWidget> QuestJournalWidgetInstance;
 
 	/** 角色属性菜单类；在 PlayerController 蓝图默认值中指定属性菜单 WBP。 */
-	UPROPERTY(EditDefaultsOnly, Category = "UI|Character Attributes")
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Character Attributes", meta = (DisplayName = "角色属性菜单控件类"))
 	TSubclassOf<UCharacterAttributesMenuWidget> CharacterAttributesMenuClass;
 
 	/** 角色属性菜单运行时实例；关闭时保留实例并从 Viewport 移除。 */
 	UPROPERTY()
 	TObjectPtr<UCharacterAttributesMenuWidget> CharacterAttributesMenuInstance;
 
+	/** 是否在开发版本进入游戏时自动显示战斗调试面板。 */
+	UPROPERTY(EditDefaultsOnly, Category = "UI|Debug", meta = (DisplayName = "自动显示战斗调试 HUD"))
+	bool bShowCombatDebugHUD = true;
+
+	/** 当前本地玩家的原生调试面板；不需要配置蓝图资源。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UCombatPlayerDebugWidget> CombatDebugHUDInstance;
+
+	/** 锁定期间第三人称视角追上目标的速度；数值越大越快。 */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Combat Lock", meta = (ClampMin = "0.1", DisplayName = "锁定镜头跟随速度"))
+	float CombatLockRotationSpeed = 8.f;
+
+	/** 仅在锁定时调整镜头俯仰（度）：负值向下看，正值向上看，不移动敌人的锁定点。 */
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Combat Lock", meta = (ClampMin = "-20.0", ClampMax = "20.0", Units = "deg", DisplayName = "锁定镜头俯仰偏移"))
+	float CombatLockPitchOffsetDegrees = 0.f;
+
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
+	/** 控制器结束时移除自身的 UI 并解绑玩家事件。 */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** 在原生视角更新中合并锁定跟随与 UE 自带的视角限制。 */
+	virtual void UpdateRotation(float DeltaTime) override;
 
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
@@ -100,7 +126,52 @@ protected:
 	/** 响应属性菜单关闭请求并恢复游戏输入模式。 */
 	UFUNCTION()
 	void HandleCharacterAttributesMenuCloseRequested();
+private:
+	/** 只创建一个本地锁定标记，解锁时折叠，换目标时复用。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UCombatLockMarkerWidget> CombatLockMarker;
+
+	/** 切换 Pawn 时解绑旧组件，并监听新角色的锁定变化与 FSM 被动中断事件。 */
+	UFUNCTION()
+	void HandleCombatLockPawnChanged(APawn* PreviousPawn, APawn* NewPawn);
+
+	/** 被动受击或死亡抢占时关闭阻塞菜单与非强制对话，交还操作权。 */
+	UFUNCTION()
+	void HandlePawnPassivePreempted(EDamageReactionType ReactionType, const FGameplayTag& IncomingAttackTag);
+
+	/** 进入交战警戒态时中断正在进行的日常对话并交还操作权。 */
+	UFUNCTION()
+	void HandlePawnCombatModeChanged(EExplorationCombatMode NewMode, EExplorationCombatMode OldMode);
+
+	/** 当前主战斗态是否允许开启背包、日志、属性等非强制游戏菜单。 */
+	bool CanOpenGameplayMenu() const;
+
+	/** 当前绑定的角色动作仲裁器弱引用（切 Pawn 或 EndPlay 时解绑）。 */
+	TWeakObjectPtr<UCombatActionArbiterComponent> BoundCombatArbiter;
+
+	/** 将标记显隐同步到现有组件；不在控制器另存一份目标。 */
+	UFUNCTION()
+	void HandleCombatLockTargetChanged(AActor* NewTarget);
+
+	/** 移除当前控制器持有的锁定标记。 */
+	void RemoveCombatLockMarker();
+
+	/** 有阻止游戏操作的菜单持有输入时为 true，同时记录本控制器持有的移动与视角锁。 */
+	bool bModalGameplayInput = false;
+
+	/** 根据当前显示的菜单更新输入归属、焦点和鼠标。 */
+	void RefreshGameplayInputMode();
+
 public:
+	/** 键盘鼠标刷新前取消所有待提交手势，防止把失焦当成正常松键。 */
+	virtual void FlushPressedKeys() override;
+	/** 当前游戏输入是否由菜单拦截。 */
+	bool HasModalGameplayInput() const { return bModalGameplayInput; }
+
+	/** 在开发版本控制台执行 ToggleCombatDebugHUD 切换只读调试面板。 */
+	UFUNCTION(Exec, BlueprintCallable, Category = "UI|Debug")
+	void ToggleCombatDebugHUD();
+
 	UFUNCTION()
 	void ToggleInventoryUI();
 

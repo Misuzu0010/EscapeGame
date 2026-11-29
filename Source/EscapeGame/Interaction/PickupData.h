@@ -23,20 +23,20 @@ protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
-	UPROPERTY(VisibleAnywhere,Category="Components")
+	UPROPERTY(VisibleAnywhere,Category="Components", meta = (DisplayName = "网格组件"))
 	TObjectPtr<UStaticMeshComponent>MeshComp;
 
-	UPROPERTY(VisibleAnywhere, Category = "Components")
+	UPROPERTY(VisibleAnywhere, Category = "Components", meta = (DisplayName = "球形碰撞组件"))
 	TObjectPtr<USphereComponent> SphereComp; // 用于检测碰撞
 
 	// 1. 指定数据表 (必须填！否则不知道 ID 对应什么)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item Data")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item Data", meta = (DisplayName = "物品数据表"))
 	TObjectPtr<UDataTable> ItemDataTable;
 
-	UPROPERTY(EditAnyWhere, BlueprintReadWrite, Category = "Pickup",meta = (ExposeOnSpawn = "true"))
+	UPROPERTY(EditAnyWhere, BlueprintReadWrite, Category = "Pickup",meta = (ExposeOnSpawn = "true", DisplayName = "物品标识"))
 	FName ItemID;
 
-	UPROPERTY(EditAnyWhere, BlueprintReadWrite, Category = "Pickup")
+	UPROPERTY(EditAnyWhere, BlueprintReadWrite, Category = "Pickup", meta = (DisplayName = "物品数量"))
 	int32 ItemCount = 1; // 拾取物品的数量
 
 public:	

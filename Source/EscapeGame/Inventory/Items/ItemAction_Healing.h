@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "Inventory/ItemDefinition.h"
 #include "ItemAction_Healing.generated.h"
-class UAttributeComponent;
 
 /**
  * 

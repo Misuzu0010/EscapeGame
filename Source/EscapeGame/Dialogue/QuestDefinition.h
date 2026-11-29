@@ -29,11 +29,11 @@ public:
 	FText QuestDescription;
 
 	// 默认接任务 NPC。为空时可以由对话效果或脚本决定。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务", meta = (DisplayName = "默认接取任务的 NPC"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务", meta = (DisplayName = "默认接取任务的非玩家角色"))
 	FGameplayTag QuestGiverNPC_ID;
 
 	// 默认交任务 NPC。为空时可以表示自动完成或不需要交付。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务", meta = (DisplayName = "默认交付任务的 NPC"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="任务", meta = (DisplayName = "默认交付任务的非玩家角色"))
 	FGameplayTag TurnInNPC_ID;
 
 	// 接任务前必须满足的条件。

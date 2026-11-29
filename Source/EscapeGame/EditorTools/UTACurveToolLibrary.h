@@ -14,13 +14,13 @@ UENUM(BlueprintType)
 enum class ECurveMathModel : uint8
 {
     Linear       UMETA(DisplayName = "线性过渡 (y = kx + b)"),
-    SmoothStep   UMETA(DisplayName = "平滑阶跃 (Piecewise Smooth)"),
+    SmoothStep   UMETA(DisplayName = "平滑阶跃 (分段平滑)"),
     SineWave     UMETA(DisplayName = "正弦波动 (y = A*sin(fx) + c)"),
 	CosineWave   UMETA(DisplayName = "余弦波动 (y = A*cos(fx) + c)"),
 	Power        UMETA(DisplayName = "幂函数 (y = x^p) [缓入/缓出]"),
 	DampedSpring UMETA(DisplayName = "阻尼弹簧 (e^(-decay*x) * cos(fx))"),
-	PerlinNoise  UMETA(DisplayName = "柏林噪声 (1D Perlin) [随机风力/灯光]"),
-	Stepped      UMETA(DisplayName = "阶梯步进 (Quantized) [抽帧/色阶]")
+	PerlinNoise  UMETA(DisplayName = "柏林噪声 (一维柏林噪声) [随机风力/灯光]"),
+	Stepped      UMETA(DisplayName = "阶梯步进 (量化) [抽帧/色阶]")
 
 };
 UCLASS()

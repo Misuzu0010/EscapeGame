@@ -3,6 +3,7 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Animation/AnimMontage.h"
 #include "AbilitySystemInterface.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -13,8 +14,17 @@ UEscapeParryAbility::UEscapeParryAbility()
 	FGameplayTagContainer AssetTags;
 	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_Parry);
 	SetAssetTags(AssetTags);
+
+	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Parrying);
+
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dodging);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Rolling);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Stance);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
 
@@ -101,7 +111,7 @@ void UEscapeParryAbility::ActivateAbility(
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	const float StaminaBeforeCost = Attributes->GetStamina();
 	if (StaminaCost > 0.f &&
-		(!ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost) ||
+		(!ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost) ||
 		 Attributes->GetStamina() > StaminaBeforeCost - StaminaCost + KINDA_SMALL_NUMBER))
 	{
 		// 统一 Effect 可能被无敌门禁拦截数值输出；应用成功不等于实际支付成功。
@@ -117,6 +127,14 @@ void UEscapeParryAbility::ActivateAbility(
 	}
 	bParryReady = true;
 	ASC->RegisterActiveParryAbility(this);
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyCombatAbilityActivated(
+				this, EMasterCombatState::Parrying, EscapeGameplayTags::Ability_Combat_Parry);
+		}
+	}
 	if (bParryWindowActive)
 	{
 		ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Parrying);
@@ -170,14 +188,28 @@ bool UEscapeParryAbility::NotifyParrySuccess(AActor* AttackerActor, const FGamep
 	}
 
 	// 弹反成功只削减攻击者 Posture；原攻击是否跳过由调用方根据 true 返回值决定。
+	const TWeakObjectPtr<UEscapeAbilitySystemComponent> WeakAttackerASC(AttackerASC);
+	const TWeakObjectPtr<AActor> WeakAttacker(AttackerActor);
 	const UEscapeAttributeSet* AttackerAttributes = AttackerASC->GetSet<UEscapeAttributeSet>();
 	const float OldPosture = AttackerAttributes ? AttackerAttributes->GetPosture() : 0.f;
-	if (!SelfASC->ApplyCombatEffectToTarget(
+	if (!SelfASC->ApplyAttackEffectToTarget(
 		AttackerASC, 0.f, ParryPostureDamage, 0.f))
 	{
 		return false;
 	}
-	if (AttackerAttributes)
+	// 属性回调可能改变参与者；弹反判定已成立，后摇只通知仍有效的攻击者。
+	bParrySucceeded = true;
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyParrySucceeded();
+		}
+	}
+	AttackerActor = WeakAttacker.Get();
+	AttackerASC = WeakAttackerASC.Get();
+	AttackerAttributes = AttackerASC ? AttackerASC->GetSet<UEscapeAttributeSet>() : nullptr;
+	if (AttackerAttributes && AttackerActor && AttackerActor->Implements<UEscapeCombatDamageable>())
 	{
 		FCombatDamageContext DamageContext;
 		DamageContext.PostureDamageValue = ParryPostureDamage;
@@ -187,20 +219,24 @@ bool UEscapeParryAbility::NotifyParrySuccess(AActor* AttackerActor, const FGamep
 		FCombatDamageResult DamageResult;
 		DamageResult.ActualPostureDamage = FMath::Max(0.f, OldPosture - AttackerAttributes->GetPosture());
 		DamageResult.bPostureDamageApplied = DamageResult.ActualPostureDamage > 0.f;
-		if (DamageResult.bPostureDamageApplied && AttackerActor->Implements<UEscapeCombatDamageable>())
-		{
-			IEscapeCombatDamageable::Execute_RequestDamageReaction(AttackerActor, DamageContext, DamageResult);
-		}
+		// 即使架势已经为零，成功弹反仍可触发配置好的攻击后摇。
+		IEscapeCombatDamageable::Execute_RequestDamageReaction(AttackerActor, DamageContext, DamageResult);
 	}
 
-	bParrySucceeded = true;
 	return true;
 }
 
 bool UEscapeParryAbility::CanParryIncomingAttack(const FGameplayTag& IncomingAttackTag) const
 {
-	// 只由实际攻击命中入口调用；所有怪物攻击均可弹反，不按动作标签设置白名单。
-	// 保留参数和查询接口以兼容现有调用；旧攻击即使未配置 ActionTag 也允许判定。
+	// 玩家自身轻重连段、跳劈、弹反与处决技能不触发弹反；其余 Boss/敌兵攻击及未标记的旧攻击均允许判定。
+	if (IncomingAttackTag.MatchesTag(EscapeGameplayTags::Ability_Combat_LightCombo) ||
+		IncomingAttackTag.MatchesTag(EscapeGameplayTags::Ability_Combat_PowerAttack) ||
+		IncomingAttackTag.MatchesTag(EscapeGameplayTags::Ability_Combat_AirAttack) ||
+		IncomingAttackTag.MatchesTag(EscapeGameplayTags::Ability_Combat_Parry) ||
+		IncomingAttackTag.MatchesTag(EscapeGameplayTags::Ability_Combat_Execution))
+	{
+		return false;
+	}
 	return true;
 }
 
@@ -241,6 +277,13 @@ void UEscapeParryAbility::HandleMontageCompleted()
 
 void UEscapeParryAbility::HandleMontageBlendOut()
 {
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyActiveActionBlendOut(this);
+		}
+	}
 }
 
 void UEscapeParryAbility::HandleMontageInterrupted()

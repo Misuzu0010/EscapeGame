@@ -17,11 +17,11 @@ public:
 	UCombatPostureRecoveryComponent();
 
 	/** 最近一次受到架势伤害后等待恢复的时间，单位为秒。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Posture", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Posture", meta = (ClampMin = "0.0", DisplayName = "架势恢复延迟"))
 	float RecoveryDelay = 2.0f;
 
 	/** 恢复速度，单位为每秒架势点。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Posture", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Posture", meta = (ClampMin = "0.0", DisplayName = "每秒架势恢复"))
 	float RecoveryRate = 25.0f;
 
 	/** 通知组件目标刚受到架势伤害，刷新恢复延迟。 */

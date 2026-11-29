@@ -15,6 +15,7 @@ class UWindSimulationComponent;
 class UClothLODControllerComponent;
 class USprintComponent;
 class UStateMachineComponent;
+class UCombatActionArbiterComponent;
 struct FAnimNode_StateMachine;
 
 /** 动作播放期间对基础移动状态机转换的约束策略。 */
@@ -97,14 +98,14 @@ protected:
 	// 【修改点】：缓存完整的速度向量，而不仅仅是标量
 	// 极致优化：既不存盘（Transient），又允许蓝图读取（BlueprintReadOnly），还保证了 C++ 的封装性（AllowPrivateAccess）
 	
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "缓存速度"))
 	FVector CachedVelocity = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "垂直速度"))
 	float VerticalVelocity = 0.0f;
 
 
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "地面速度"))
 	float GroundSpeed = 0.0f;
 
 	/** 最后一个有效地面移动帧的速度，停步期间保持，用于选择同一份停步动作。 */
@@ -118,48 +119,56 @@ protected:
 	UPROPERTY(Transient)
 	float CachedClothLODFactor = 0.0f; // 缓存LOD因子
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output", meta = (DisplayName = "物理模拟混合权重"))
 	float PhysicsAlpha = 1.0f;
 
 	// 这里的 FakeWindForce 变成了真实的 KawaiiWind
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output", meta = (DisplayName = "物理模拟风力"))
 	FVector KawaiiWind = FVector::ZeroVector;
 
 	// 运行时头发阻尼：由移动速度插值驱动，输出给 Kawaii Physics。
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output", meta = (DisplayName = "运行时头发阻尼"))
 	float RuntimeHairDamping = 1.35f;
 
 	// 低速头发阻尼：待机或慢速移动时使用，保留更轻的摆动。
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output", meta = (DisplayName = "低速头发阻尼"))
 	float HairDampingLowSpeed = 1.05f;
 
 	// 高速头发阻尼：跑动时提高阻尼，防止发束乱甩。
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Output", meta = (DisplayName = "高速头发阻尼"))
 	float HairDampingHighSpeed = 1.35f;
 
 	// --- 线程安全数据中转站 (GameThread 写入, WorkerThread 读取) ---
 	float CurrentFrameSpeed = 0.0f;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "应当移动"))
 	bool bShouldMove= false;
 
 	// 是否在空中
-	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "正在下落"))
 	bool bIsFalling = false;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "正在奔跑"))
 	bool bIsRunning = false;
 
 	/** 状态机当前是否处于 Stunned，供 AnimBP 的 Stunned 状态转换读取。 */
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Combat|Hit Reaction", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Combat|Hit Reaction", meta = (AllowPrivateAccess = "true", DisplayName = "处于眩晕状态"))
 	bool bIsStunned = false;
 
+	/** 角色当前是否处于潜行下蹲状态。 */
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "处于下蹲状态"))
+	bool bIsCrouching = false;
+
+	/** 角色上层是否处于交战警戒模式（区分脱战/交战拔刀动作层）。 */
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Combat|FSM", meta = (AllowPrivateAccess = "true", DisplayName = "处于交战模式"))
+	bool bIsInCombat = false;
+
 	// 当前动作对基础移动状态机转换施加的临时约束，默认保持原有转换行为。
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement|Transition", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement|Transition", meta = (AllowPrivateAccess = "true", DisplayName = "移动状态转换策略"))
 	ECharacterLocomotionTransitionPolicy LocomotionTransitionPolicy = ECharacterLocomotionTransitionPolicy::AllowAll;
 
 	// 起跳前是否处于有移动意图的地面跑动中，供 Jump_End 选择落地后的状态。
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "从跑步循环起跳"))
 	bool bJumpedFromRunLoop = false;
 
 	// 缓存上一帧的地面移动意图，用于在刚进入空中时记录起跳来源。
@@ -168,34 +177,34 @@ protected:
 	
 
 	// --- 动画匹配专用缓存 ---
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "缓存旋转"))
 	FRotator CachedRotation = FRotator::ZeroRotator;
 
 	// 当前移动角度 (-180 到 180)
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "移动角度"))
 	float LocomotionAngle = 0.0f;
 
 	// 动态播放速率 (用于对齐脚步)
-	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(BlueprintReadOnly, Transient, Category = "Movement", meta = (AllowPrivateAccess = "true", DisplayName = "移动动画播放速率"))
 	float LocomotionPlayRate = 1.0f;
 
 	// 动画资产的标准奔跑速度 (TA 需要根据具体的跑步动画位移速度来设定此值)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement|Config")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement|Config", meta = (DisplayName = "动画标准奔跑速度"))
 	float AuthoredRunSpeed = 300.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce", meta = (DisplayName = "跑步头发弹跳力"))
 	FVector HairRunBounceForce = FVector::ZeroVector;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce", meta = (DisplayName = "跑步头发弹跳强度"))
 	float HairRunBounceStrength = 120.f;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce", meta = (DisplayName = "跑步头发弹跳频率"))
 	float HairRunBounceFrequency = 2.6f;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce", meta = (DisplayName = "头发弹跳最小速度"))
 	float HairRunBounceMinSpeed=120.f;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kawaii Physics|Run Bounce", meta = (DisplayName = "头发弹跳最大速度"))
 	float HairRunBounceMaxSpeed=600.f;
 	
 
@@ -205,6 +214,7 @@ protected:
 	TWeakObjectPtr<USprintComponent>SprintComp;
 	/** 缓存角色状态机，供 AnimBP 状态变量同步读取。 */
 	TWeakObjectPtr<UStateMachineComponent> StateMachineComp;
+	TWeakObjectPtr<UCombatActionArbiterComponent> CombatArbiterComp;
 
 private:
 	/** 动画更新线程内消费请求，不跨线程直接修改运行节点。 */

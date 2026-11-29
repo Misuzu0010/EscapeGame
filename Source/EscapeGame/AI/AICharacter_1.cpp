@@ -2,8 +2,11 @@
 
 
 #include "AI/AICharacter_1.h"
-#include "Character/Components/AttributeComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Character/Components/StateMachineComponent.h"
+#include "Combat/FSM/ActionRequestComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
@@ -12,6 +15,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Abilities/GameplayAbility.h"
 
@@ -25,16 +29,31 @@ AAICharacter_1::AAICharacter_1()
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	bUseControllerRotationYaw = false;
 
-	AttributeComp = CreateDefaultSubobject<UAttributeComponent>(TEXT("AttributeComp"));
 	AbilitySystemComponent = CreateDefaultSubobject<UEscapeAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AttackRuntimeComp = CreateDefaultSubobject<UEscapeAttackRuntimeComponent>(TEXT("AttackRuntimeComp"));
 	AbilityAttributeSet = CreateDefaultSubobject<UEscapeAttributeSet>(TEXT("AbilityAttributeSet"));
 	PostureRecoveryComp = CreateDefaultSubobject<UCombatPostureRecoveryComponent>(TEXT("PostureRecoveryComp"));
 	StateMachineComp = CreateDefaultSubobject<UStateMachineComponent>(TEXT("StateMachineComp"));
+	ActionRequestComp = CreateDefaultSubobject<UActionRequestComponent>(TEXT("ActionRequestComp"));
+	CombatWindowComp = CreateDefaultSubobject<UCombatWindowComponent>(TEXT("CombatWindowComp"));
+	CombatArbiterComp = CreateDefaultSubobject<UCombatActionArbiterComponent>(TEXT("CombatArbiterComp"));
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 	GetCharacterMovement()->MaxWalkSpeed = 500.f;
 
+}
+
+FVector AAICharacter_1::GetCombatLockPoint() const
+{
+	const USkeletalMeshComponent* EnemyMesh = GetMesh();
+	if (!CombatLockPointSocket.IsNone() && EnemyMesh && EnemyMesh->DoesSocketExist(CombatLockPointSocket))
+	{
+		return EnemyMesh->GetSocketLocation(CombatLockPointSocket);
+	}
+
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	return Capsule ? Capsule->GetComponentLocation() + FVector::UpVector * (Capsule->GetScaledCapsuleHalfHeight() * 0.45)
+		: GetActorLocation();
 }
 
 // Called when the game starts or when spawned
@@ -47,14 +66,13 @@ void AAICharacter_1::BeginPlay()
 		AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
 		GrantStartupAbilities();
 	}
-
-	InitializeGASHealthFromLegacyConfig();
-
 	if (AbilityAttributeSet)
 	{
-		AbilityAttributeSet->OnHealthChanged.AddDynamic(this, &AAICharacter_1::HandleGASHealthChanged);
 		AbilityAttributeSet->OnDeathRequested.AddDynamic(this, &AAICharacter_1::HandleGASDeathRequested);
-		HandleGASHealthChanged(AbilityAttributeSet->GetHealth(), AbilityAttributeSet->GetMaxHealth());
+	}
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->OnMasterStateChanged.AddDynamic(this, &AAICharacter_1::HandleArbiterMasterStateChanged);
 	}
 }
 
@@ -79,9 +97,12 @@ void AAICharacter_1::GrantStartupAbilities()
 
 void AAICharacter_1::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->OnMasterStateChanged.RemoveDynamic(this, &AAICharacter_1::HandleArbiterMasterStateChanged);
+	}
 	if (AbilityAttributeSet)
 	{
-		AbilityAttributeSet->OnHealthChanged.RemoveDynamic(this, &AAICharacter_1::HandleGASHealthChanged);
 		AbilityAttributeSet->OnDeathRequested.RemoveDynamic(this, &AAICharacter_1::HandleGASDeathRequested);
 	}
 
@@ -107,33 +128,27 @@ UAbilitySystemComponent* AAICharacter_1::GetAbilitySystemComponent() const
 	return AbilitySystemComponent;
 }
 
-void AAICharacter_1::HandleGASHealthChanged(float CurrentHealth, float MaxHealth)
-{
-	if (AttributeComp)
-	{
-		AttributeComp->SynchronizeHealthMirror(CurrentHealth, MaxHealth);
-	}
-}
-
 void AAICharacter_1::HandleGASDeathRequested()
 {
+	if (CombatArbiterComp && AbilitySystemComponent &&
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred))
+	{
+		CombatArbiterComp->RequestDeferredDeath();
+		return;
+	}
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->RequestDeferredDeath();
+	}
 	HandleDeath();
 }
 
-void AAICharacter_1::InitializeGASHealthFromLegacyConfig()
+void AAICharacter_1::HandleArbiterMasterStateChanged(EMasterCombatState NewState, EMasterCombatState OldState)
 {
-	if (!AbilityAttributeSet)
+	if (NewState == EMasterCombatState::Dead)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[AICharacter_1] GAS Health initialization failed: AbilityAttributeSet is null on %s."), *GetName());
-		return;
+		HandleDeath();
 	}
-
-	// 旧组件只在生成时提供已有的生命配置；运行时生命值由 GAS 作为唯一事实来源。
-	const float InitialMaxHealth = AttributeComp
-		? FMath::Max(0.f, AttributeComp->MaxHealth)
-		: AbilityAttributeSet->GetMaxHealth();
-	AbilityAttributeSet->InitMaxHealth(InitialMaxHealth);
-	AbilityAttributeSet->InitHealth(InitialMaxHealth);
 }
 
 FCombatDamageResult AAICharacter_1::ApplyDamage_Implementation(const FCombatDamageContext& DamageContext)
@@ -154,23 +169,26 @@ FCombatDamageResult AAICharacter_1::ApplyDamage_Implementation(const FCombatDama
 		return Result;
 	}
 
-	const float Damage = FMath::Max(0.f, DamageContext.DamageValue);
+	const float DamageMultiplier = FMath::Max(0.f, DamageContext.DamageMultiplier);
 	const float PostureDamage = FMath::Max(0.f, DamageContext.PostureDamageValue);
-	if (Damage <= 0.f && PostureDamage <= 0.f)
+	if (DamageMultiplier <= 0.f && PostureDamage <= 0.f)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[AICharacter_1] ApplyDamage ignored: health and posture damage are zero on %s."), *GetName());
+		UE_LOG(LogTemp, Warning, TEXT("受击被忽略：%s 的动作倍率与架势伤害均为零。"), *GetName());
 		return Result;
 	}
 	
 	const float OldHealth = AbilityAttributeSet->GetHealth();
 	const float OldPosture = AbilityAttributeSet->GetPosture();
-	if (!AbilitySystemComponent->ApplyCombatEffectToTarget(
+	// 攻防捕获必须以真实攻击者为 Source，缺少属性后端时拒绝，不回退固定伤害。
+	UEscapeAbilitySystemComponent* SourceASC = Cast<UEscapeAbilitySystemComponent>(
+		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(DamageContext.InstigatorActor, true));
+	if (!SourceASC || !SourceASC->ApplyAttackEffectToTarget(
 		AbilitySystemComponent,
-		Damage,
+		DamageMultiplier,
 		PostureDamage,
 		0.f,
 		DamageContext.InstigatorActor,
-		DamageContext.InstigatorActor))
+		&DamageContext.HitResult))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[AICharacter_1] ApplyDamage failed: GAS Combat Effect was not applied on %s."), *GetName());
 		return Result;

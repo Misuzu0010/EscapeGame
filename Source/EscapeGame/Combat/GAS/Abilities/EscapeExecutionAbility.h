@@ -54,25 +54,25 @@ public:
 	UEscapeExecutionAbility();
 
 	/** 玩家处决 Montage；在 Montage 本体放置 Execution Hit Notify。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (DisplayName = "处决蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> ExecutionMontage;
 	/** 目标受处决 Montage，必须与目标骨架兼容。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (DisplayName = "目标受处决蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> TargetExecutionMontage;
 	/** 普通目标处决伤害，沿用既有默认值。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0", DisplayName = "处决伤害"))
 	float ExecutionDamage = 10000.f;
 	/** Boss 处决伤害占最大生命值的比例，默认 15%。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "首领处决生命伤害比例"))
 	float BossExecutionHealthFraction = 0.15f;
 	/** 激活处决允许的最大距离，单位为 Unreal Units。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (DisplayName = "最大处决距离"))
 	float MaxExecutionDistance = 180.f;
 	/** 激活处决允许的最大前方夹角。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0", ClampMax = "180.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0", ClampMax = "180.0", DisplayName = "最大处决夹角"))
 	float MaxExecutionAngle = 70.f;
 	/** 对位后双方胶囊中心的水平间距，应按动画与碰撞体调整。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "1.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "1.0", DisplayName = "处决对位间距"))
 	float AlignmentDistance = 120.f;
 
 	/** 仅接受本次玩家处决 Montage 的 Notify，重复通知不重复扣血。 */

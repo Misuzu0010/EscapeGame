@@ -1,7 +1,6 @@
-﻿#include "Combat/EscapeCombatComponent.h"
+#include "Combat/EscapeCombatComponent.h"
 #include "Character/Animation/CharacterAnimData.h"      // 必须引用，不然看不懂 FCombatActionDefinition
 #include "GameFramework/Character.h"
-#include "Character/Components/AttributeComponent.h"
 #include "Character/Components/StateMachineComponent.h"
 #include "Combat/EscapeCombatType.h"
 #include "Combat/WeaponDefinition.h"
@@ -12,6 +11,7 @@
 #include "Animation/AnimMontage.h"  // 引用 Montage 类
 #include "DrawDebugHelpers.h"
 #include "AbilitySystemInterface.h"
+#include "AbilitySystemGlobals.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
@@ -24,54 +24,14 @@ UEscapeCombatComponent::UEscapeCombatComponent()
 }
 void UEscapeCombatComponent::BeginPlay()
 {
-    Super::BeginPlay();
+	Super::BeginPlay();
 
+	// 旧战斗组件已退役：不再缓存 AnimInstance 或绑定全局 OnMontageEnded，仅保留壳层兼容旧资产反序列化。
 	OwnerCharacter = Cast<ACharacter>(GetOwner());
-    if (OwnerCharacter)
-    {
-        CombatWindow=0.55f;
-        AttributeComp = OwnerCharacter->FindComponentByClass<UAttributeComponent>();
-		SprintComp = OwnerCharacter->FindComponentByClass<USprintComponent>();
-        StateMachineComp = OwnerCharacter->FindComponentByClass<UStateMachineComponent>();
-
-            // 2. 缓存动画实例并绑定核心委托
-        if (USkeletalMeshComponent* Mesh = OwnerCharacter->GetMesh())
-        {
-            CachedAnimInstance = Mesh->GetAnimInstance();
-            if (CachedAnimInstance)
-            {
-                // 动态绑定动画结束事件，这是动作游戏状态机的核心防卡死机制！
-                CachedAnimInstance->OnMontageEnded.AddDynamic(this, &UEscapeCombatComponent::HandleAttackMontageEnded);
-            }
-        }
-        else
-        {
-            UE_LOG(LogTemp, Error, TEXT("香子兰警告：主人！战斗组件没有挂载到 Character 身上哦！"));
-        }
-        if (!SprintComp)
-        {
-            UE_LOG(LogTemp, Error, TEXT("香子兰警告：主人！这个角色身上没有冲刺组件，闪避要报错啦！"));
-        }
-        if (!AttributeComp)
-        {
-            UE_LOG(LogTemp, Error, TEXT("香子兰警告：主人！这个角色身上没有HealthLifeBar组件，闪避要报错啦！"));
-        }
-    }
-    // 可以在这里检查一下有没有漏填 DataAsset，给个警告
-	if (!CharacterAnimData)
-    {
-        UE_LOG(LogTemp, Error, TEXT("杂鱼主人！你的 %s 忘了在蓝图里配置 CharacterAnimData！动作没法播啦！"), *GetName());
-	}
-
 }
 
 void UEscapeCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	// 旧战斗组件仍处于兼容期，销毁时必须解除 Montage 委托并清理输入缓存计时器。
-	if (CachedAnimInstance)
-	{
-		CachedAnimInstance->OnMontageEnded.RemoveDynamic(this, &UEscapeCombatComponent::HandleAttackMontageEnded);
-	}
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RuntimeState.InputBufferTimer);
@@ -121,7 +81,7 @@ bool UEscapeCombatComponent::TryPlayActionByTagInternal(FGameplayTag ActionTag)
 
     if (CurrentStamina < 10.0f)
     {
-		const float MaxStamina = SprintComp ? SprintComp->MaxStamina : 0.f;
+		const float MaxStamina = SprintComp ? SprintComp->GetMaxStamina() : 0.f;
 		UE_LOG(LogTemp, Warning,
 			TEXT("体力不足，无法执行动作 [%s]！SprintComp=%s, CurrentStamina=%.2f, MaxStamina=%.2f, bStaminaDrained=%s, bSprintRequested=%s, bIsActurallySprinting=%s"),
 			*ActionTag.ToString(),
@@ -389,7 +349,6 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
         return;
     }
     float TraceRadius = ActionDef->TraceRadius;
-    float BaseDamage = ActionDef->BaseDamage;
     FGameplayTag DamageTypeTag = EscapeGameplayTags::Data_Damage_Physical;
 
     FVector TraceStart;
@@ -406,7 +365,6 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
         TraceStart = EquippedWeaponMesh->GetSocketLocation(EquippedWeaponDef->TraceStartSocketName);
         TraceEnd = EquippedWeaponMesh->GetSocketLocation(EquippedWeaponDef->TraceEndSocketName);
         TraceRadius = EquippedWeaponDef->TraceRadius;
-        BaseDamage = EquippedWeaponDef->BaseDamage;
 
         if (EquippedWeaponDef->DamageTypeTag.IsValid())
         {
@@ -419,12 +377,11 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
         TraceEnd = TraceStart + OwnerChar->GetActorForwardVector() * ActionDef->TraceDistance;
     }
 
-    UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] TraceStart=%s TraceEnd=%s Radius=%.2f BaseDamage=%.2f FinalDamage=%.2f"),
+    UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] TraceStart=%s TraceEnd=%s Radius=%.2f DamageMultiplier=%.2f"),
         *TraceStart.ToString(),
         *TraceEnd.ToString(),
         TraceRadius,
-        BaseDamage,
-        BaseDamage * ActionDef->DamageMultiplier);
+        ActionDef->DamageMultiplier);
 
 	if (GetWorld() && (!GetWorld()->GetSubsystem<UCombatDebugSubsystem>() || GetWorld()->GetSubsystem<UCombatDebugSubsystem>()->bDrawAttackTrace))
     {
@@ -461,20 +418,6 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
             {
                 ProcessedActors.Add(HitActor);
 
-                UAttributeComponent* HitAttribute = HitActor->FindComponentByClass<UAttributeComponent>();
-                if (HitAttribute)
-                {
-                    UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] Hit=%s HP Before=%.2f/%.2f"),
-                        *GetNameSafe(HitActor),
-                        HitAttribute->CurrentHealth,
-                        HitAttribute->MaxHealth);
-                }
-                else
-                {
-                    UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] Hit=%s has no AttributeComponent"),
-                        *GetNameSafe(HitActor));
-                }
-
                 if (!HitActor->Implements<UEscapeCombatDamageable>())
                 {
                     UE_LOG(LogTemp, Warning, TEXT("未实现可被攻击的接口！"));
@@ -493,10 +436,9 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
 
 				//1,触发攻击命中事件，传递伤害信息
                 FVector Impulse = (Hit.ImpactNormal * -ActionDef->KnockbackImpulse) + (FVector::UpVector * ActionDef->LaunchImpulse);
-				const float FinalDamage = BaseDamage * ActionDef->DamageMultiplier;
 
                 FCombatDamageContext DamageContext;
-                DamageContext.DamageValue = FinalDamage;
+                DamageContext.DamageMultiplier = ActionDef->DamageMultiplier;
                 DamageContext.PostureDamageValue = ActionDef->PostureDamage;
                 DamageContext.InstigatorActor = OwnerChar;
                 DamageContext.TargetActor = HitActor;
@@ -530,12 +472,14 @@ void UEscapeCombatComponent::DoAttackTrace(FName DamageSourceBone)
 		IEscapeCombatDamageable::Execute_RequestDamageReaction(HitActor, DamageContext, DamageResult);
 	}
 
-                if (HitAttribute)
+                // 命中后的生命日志直接读取目标 GAS 属性，不再依赖已删除的旧组件。
+                const UAbilitySystemComponent* HitASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(HitActor, true);
+                if (const UEscapeAttributeSet* HitAttributes = HitASC ? HitASC->GetSet<UEscapeAttributeSet>() : nullptr)
                 {
                     UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] Hit=%s HP After=%.2f/%.2f Result Applied=%s Damage=%.2f Killed=%s"),
                         *GetNameSafe(HitActor),
-                        HitAttribute->CurrentHealth,
-                        HitAttribute->MaxHealth,
+                        HitAttributes->GetHealth(),
+                        HitAttributes->GetMaxHealth(),
                         DamageResult.bApplied ? TEXT("true") : TEXT("false"),
                         DamageResult.ActualDamage,
                         DamageResult.bKilled ? TEXT("true") : TEXT("false"));
@@ -772,24 +716,6 @@ bool UEscapeCombatComponent::CanStartCombatAction(FGameplayTag ActionTag, FStrin
 }
 
 
-// EscapeCombatComponent.cpp
-float UEscapeCombatComponent::GetCurrentActionBaseDamage() const
-{
-    if (EquippedWeaponDef)
-    {
-        return EquippedWeaponDef->BaseDamage;
-    }
-
-    if (!CharacterAnimData || !RuntimeState.CurrentActionTag.IsValid())
-    {
-        return 0.f;
-    }
-
-    const FCombatActionDefinition* ActionDef =
-        CharacterAnimData->CombatActionMap.Find(RuntimeState.CurrentActionTag);
-
-    return ActionDef ? ActionDef->BaseDamage : 0.f;
-}
 void UEscapeCombatComponent::SetEquippedWeapon(UWeaponDefinition* WeaponDef, UMeshComponent* WeaponMesh)
 {
     EquippedWeaponDef = WeaponDef;
@@ -1004,13 +930,11 @@ void UEscapeCombatComponent::SweepAttackSegment(const FVector& TraceStart, const
     }
 
     float TraceRadius = ActionDef->TraceRadius;
-    float BaseDamage = ActionDef->BaseDamage;
     FGameplayTag DamageTypeTag = EscapeGameplayTags::Data_Damage_Physical;
 
     if (EquippedWeaponDef)
     {
         TraceRadius = EquippedWeaponDef->TraceRadius;
-        BaseDamage = EquippedWeaponDef->BaseDamage;
 
         if (EquippedWeaponDef->DamageTypeTag.IsValid())
         {
@@ -1039,14 +963,11 @@ void UEscapeCombatComponent::SweepAttackSegment(const FVector& TraceStart, const
         QueryParams
     );
 
-    // UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat][Sweep] Start=%s End=%s Radius=%.2f Hit=%s HitCount=%d BaseDamage=%.2f FinalDamage=%.2f"),
     //     *TraceStart.ToString(),
     //     *TraceEnd.ToString(),
     //     TraceRadius,
     //     bHit ? TEXT("true") : TEXT("false"),
     //     OutHits.Num(),
-    //     BaseDamage,
-    //     BaseDamage * ActionDef->DamageMultiplier);
 
     // DrawDebugLine(GetWorld(), TraceStart, TraceEnd, FColor::Cyan, false, 1.0f, 0, 1.5f);
     // DrawDebugSphere(GetWorld(), TraceStart, TraceRadius, 8, FColor::Yellow, false, 1.0f);
@@ -1059,12 +980,12 @@ void UEscapeCombatComponent::SweepAttackSegment(const FVector& TraceStart, const
 
     for (const FHitResult& Hit : OutHits)
     {
-        ProcessAttackHit(Hit, *ActionDef, BaseDamage, DamageTypeTag);
+        ProcessAttackHit(Hit, *ActionDef, DamageTypeTag);
     }
     //UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat][Sweep] segment finished."));
 }
 
-void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FCombatActionDefinition& ActionDef, float BaseDamage, FGameplayTag DamageTypeTag)
+void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FCombatActionDefinition& ActionDef, FGameplayTag DamageTypeTag)
 {
     ACharacter* OwnerChar = GetOwnerCharacter();
     AActor* HitActor = Hit.GetActor();
@@ -1098,23 +1019,13 @@ void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FComb
 
     RuntimeState.HitActorsThisAction.Add(HitKey);
 
-    UAttributeComponent* HitAttribute = HitActor->FindComponentByClass<UAttributeComponent>();
-    if (HitAttribute)
-    {
-        UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] Hit=%s HP Before=%.2f/%.2f"),
-            *GetNameSafe(HitActor),
-            HitAttribute->CurrentHealth,
-            HitAttribute->MaxHealth);
-    }
-
     const FVector Impulse =
         (Hit.ImpactNormal * -ActionDef.KnockbackImpulse) +
         (FVector::UpVector * ActionDef.LaunchImpulse);
 
-    const float FinalDamage = BaseDamage * ActionDef.DamageMultiplier;
 
     FCombatDamageContext DamageContext;
-    DamageContext.DamageValue = FinalDamage;
+    DamageContext.DamageMultiplier = ActionDef.DamageMultiplier;
     DamageContext.PostureDamageValue = ActionDef.PostureDamage;
     DamageContext.InstigatorActor = OwnerChar;
     DamageContext.TargetActor = HitActor;
@@ -1141,12 +1052,14 @@ void UEscapeCombatComponent::ProcessAttackHit(const FHitResult& Hit, const FComb
 		}
 	}
 
-    if (HitAttribute)
+    // 此命中入口同样从目标 ASC 获取唯一的战斗属性源。
+    const UAbilitySystemComponent* HitASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(HitActor, true);
+    if (const UEscapeAttributeSet* HitAttributes = HitASC ? HitASC->GetSet<UEscapeAttributeSet>() : nullptr)
     {
         UE_LOG(LogTemp, Warning, TEXT("[EscapeCombat] Hit=%s HP After=%.2f/%.2f Applied=%s Damage=%.2f Killed=%s"),
             *GetNameSafe(HitActor),
-            HitAttribute->CurrentHealth,
-            HitAttribute->MaxHealth,
+            HitAttributes->GetHealth(),
+            HitAttributes->GetMaxHealth(),
             DamageResult.bApplied ? TEXT("true") : TEXT("false"),
             DamageResult.ActualDamage,
             DamageResult.bKilled ? TEXT("true") : TEXT("false"));

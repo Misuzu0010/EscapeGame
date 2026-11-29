@@ -25,20 +25,20 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 	//ģ�����
-	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Components")
+	UPROPERTY(EditAnywhere,BlueprintReadOnly,Category="Components", meta = (DisplayName = "门网格组件"))
 	UStaticMeshComponent* DoorMesh;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic", meta = (DisplayName = "所需钥匙数据"))
 	FItemData RequireKeyID;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic", meta = (DisplayName = "消耗钥匙"))
 	bool bConsumeKey = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic", meta = (DisplayName = "已打开"))
 	bool bIsOpen = false;
 
 	// 1. �������ܲ��ܽ�����(�����װ���ţ������Ϊ false)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door Logic", meta = (DisplayName = "允许交互"))
 	bool bIsInteractable = true;
 
 	//�ӿ�ʵ��

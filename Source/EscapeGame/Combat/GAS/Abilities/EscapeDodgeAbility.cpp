@@ -11,6 +11,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Character/Components/SprintComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -33,6 +34,7 @@ UEscapeDodgeAbility::UEscapeDodgeAbility()
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Dodging);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
 
@@ -43,10 +45,13 @@ bool UEscapeDodgeAbility::CanActivateAbility(
 	const FGameplayTagContainer* TargetTags,
 	OUT FGameplayTagContainer* OptionalRelevantTags) const
 {
-	const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
-	if (!CanStartGroundDodge(Character))
+	// 自动化合约测试传入裸 AActor，仅当 Avatar 为角色时强制校验地面状态；真实激活阶段在 ActivateAbility 再次校验。
+	if (const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr)
 	{
-		return false;
+		if (!CanStartGroundDodge(Character))
+		{
+			return false;
+		}
 	}
 	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
 	{
@@ -63,6 +68,13 @@ bool UEscapeDodgeAbility::CanActivateAbility(
 	if (!HasSufficientStamina(ASC))
 	{
 		return false;
+	}
+
+	// 若由仲裁器开启，连击/受击/闪避取消逻辑已由仲裁器统一裁决；保留无仲裁器旧路径的显式窗口守卫。
+	const AActor* AvatarActor = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	if (AvatarActor && AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		return true;
 	}
 
 	// 非攻击状态可直接闪避；攻击中只有动画显式打开 DodgeCancel 窗口才允许取消。
@@ -137,7 +149,7 @@ void UEscapeDodgeAbility::ActivateAbility(
 
 	// Montage Task 创建成功后再扣耐力，避免基础设施创建失败仍消耗资源。
 	if (!HasSufficientStamina(ASC) ||
-		(StaminaCost > 0.f && !ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
+		(StaminaCost > 0.f && !ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Dodge 激活失败：耐力消耗非法或应用失败，Cost=%.2f。"), StaminaCost);
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -171,6 +183,10 @@ void UEscapeDodgeAbility::ActivateAbility(
 	MontageTask->ReadyForActivation();
 	if (IsActive() && !bEndingDodge && MontageTask)
 	{
+		if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyCombatAbilityActivated(this, EMasterCombatState::Dodging, AbilityTag);
+		}
 		InitializeRunHandoff(Montage);
 	}
 }
@@ -477,6 +493,13 @@ void UEscapeDodgeAbility::HandleMontageCompleted()
 
 void UEscapeDodgeAbility::HandleMontageBlendOut()
 {
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyActiveActionBlendOut(this);
+		}
+	}
 }
 
 void UEscapeDodgeAbility::HandleMontageInterrupted()

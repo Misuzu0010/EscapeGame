@@ -1,6 +1,7 @@
 #include "Combat/Encounter/CombatEncounterDirector.h"
 
 #include "AbilitySystemInterface.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Abilities/GameplayAbility.h"
@@ -10,6 +11,7 @@
 #include "BrainComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 
 UCombatEncounterDirector::UCombatEncounterDirector()
@@ -35,6 +37,7 @@ void UCombatEncounterDirector::BeginPlay()
 
 void UCombatEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SyncPlayerEncounterCombatThreat(false);
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
@@ -241,8 +244,10 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 		{
 			SetPhase(ECombatEncounterPhase::Completed);
 		}
-		// 处决持有双方动画和 AI；延后转阶段，避免无敌与 Brain 恢复交叉覆盖。
-		else if (Attributes && !ASC->IsExecutionLocked() && Attributes->GetMaxHealth() > 0.f &&
+		// 处决与转阶段锁持有双方动画和 AI；延后转阶段，避免无敌与 Brain 恢复交叉覆盖。
+		else if (Attributes && !ASC->IsExecutionLocked() &&
+			!ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition) &&
+			Attributes->GetMaxHealth() > 0.f &&
 			Attributes->GetHealth() / Attributes->GetMaxHealth() <= BossPhase3HealthThreshold)
 		{
 			EnterBossPhase3();
@@ -420,6 +425,11 @@ void UCombatEncounterDirector::SetPhase(ECombatEncounterPhase NewPhase)
 	}
 
 	CurrentPhase = NewPhase;
+	const bool bThreatActive =
+		NewPhase == ECombatEncounterPhase::Phase1_Waves ||
+		NewPhase == ECombatEncounterPhase::Phase2_Boss ||
+		NewPhase == ECombatEncounterPhase::Phase3_BossEnraged;
+	SyncPlayerEncounterCombatThreat(bThreatActive);
 	OnPhaseChanged.Broadcast(NewPhase);
 	if (UWorld* World = GetWorld())
 	{
@@ -489,5 +499,20 @@ void UCombatEncounterDirector::ClearSpawnedActors()
 	if (IsValid(BossActor))
 	{
 		BossActor->Destroy();
+	}
+}
+
+void UCombatEncounterDirector::SyncPlayerEncounterCombatThreat(bool bThreatActive)
+{
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
+	if (!IsValid(PlayerPawn))
+	{
+		return;
+	}
+	if (UCombatActionArbiterComponent* Arbiter = PlayerPawn->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		Arbiter->SetExternalCombatThreatActive(bThreatActive);
 	}
 }

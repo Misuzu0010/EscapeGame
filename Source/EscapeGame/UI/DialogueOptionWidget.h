@@ -24,7 +24,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	void InitializeOption(const FGameplayTag& InOptionID, const FText& InOptionText);
 
-	UPROPERTY(BlueprintAssignable, Category="Dialogue")
+	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "对话选项点击事件"))
 	FOnDialogueOptionClicked OnOptionClicked;
 
 protected:

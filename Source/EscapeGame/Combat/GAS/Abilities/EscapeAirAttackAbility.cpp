@@ -5,6 +5,7 @@
 #include "Animation/AnimMontage.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/WeaponDefinition.h"
@@ -25,8 +26,12 @@ UEscapeAirAttackAbility::UEscapeAirAttackAbility()
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_Combat_AirAttack);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dodging);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Rolling);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Parrying);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 	AirAttackMontage = TSoftObjectPtr<UAnimMontage>(FSoftObjectPath(
 		TEXT("/Game/ThirdPerson/AnimationAsset/Montages/AirAttack/AM_Yuno_AirAttack_02.AM_Yuno_AirAttack_02")));
@@ -64,7 +69,7 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		ActiveMontage->GetSectionIndex(TEXT("Start")) == INDEX_NONE ||
 		ActiveMontage->GetSectionIndex(TEXT("Loop")) == INDEX_NONE ||
 		ActiveMontage->GetSectionIndex(TEXT("End")) == INDEX_NONE ||
-		!FMath::IsFinite(Damage) || Damage < 0.f || !FMath::IsFinite(PostureDamage) || PostureDamage < 0.f ||
+		!FMath::IsFinite(DamageMultiplier) || DamageMultiplier < 0.f || !FMath::IsFinite(PostureDamage) || PostureDamage < 0.f ||
 		!FMath::IsFinite(MaximumAirSeconds) || MaximumAirSeconds < 1.f)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("跳劈未启动：角色、装备、三段 Montage 或动作参数不完整。"));
@@ -76,7 +81,7 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	if (!MontageTask || !Attributes || !FMath::IsFinite(StaminaCost) || StaminaCost < 0.f ||
 		Attributes->GetStamina() < StaminaCost ||
-		(StaminaCost > 0.f && !ASC->ApplyCombatEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
+		(StaminaCost > 0.f && !ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("跳劈未启动：播放任务创建失败或耐力支付失败。"));
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -121,6 +126,11 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 	ActiveInstanceId = Instance->GetInstanceID();
+	if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		Arbiter->NotifyCombatAbilityActivated(
+			this, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_AirAttack);
+	}
 	AirDeadline = GetWorld()->GetTimeSeconds() + MaximumAirSeconds;
 	GetWorld()->GetTimerManager().SetTimer(LandingTimer, this, &UEscapeAirAttackAbility::UpdateLanding, 1.f / 60.f, true);
 }
@@ -192,7 +202,7 @@ void UEscapeAirAttackAbility::HandleDetectionBegin(USkeletalMeshComponent* Sourc
 		Context.ActionTag = EscapeGameplayTags::Action_Combat_AirAttack;
 		Context.IncomingAttackTag = EscapeGameplayTags::Ability_Combat_AirAttack;
 		Context.DamageTypeTag = Weapon->DamageTypeTag;
-		Context.Damage = Damage;
+		Context.DamageMultiplier = DamageMultiplier;
 		Context.PostureDamage = PostureDamage;
 		AttackHandle = Character->AttackRuntimeComp->CreateAttack(Context, 0);
 	}
@@ -241,6 +251,13 @@ void UEscapeAirAttackAbility::HandleBlendOut()
 	if (bLandingCommitted && GetWorld())
 	{
 		GetWorld()->GetTimerManager().ClearTimer(LandingTimer);
+	}
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyActiveActionBlendOut(this);
+		}
 	}
 }
 

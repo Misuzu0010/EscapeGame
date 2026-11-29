@@ -24,7 +24,7 @@ public:
 	UEscapeLightComboAbility();
 
 	/** 轻攻击动作数据，四段动作通过 CharacterAnimData 的 GameplayTag 查表。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (DisplayName = "战斗动作数据"))
 	TObjectPtr<UCharacterAnimData> CombatData;
 
 	/** 开启时要求本轮四段各造成一次生命伤害；关闭后只需到达第四段的资格窗口。 */
@@ -35,18 +35,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (DisplayName = "允许第四段循环轻击"))
 	bool bLoopLightCombo = true;
 
-	/** 向当前连招 Ability 提交一次轻攻击输入；只在 Combo 窗口内缓存。 */
-	void QueueLightAttackInput();
-	/** 当前是否处于第四段的循环出口，允许松开左键后接重击。 */
+	/** 向当前连招 Ability 提交一次轻击，窗口开放时立即换段。 */
+	void HandleLightAttackInput();
+	/** 当前是否已到达第四段的重击出口，供长按重击接管。 */
 	bool CanTransitionToPowerAttack() const;
 
 	/** 仅接受本 Ability 当前 Montage 播放实例打开的队列式连段窗口。 */
 	void NotifyComboWindowBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
-	/** 关闭匹配的窗口；前三段自然到尾且有缓存输入时，立即换段。 */
-	void NotifyComboWindowEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, bool bReachedEnd);
+	/** 关闭匹配的窗口，换段只由输入触发。 */
+	void NotifyComboWindowEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 
 	/** PowerAttackReady 资格持续时间，单位为秒。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Combo", meta = (ClampMin = "0.0", DisplayName = "重击资格持续时长"))
 	float PowerAttackReadyDuration = 5.f;
 protected:
 	/** 重置连招状态、绑定 ASC 委托并开始第一段动作。 */
@@ -68,8 +68,8 @@ private:
 	/** 播放指定连击段并绑定 Montage 生命周期回调。 */
 	bool StartComboSegment(int32 SegmentIndex);
 
-	/** 前三段的输入窗口正常结束并消费缓存后，播放下一段。 */
-	void AdvanceComboSegment();
+	/** 校验开放窗口仍属于当前 Ability 正在播放的 Montage 实例。 */
+	bool IsComboWindowOpenForCurrentMontage() const;
 
 	/** 清理 ASC 窗口与攻击窗口委托，避免 Ability 结束后残留回调。 */
 	void UnbindCombatDelegates();
@@ -82,11 +82,11 @@ private:
 	/** 第四段窗口打开且满足配置的命中要求时，仅授予本轮一次资格。 */
 	void TryGrantPowerAttackReady();
 
-	/** 未发生窗口换段的 Montage 正常完成后结束连招，不再延迟消费缓存。 */
+	/** 当前段的 Montage 正常完成后结束连招。 */
 	UFUNCTION()
 	void HandleMontageCompleted();
 
-	/** Montage 淡出回调；前三段推进由输入窗口正常结束驱动。 */
+	/** Montage 淡出回调，保留 Ability 到播放完成或被打断。 */
 	UFUNCTION()
 	void HandleMontageBlendOut();
 
@@ -114,11 +114,10 @@ private:
 	/** 本轮已发放过重击资格，避免同段多目标刷新资格时长。 */
 	bool bPowerAttackGrantedThisCycle = false;
 
-	/** Combo Window 内是否缓存了下一次轻攻击输入。 */
-	bool bBufferedLightInput = false;
-
 	/** 当前段是否处于 Combo Window。 */
 	bool bComboWindowActive = false;
+	/** 当前段是否已到达第四段的重击出口，到换段或 Ability 结束时清除。 */
+	bool bReachedPowerAttackExit = false;
 	/** 实际打开输入窗口的 Montage 实例编号，防止旧队列 End 关闭新窗口。 */
 	int32 ActiveComboWindowMontageInstanceId = INDEX_NONE;
 	/** 打开输入窗口的角色 Mesh，窗口状态不保存在共享通知资产上。 */

@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -34,11 +34,7 @@ struct FCombatActionDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|检测", meta = (DisplayName = "检测半径"))
 	float TraceRadius = 60.f;
 
-	// 伤害类型 (可以在蓝图里设置成不同的子类，触发不同的受击反应)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|伤害", meta = (DisplayName = "基础伤害"))
-	float BaseDamage = 20.f;
-
-	//伤害倍率 (最终伤害 = BaseDamage * DamageMultiplier，可以用来实现暴击等效果)
+	// 动作倍率；实际生命伤害由属性集中的攻击力、防御力与暴击属性统一计算。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|伤害", meta = (DisplayName = "伤害倍率"))
 	float DamageMultiplier = 1.0f;
 
@@ -58,20 +54,20 @@ struct FCombatActionDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|击退", meta = (DisplayName = "击飞力度"))
 	float LaunchImpulse = 300.f;
 
-	// 攻击输入缓存容忍时间 (单位：秒，表示在攻击动画的某个窗口期内，玩家输入攻击指令会被缓存并在窗口期结束时执行)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|输入", meta = (DisplayName = "攻击输入缓存时间"))
+	// [已废弃-仅保留资产兼容] 旧 EscapeCombatComponent 输入缓存时长，已由 UActionRequestComponent 双门控脉冲缓冲替代。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|输入(Legacy)", meta = (DisplayName = "[Legacy]攻击输入缓存时间"))
 	float AttackInputCacheTolerance = 1.0f;
 
-	// 连击输入缓存宽容度 (单位：秒，表示在连击动画的哪个时间窗口内按下攻击键可以触发下一段连招))
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|输入", meta = (DisplayName = "连击输入缓存时间"))
+	// [已废弃-仅保留资产兼容] 旧连击缓存容忍时间，已由 UActionRequestComponent + Window.Combat.Combo 脉冲门控替代。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|输入(Legacy)", meta = (DisplayName = "[Legacy]连击输入缓存时间"))
 	float ComboInputCacheTolerance = 0.45f;
 
-	//连击耐力消耗 (单位：点，表示执行该攻击动作时消耗的耐力值，可以用来限制连续攻击的次数或频率)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|闪避", meta = (DisplayName = "闪避耐力消耗"))
+	// [已废弃-仅保留资产兼容] 旧闪避耐力消耗字段，当前由 UEscapeDodgeAbility 配置驱动。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|闪避(Legacy)", meta = (DisplayName = "[Legacy]闪避耐力消耗"))
 	float DodgeStaminaCost = 15.f;
 
-	// 闪避无敌持续时间 (单位：秒，表示执行闪避动作后角色处于无敌状态的持续时间，可以用来平衡闪避的强度和风险)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|闪避", meta = (DisplayName = "闪避无敌时长"))
+	// [已废弃-仅保留资产兼容] 旧闪避无敌时长字段，当前由 Window.Combat.DodgeIFrame 脉冲窗口驱动。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|闪避(Legacy)", meta = (DisplayName = "[Legacy]闪避无敌时长"))
 	float DodgeInvisibilityDuration = 0.35f;
 
 	// 执行该动作时授予角色的标签 (可以用来在蓝图里查表，决定角色在执行该动作时具备哪些状态或能力)
@@ -90,12 +86,12 @@ struct FCombatActionDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|反馈", meta = (DisplayName = "命中特效"))
 	TSoftObjectPtr<UNiagaraSystem> HitImpactAffect;
 	
-	// 下一段连招的标签 (可以用来在蓝图里查表，决定下一段连招的动作定义)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|连击", meta = (DisplayName = "下一段连击标签"))
+	// [已废弃-仅保留资产兼容] 下一段连招标签由 UEscapeLightComboAbility 连击索引与仲裁器统一管理。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|连击(Legacy)", meta = (DisplayName = "[Legacy]下一段连击标签"))
 	FGameplayTag NextComboTag;
 	
-	//是否可被打断
-	UPROPERTY(EditDefaultsOnly, Category = "战斗|标签", meta = (DisplayName = "可被打断"))
+	// [已废弃-仅保留资产兼容] 旧打断标记，当前动作取消完全由 UCombatActionArbiterComponent 仲裁栈与窗口脉冲控制。
+	UPROPERTY(EditDefaultsOnly, Category = "战斗|标签(Legacy)", meta = (DisplayName = "[Legacy]可被打断"))
 	bool bCanBeInterrupted = true;
 	
 };

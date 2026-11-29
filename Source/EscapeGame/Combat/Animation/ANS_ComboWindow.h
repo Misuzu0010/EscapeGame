@@ -4,8 +4,8 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "ANS_ComboWindow.generated.h"
 
-/** 队列式连段输入窗口；只转发来源身份，不保存共享的角色或播放状态。 */
-UCLASS(meta = (DisplayName = "连段输入窗口（队列）"))
+/** 即时续段的输入窗口，使用 Queued 通知转发播放实例身份。 */
+UCLASS(meta = (DisplayName = "连段输入窗口（即时）"))
 class ESCAPEGAME_API UANS_ComboWindow : public UAnimNotifyState
 {
 	GENERATED_BODY()
@@ -16,7 +16,10 @@ public:
 	/** 由 Montage 队列上下文转发当前播放实例的窗口开始。 */
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
-	/** 转发原播放实例的窗口结束及自然到尾标记，不用当前播放实例代替旧事件身份。 */
+	/** 每帧向 CombatWindowComponent 发送连段窗口心跳脉冲。 */
+	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
+		float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
+	/** 转发原播放实例的窗口结束，由 WindowComp/Ability 关闭匹配窗口。 */
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;
 	/** 在通知轨道显示中文名称。 */

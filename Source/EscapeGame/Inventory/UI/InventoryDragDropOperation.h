@@ -17,11 +17,11 @@ class ESCAPEGAME_API UInventoryDragDropOperation : public UDragDropOperation
 	GENERATED_BODY()
 public:
 	// 拖拽起点的真实背包槽位。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DragDrop")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DragDrop", meta = (DisplayName = "来源背包槽位索引"))
 	int32 SourceSlotIndex = INDEX_NONE;
 
 	// ?? 来源组件 (弱指针引用，防止组件销毁后崩溃)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DragDrop")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DragDrop", meta = (DisplayName = "来源背包组件"))
 	TWeakObjectPtr<UInventoryComponent> SourceComponent;
 
 	// 来源格子只持有弱引用，用于结束或取消拖拽时恢复外观。

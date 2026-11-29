@@ -18,9 +18,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnEscapeStaminaChanged, float, Cur
 
 /**
  * 玩家与敌人共用的基础战斗属性集合。
- * 第一阶段只定义数据边界；伤害、消耗和 Buff 在 GameplayEffect 中实现。
+ * 初始数值直接在角色蓝图默认值中配置，运行时由 GAS 统一读写。
  */
-UCLASS()
+UCLASS(EditInlineNew)
 class ESCAPEGAME_API UEscapeAttributeSet : public UAttributeSet
 {
 	GENERATED_BODY()
@@ -29,69 +29,73 @@ public:
 	UEscapeAttributeSet();
 
 	/** GAS Health 变化事件，供 HUD 和战斗反馈读取。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes", meta = (DisplayName = "生命值变化事件"))
 	FOnEscapeHealthChanged OnHealthChanged;
 
 	/** Health 归零事件，角色应在回调中执行死亡和 AI 清理。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes", meta = (DisplayName = "死亡请求事件"))
 	FOnEscapeDeathRequested OnDeathRequested;
 
 	/** GAS Stamina 变化事件，供 Dodge、技能和 HUD 使用。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Attributes", meta = (DisplayName = "耐力值变化事件"))
 	FOnEscapeStaminaChanged OnStaminaChanged;
 
 	/** 当前生命值，归零表示角色进入死亡判定。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "当前生命值"))
 	FGameplayAttributeData Health;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, Health)
 
 	/** 最大生命值，决定 Health 的上限。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "最大生命值"))
 	FGameplayAttributeData MaxHealth;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, MaxHealth)
 
 	/** 当前耐力值，用于闪避和其他消耗动作。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "当前耐力值"))
 	FGameplayAttributeData Stamina;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, Stamina)
 
 	/** 最大耐力值，决定 Stamina 的上限。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "最大耐力值"))
 	FGameplayAttributeData MaxStamina;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, MaxStamina)
 
 	/** 当前架势值，归零时进入失衡或可处决状态。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "当前架势值"))
 	FGameplayAttributeData Posture;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, Posture)
 
 	/** 最大架势值，决定角色可承受的失衡压力。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "最大架势值"))
 	FGameplayAttributeData MaxPosture;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, MaxPosture)
 
-	/** 攻击力占位属性；装备系统接入后由基础属性与装备加成共同决定。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	/** 普通攻击的基础攻击力；动作只提供倍率，装备与 Buff 通过 GAS 修正该属性。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "攻击力"))
 	FGameplayAttributeData AttackPower;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, AttackPower)
 
-	/** 防御力占位属性；装备系统接入后由基础属性与装备加成共同决定。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	/** 普通生命伤害的固定减伤值，不影响架势伤害和处决。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "防御力"))
 	FGameplayAttributeData Defense;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, Defense)
 
-	/** 暴击率占位属性；数值单位为百分比，例如 15 表示 15%。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	/** 普通生命伤害的暴击概率；数值单位为百分比，例如 15 表示 15%。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "暴击率", ClampMin = "0", ClampMax = "100"))
 	FGameplayAttributeData CriticalChance;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, CriticalChance)
 
-	/** 暴击伤害占位属性；数值单位为百分比，例如 150 表示 150%。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Attributes")
+	/** 暴击后的总伤害百分比；例如 150 表示 1.5 倍，最小为 100。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Attributes", meta = (DisplayName = "暴击伤害", ClampMin = "100"))
 	FGameplayAttributeData CriticalDamage;
 	ESCAPE_ATTRIBUTE_ACCESSORS(UEscapeAttributeSet, CriticalDamage)
 
 	/** 属性写入前保证基础战斗数值非负。 */
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
+	/** 耐力基础值与当前值使用相同约束，避免持续恢复使基础值越过上限。 */
+	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
+	/** ASC 直接修改或 Effect 更新耐力后，统一通知界面，不保留组件镜像。 */
+	virtual void PostAttributeChange(const FGameplayAttribute& Attribute, float OldValue, float NewValue) override;
 	/** Effect 执行后完成 Clamp、派生状态和 UI/死亡事件广播。 */
 	virtual void PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data) override;
 

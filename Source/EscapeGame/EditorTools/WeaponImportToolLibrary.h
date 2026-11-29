@@ -9,19 +9,19 @@ struct ESCAPEGAME_API FWeaponImportResult
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import")
+	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import", meta = (DisplayName = "操作成功"))
 	bool bSucceeded = false;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import")
+	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import", meta = (DisplayName = "静态网格对象路径"))
 	FString StaticMeshObjectPath;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import")
+	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import", meta = (DisplayName = "材质对象路径"))
 	FString MaterialObjectPath;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import")
+	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import", meta = (DisplayName = "武器配置对象路径"))
 	FString WeaponDefinitionObjectPath;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import")
+	UPROPERTY(BlueprintReadOnly, Category = "Weapon Import", meta = (DisplayName = "消息列表"))
 	TArray<FString> Messages;
 
 	void AddMessage(const FString& Message)
@@ -41,7 +41,6 @@ public:
 		const FString& SourceFolder,
 		const FString& DestinationPath,
 		const FString& AssetBaseName,
-		float BaseDamage = 20.0f,
 		float TraceRadius = 12.0f,
 		FName AttachSocketName = TEXT("WeaponSocket"),
 		FName TraceStartSocketName = TEXT("TraceStart"),

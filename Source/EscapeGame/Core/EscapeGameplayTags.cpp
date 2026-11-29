@@ -14,6 +14,9 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Attacking, "Action.State.Attacking");
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Dodging, "Action.State.Dodging");
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Rolling, "Action.State.Rolling");
+    UE_DEFINE_GAMEPLAY_TAG(Action_State_Parrying, "Action.State.Parrying");
+    UE_DEFINE_GAMEPLAY_TAG(Action_State_UsingItem, "Action.State.UsingItem");
+    UE_DEFINE_GAMEPLAY_TAG(Action_State_Stance, "Action.State.Stance");
     UE_DEFINE_GAMEPLAY_TAG(Action_State_Dead, "Action.State.Dead");
 
     UE_DEFINE_GAMEPLAY_TAG(Action_Combat_Light_1, "Action.Combat.Light.1");
@@ -31,14 +34,19 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_AirAttack, "Ability.Combat.AirAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Parry, "Ability.Combat.Parry");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Execution, "Ability.Combat.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Stance, "Ability.Combat.Stance");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_Buff, "Ability.Combat.Buff");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_DrinkPotion, "Ability.Combat.DrinkPotion");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_BossAttack, "Ability.Combat.BossAttack");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_EnemyMelee, "Ability.Combat.EnemyMelee");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_InputLatch, "Window.Combat.InputLatch");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Combo, "Window.Combat.Combo");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeCancel, "Window.Combat.DodgeCancel");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_MoveCancel, "Window.Combat.MoveCancel");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeIFrame, "Window.Combat.DodgeIFrame");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Parry, "Window.Combat.Parry");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_AttackTrace, "Window.Combat.AttackTrace");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_MeleeDetection, "Window.Combat.MeleeDetection");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Execution, "Window.Combat.Execution");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_PowerAttackReady, "Combat.PowerAttackReady");
 
@@ -54,13 +62,35 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Knockdown, "State.Debuff.Knockdown");
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Burn, "State.Debuff.Burn");
 
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Idle, "State.Master.Idle");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Moving, "State.Master.Moving");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Crouching, "State.Master.Crouching");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Sprinting, "State.Master.Sprinting");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Jumping, "State.Master.Jumping");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Interacting, "State.Master.Interacting");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Stance, "State.Master.Stance");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Attacking, "State.Master.Attacking");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Dodging, "State.Master.Dodging");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Parrying, "State.Master.Parrying");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_UsingItem, "State.Master.UsingItem");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_HitReact, "State.Master.HitReact");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_KnockDown, "State.Master.KnockDown");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Stunned, "State.Master.Stunned");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Execution, "State.Master.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(State_Master_Dead, "State.Master.Dead");
+	UE_DEFINE_GAMEPLAY_TAG(State_CombatMode_OutOfCombat, "State.CombatMode.OutOfCombat");
+	UE_DEFINE_GAMEPLAY_TAG(State_CombatMode_InCombat, "State.CombatMode.InCombat");
+	UE_DEFINE_GAMEPLAY_TAG(State_Lock_PhaseTransition, "State.Lock.PhaseTransition");
+	UE_DEFINE_GAMEPLAY_TAG(State_Lock_DeathDeferred, "State.Lock.DeathDeferred");
+
     UE_DEFINE_GAMEPLAY_TAG(Event_Montage_ComboWindow_Open, "Event.Montage.ComboWindow.Open");
     UE_DEFINE_GAMEPLAY_TAG(Event_Montage_ComboWindow_Close, "Event.Montage.ComboWindow.Close");
     UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Hit, "Event.Combat.Hit");
 
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Physical, "Data.Damage.Physical");
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fire, "Data.Damage.Fire");
-	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Damage, "Data.SetByCaller.Damage");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_DamageMultiplier, "Data.SetByCaller.DamageMultiplier");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_ExecutionDamage, "Data.SetByCaller.ExecutionDamage");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureDamage, "Data.SetByCaller.PostureDamage");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureRecovery, "Data.SetByCaller.PostureRecovery");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_HealthRecovery, "Data.SetByCaller.HealthRecovery");

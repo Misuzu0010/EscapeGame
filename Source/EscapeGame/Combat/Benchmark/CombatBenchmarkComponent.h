@@ -20,15 +20,15 @@ public:
 	UCombatBenchmarkComponent();
 
 	/** Benchmark 使用的敌人类。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark", meta = (DisplayName = "敌人类"))
 	TSubclassOf<AActor> EnemyClass;
 
 	/** 固定出生点；敌人数量超过数组长度时循环使用。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark", meta = (DisplayName = "出生变换列表"))
 	TArray<FTransform> SpawnTransforms;
 
 	/** 测试完成事件。 */
-	UPROPERTY(BlueprintAssignable, Category = "Benchmark")
+	UPROPERTY(BlueprintAssignable, Category = "Benchmark", meta = (DisplayName = "性能测试完成事件"))
 	FOnCombatBenchmarkFinished OnBenchmarkFinished;
 
 	/** 启动一次固定 Benchmark。 */

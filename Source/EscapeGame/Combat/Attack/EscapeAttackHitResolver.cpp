@@ -66,8 +66,8 @@ FEscapeAttackResult FEscapeAttackHitResolver::Resolve(const FEscapeAttackContext
 	const float OldHealth = Attributes->GetHealth();
 	const float OldPosture = Attributes->GetPosture();
 	// 生命和架势一次提交，绝不先调用旧 ApplyDamage 再补 Effect。
-	const bool bEffectApplied = Context.SourceASC->ApplyCombatEffectToTarget(TargetASC,
-		Context.Damage, Context.PostureDamage, 0.f, Context.Attacker.Get(), Context.DamageCauser.Get(), &Candidate.Hit);
+	const bool bEffectApplied = Context.SourceASC->ApplyAttackEffectToTarget(TargetASC,
+		Context.DamageMultiplier, Context.PostureDamage, 0.f, Context.DamageCauser.Get(), &Candidate.Hit);
 	if (!bEffectApplied)
 	{
 		Result.Resolution = EEscapeAttackResolution::EffectFailed;
@@ -92,7 +92,7 @@ FEscapeAttackResult FEscapeAttackHitResolver::Resolve(const FEscapeAttackContext
 	if (bChanged && IsValid(Target))
 	{
 		FCombatDamageContext DamageContext;
-		DamageContext.DamageValue = Context.Damage;
+		DamageContext.DamageMultiplier = Context.DamageMultiplier;
 		DamageContext.PostureDamageValue = Context.PostureDamage;
 		DamageContext.InstigatorActor = Context.Attacker.Get();
 		DamageContext.TargetActor = Target;
@@ -105,6 +105,18 @@ FEscapeAttackResult FEscapeAttackHitResolver::Resolve(const FEscapeAttackContext
 			FVector::UpVector * Context.LaunchImpulse;
 		// Effect 已完成，即使攻击在生命事件中取消，仍提交已发生伤害的完整反应。
 		IEscapeCombatDamageable::Execute_RequestDamageReaction(Target, DamageContext, Result.DamageResult);
+	}
+	if (bChanged)
+	{
+		if (UEscapeAbilitySystemComponent* ResolvedSourceASC = Context.SourceASC.Get())
+		{
+			// 新攻击运行时同样通知 ASC；不借用可被取消的 Ability 回调传递表现结果。
+			FEscapeCombatHitResolvedData HitData;
+			HitData.TargetActor = Result.Target.Get();
+			HitData.ActionTag = Result.ActionTag;
+			HitData.DamageResult = Result.DamageResult;
+			ResolvedSourceASC->NotifyCombatHitResolved(HitData);
+		}
 	}
 	return Result;
 }

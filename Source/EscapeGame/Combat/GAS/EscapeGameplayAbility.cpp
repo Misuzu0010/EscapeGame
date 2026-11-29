@@ -1,7 +1,10 @@
 #include "Combat/GAS/EscapeGameplayAbility.h"
 
 #include "Character/Components/StateMachineComponent.h"
+#include "Combat/FSM/ActionRequestComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Core/EscapeGameplayTags.h"
 
 UEscapeGameplayAbility::UEscapeGameplayAbility()
 {
@@ -22,6 +25,31 @@ bool UEscapeGameplayAbility::CanActivateAbility(
 	}
 
 	const AActor* AvatarActor = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	if (const UCombatActionArbiterComponent* Arbiter = AvatarActor
+		? AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>()
+		: nullptr)
+	{
+		if (Arbiter->IsHardControlledOrDead())
+		{
+			const EMasterCombatState MasterState = Arbiter->GetMasterState();
+			const bool bIsDodgeOrRoll = GetAssetTags().HasTag(EscapeGameplayTags::Ability_Combat_Dodge) ||
+				GetAssetTags().HasTag(EscapeGameplayTags::Ability_Combat_Roll);
+			const UActionRequestComponent* ActionReq = AvatarActor->FindComponentByClass<UActionRequestComponent>();
+			const UEscapeAbilitySystemComponent* ASC = ActorInfo
+				? Cast<UEscapeAbilitySystemComponent>(ActorInfo->AbilitySystemComponent.Get())
+				: nullptr;
+			const bool bHitEscapeReady = MasterState == EMasterCombatState::HitReact && bIsDodgeOrRoll &&
+				((ActionReq && (ActionReq->HasActiveRequest(ECombatActionRequest::Dodge) ||
+								ActionReq->HasActiveRequest(ECombatActionRequest::Roll))) ||
+				 (ASC && ASC->HasMatchingGameplayTag(EscapeGameplayTags::Window_Combat_DodgeCancel)) ||
+				 Arbiter->GetComboContext().ConsecutiveHitCount >= Arbiter->ChainHitEscapeThreshold);
+			if (!bHitEscapeReady)
+			{
+				return false;
+			}
+		}
+	}
+
 	const UStateMachineComponent* StateMachine = AvatarActor
 		? AvatarActor->FindComponentByClass<UStateMachineComponent>()
 		: nullptr;
@@ -32,7 +60,7 @@ bool UEscapeGameplayAbility::CanActivateAbility(
 
 	const ECharacterState State = StateMachine->GetCurrentState();
 	return State != ECharacterState::Dead && State != ECharacterState::Stunned &&
-		State != ECharacterState::HitReact && State != ECharacterState::KnockDown;
+		State != ECharacterState::HitReact && State != ECharacterState::KnockDown && State != ECharacterState::Block;
 }
 
 UEscapeAbilitySystemComponent* UEscapeGameplayAbility::GetEscapeAbilitySystemComponent() const

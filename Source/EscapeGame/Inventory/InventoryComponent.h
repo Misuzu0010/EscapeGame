@@ -28,10 +28,10 @@ public:
 	// Called every frame
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Inventory")
+	UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Inventory", meta = (DisplayName = "背包物品列表"))
 	TArray<FItemStack>Items;
 
-	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	UPROPERTY(BlueprintAssignable, Category = "Inventory", meta = (DisplayName = "背包更新事件"))
 	FOnInventoryUpdated OnInventoryUpdated;
 
 	/**
@@ -66,7 +66,7 @@ public:
 	TMap<FGameplayTag, double>LastUseTime;*/
 
 	// 背包容量 (比如 20 格)
-	UPROPERTY(EditDefaultsOnly, Category = "Inventory")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory", meta = (DisplayName = "背包容量"))
 	int32 InventoryCapacity = 30;
 
 	// ?? 核心功能：交换两个格子的物品

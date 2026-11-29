@@ -2,6 +2,7 @@
 
 #include "Dialogue/DialogueQuestSubsystem.h"
 
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "VectorVMRuntime.h"
 #include "Dialogue/QuestDefinition.h"
 #include "Dialogue/DialogueDefinition.h"
@@ -25,6 +26,23 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 	{
 		UE_LOG(LogTemp, Error, TEXT("StartConversation 失败：Participant 当前不允许对话。Owner=%s"), *GetNameSafe(Participant->GetOwner()));
 		return false;
+	}
+
+	if (const UCombatActionArbiterComponent* Arbiter = Instigator->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		const bool bForcedDialogue = Participant->bForceDialogueBeforeCombat ||
+			Participant->TriggerMode == EDialogueTriggerMode::ForcedBeforeCombat ||
+			Participant->TriggerMode == EDialogueTriggerMode::BossIntro ||
+			Participant->TriggerMode == EDialogueTriggerMode::ScriptedOnly;
+		if (Arbiter->IsHardControlledOrDead() || Arbiter->IsInCombatActionState() ||
+			(Arbiter->IsInCombat() && !bForcedDialogue))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("StartConversation 被战斗仲裁拦截：MasterState=%d, InCombat=%s, Owner=%s"),
+				static_cast<int32>(Arbiter->GetMasterState()),
+				Arbiter->IsInCombat() ? TEXT("true") : TEXT("false"),
+				*GetNameSafe(Participant->GetOwner()));
+			return false;
+		}
 	}
 
 	if (bConversationOpen)

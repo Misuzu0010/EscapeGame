@@ -12,12 +12,37 @@
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/Items/ItemAction_Boosting.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 
 UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 {
 	// 当前 Demo 为本地单机验证，ASC 不逐帧更新，也不默认开启网络复制。
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(false);
+}
+
+bool UEscapeAbilitySystemComponent::ApplyStaminaChange(float Delta)
+{
+	if (!FMath::IsFinite(Delta) || !GetSet<UEscapeAttributeSet>())
+	{
+		return false;
+	}
+
+	// 冲刺每帧更新耐力，沿用 ASC 的即时修改，避免反复分配瞬时 GameplayEffect。
+	ApplyModToAttribute(UEscapeAttributeSet::GetStaminaAttribute(), EGameplayModOp::Additive, Delta);
+	return true;
+}
+
+bool UEscapeAbilitySystemComponent::ApplyMaxStaminaChange(float Delta)
+{
+	if (!FMath::IsFinite(Delta) || !GetSet<UEscapeAttributeSet>())
+	{
+		return false;
+	}
+
+	ApplyModToAttribute(UEscapeAttributeSet::GetMaxStaminaAttribute(), EGameplayModOp::Additive, Delta);
+	return true;
 }
 
 void UEscapeAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -34,14 +59,25 @@ void UEscapeAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 	Super::EndPlay(EndPlayReason);
 }
 
-bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
+bool UEscapeAbilitySystemComponent::ApplyAttackEffectToTarget(
 	UAbilitySystemComponent* TargetASC,
-	float Damage,
+	float DamageMultiplier,
 	float PostureDamage,
 	float StaminaCost,
-	AActor* InstigatorActor,
 	AActor* EffectCauserActor,
 	const FHitResult* HitResult)
+{
+	return SubmitCombatAttributeEffect(TargetASC, DamageMultiplier, PostureDamage, StaminaCost, 0.f, EffectCauserActor, HitResult);
+}
+
+bool UEscapeAbilitySystemComponent::ApplyExecutionDamageToTarget(UAbilitySystemComponent* TargetASC, float ExecutionDamage)
+{
+	return SubmitCombatAttributeEffect(TargetASC, 0.f, 0.f, 0.f, ExecutionDamage);
+}
+
+bool UEscapeAbilitySystemComponent::SubmitCombatAttributeEffect(UAbilitySystemComponent* TargetASC,
+	float DamageMultiplier, float PostureDamage, float StaminaCost, float ExecutionDamage,
+	AActor* EffectCauserActor, const FHitResult* HitResult)
 {
 	if (!IsValid(TargetASC))
 	{
@@ -49,26 +85,30 @@ bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
 		return false;
 	}
 
-	// 统一在 Effect 边界收敛输入，避免调用方用负伤害意外实现治疗或资源返还。
-	const float SafeDamage = FMath::Max(0.f, Damage);
+	if (!FMath::IsFinite(DamageMultiplier) || !FMath::IsFinite(PostureDamage) ||
+		!FMath::IsFinite(StaminaCost) || !FMath::IsFinite(ExecutionDamage) ||
+		!GetSet<UEscapeAttributeSet>() || !TargetASC->GetSet<UEscapeAttributeSet>())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Combat Effect 应用失败：数值非法或参与方缺少属性集。"));
+		return false;
+	}
+	// 禁止负倍率或负消耗绕过专用恢复入口。
+	const float SafeMultiplier = FMath::Max(0.f, DamageMultiplier);
+	const float SafeExecutionDamage = FMath::Max(0.f, ExecutionDamage);
 	const float SafePostureDamage = FMath::Max(0.f, PostureDamage);
 	const float SafeStaminaCost = FMath::Max(0.f, StaminaCost);
-	if (SafeDamage <= 0.f && SafePostureDamage <= 0.f && SafeStaminaCost <= 0.f)
+	if (SafeMultiplier <= 0.f && SafeExecutionDamage <= 0.f && SafePostureDamage <= 0.f && SafeStaminaCost <= 0.f)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Combat Effect 应用失败：Damage、PostureDamage 和 StaminaCost 均为零。"));
+		UE_LOG(LogTemp, Warning, TEXT("Combat Effect 应用失败：动作倍率、处决伤害、架势伤害及耐力消耗均为零。"));
 		return false;
 	}
 
-	// 默认 Context 来自当前 ASC；受击兼容入口可传入真正攻击者，覆盖目标 ASC 的默认 Owner/Avatar。
+	// 必须由真正攻击者的 ASC 创建 Spec，保证 Source 捕获来自攻击者而非受击者。
 	FGameplayEffectContextHandle Context = MakeEffectContext();
-	AActor* DefaultInstigator = Context.GetInstigator();
-	AActor* DefaultEffectCauser = Context.GetEffectCauser();
-	AActor* ResolvedInstigator = IsValid(InstigatorActor)
-		? InstigatorActor
-		: DefaultInstigator;
+	AActor* ResolvedInstigator = Context.GetInstigator();
 	AActor* ResolvedEffectCauser = IsValid(EffectCauserActor)
 		? EffectCauserActor
-		: (IsValid(InstigatorActor) ? InstigatorActor : DefaultEffectCauser);
+		: Context.GetEffectCauser();
 	Context.AddInstigator(ResolvedInstigator, ResolvedEffectCauser);
 	Context.AddSourceObject(ResolvedEffectCauser ? ResolvedEffectCauser : ResolvedInstigator);
 	if (HitResult)
@@ -76,7 +116,7 @@ bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
 		Context.AddHitResult(*HitResult, true);
 	}
 
-	// 三项数值通过 SetByCaller 交给统一 ExecutionCalculation。
+	// 普通攻击与处决使用不同键，架势及耐力不参与生命伤害公式。
 	FGameplayEffectSpecHandle SpecHandle = MakeOutgoingSpec(
 		UEscapeCombatInstantEffect::StaticClass(), 1.f, Context);
 	if (!SpecHandle.IsValid() || !SpecHandle.Data.IsValid())
@@ -85,7 +125,8 @@ bool UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget(
 		return false;
 	}
 
-	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_Damage, SafeDamage);
+	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_DamageMultiplier, SafeMultiplier);
+	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_ExecutionDamage, SafeExecutionDamage);
 	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_PostureDamage, SafePostureDamage);
 	SpecHandle.Data->SetSetByCallerMagnitude(EscapeGameplayTags::Data_SetByCaller_StaminaCost, SafeStaminaCost);
 
@@ -252,7 +293,13 @@ bool UEscapeAbilitySystemComponent::TryHandleIncomingAttack(AActor* AttackerActo
 		return false;
 	}
 
-	return ActiveParryAbility->NotifyParrySuccess(AttackerActor, IncomingAttackTag);
+	const bool bSucceeded = ActiveParryAbility->NotifyParrySuccess(AttackerActor, IncomingAttackTag);
+	if (bSucceeded)
+	{
+		// 表现通知放在原有成功处理之后，不改变弹反判定或架势结算。
+		OnParrySucceeded.Broadcast(AttackerActor);
+	}
+	return bSucceeded;
 }
 
 void UEscapeAbilitySystemComponent::RegisterActiveLightComboAbility(UEscapeLightComboAbility* LightComboAbility)
@@ -271,11 +318,11 @@ void UEscapeAbilitySystemComponent::UnregisterActiveLightComboAbility(UEscapeLig
 	}
 }
 
-void UEscapeAbilitySystemComponent::QueueLightComboInput()
+void UEscapeAbilitySystemComponent::HandleLightComboInput()
 {
 	if (ActiveLightComboAbility)
 	{
-		ActiveLightComboAbility->QueueLightAttackInput();
+		ActiveLightComboAbility->HandleLightAttackInput();
 	}
 }
 
@@ -294,11 +341,11 @@ void UEscapeAbilitySystemComponent::NotifyComboWindowBegin(
 }
 
 void UEscapeAbilitySystemComponent::NotifyComboWindowEnd(
-	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, bool bReachedEnd)
+	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
 	if (IsValid(ActiveLightComboAbility))
 	{
-		ActiveLightComboAbility->NotifyComboWindowEnd(SourceMesh, Animation, MontageInstanceId, bReachedEnd);
+		ActiveLightComboAbility->NotifyComboWindowEnd(SourceMesh, Animation, MontageInstanceId);
 	}
 }
 
@@ -348,6 +395,9 @@ bool UEscapeAbilitySystemComponent::TryReserveExecution(UEscapeExecutionAbility*
 	FGameplayTagContainer CombatTags;
 	CombatTags.AddTag(EscapeGameplayTags::Ability_Combat);
 	BlockAbilitiesWithTags(CombatTags);
+	// 处决双人演出期间对称挂载转阶段与延迟死亡跨层锁。
+	AddLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+	AddLooseGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred);
 	return true;
 }
 
@@ -361,6 +411,8 @@ void UEscapeAbilitySystemComponent::ReleaseExecution(UEscapeExecutionAbility* Ex
 	FGameplayTagContainer CombatTags;
 	CombatTags.AddTag(EscapeGameplayTags::Ability_Combat);
 	UnBlockAbilitiesWithTags(CombatTags);
+	RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+	RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred);
 }
 
 bool UEscapeAbilitySystemComponent::IsExecutionLocked() const

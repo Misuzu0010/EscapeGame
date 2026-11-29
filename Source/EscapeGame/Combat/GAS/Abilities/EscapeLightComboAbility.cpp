@@ -4,6 +4,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Character/Animation/CharacterAnimData.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
@@ -17,6 +18,13 @@ UEscapeLightComboAbility::UEscapeLightComboAbility()
 	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_LightCombo);
 	SetAssetTags(AssetTags);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dodging);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Rolling);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Parrying);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Invincible);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
@@ -35,13 +43,12 @@ void UEscapeLightComboAbility::ActivateAbility(
 		return;
 	}
 
-	// 新连招从第一段开始，并清除上一次 Ability 实例留下的输入与命中状态。
+	// 新连招从第一段开始，并清除上一次 Ability 实例留下的窗口与命中状态。
 	CurrentSegmentIndex = 0;
 	SuccessfulSegmentMask = 0;
 	bPowerAttackGrantedThisCycle = false;
 	ActiveComboMontage = nullptr;
 	EndActiveAttacks();
-	bBufferedLightInput = false;
 	bComboWindowActive = false;
 
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
@@ -81,6 +88,7 @@ void UEscapeLightComboAbility::EndAbility(
 		return;
 	}
 	bEndingAttack = true;
+	bReachedPowerAttackExit = false;
 	CloseComboWindow();
 	UnbindCombatDelegates();
 	EndActiveAttacks();
@@ -98,45 +106,60 @@ void UEscapeLightComboAbility::EndAbility(
 	CurrentSegmentIndex = 0;
 	SuccessfulSegmentMask = 0;
 	bPowerAttackGrantedThisCycle = false;
-	bBufferedLightInput = false;
 	bComboWindowActive = false;
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
-void UEscapeLightComboAbility::QueueLightAttackInput()
+void UEscapeLightComboAbility::HandleLightAttackInput()
 {
-	if (IsActive() && !bEndingAttack && bComboWindowActive)
+	if (!IsComboWindowOpenForCurrentMontage())
 	{
-		if (CurrentSegmentIndex == 3)
-		{
-			if (!bLoopLightCombo)
-			{
-				return;
-			}
-			// 第四段窗口是立即循环出口，不再等待整段后摇播完。
-			CurrentSegmentIndex = 0;
-			SuccessfulSegmentMask = 0;
-			bPowerAttackGrantedThisCycle = false;
-			bBufferedLightInput = false;
-			if (!StartComboSegment(CurrentSegmentIndex) && CurrentActorInfo)
-			{
-				EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-			}
-			return;
-		}
-		// 只在动画允许的 Combo Window 内缓存输入，窗口外按设计忽略。
-		bBufferedLightInput = true;
+		return;
 	}
+
+	const bool bFirstSegmentOfNewCycle = CurrentSegmentIndex == 3;
+	if (bFirstSegmentOfNewCycle && !bLoopLightCombo)
+	{
+		return;
+	}
+	if (bFirstSegmentOfNewCycle)
+	{
+		SuccessfulSegmentMask = 0;
+		bPowerAttackGrantedThisCycle = false;
+	}
+
+	// 输入到达就换段。StartComboSegment 先关掉旧窗口，再清理旧攻击和 Montage Task。
+	const int32 NextSegmentIndex = bFirstSegmentOfNewCycle ? 0 : CurrentSegmentIndex + 1;
+	if (!StartComboSegment(NextSegmentIndex) && IsActive() && !bEndingAttack && CurrentActorInfo)
+	{
+		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+	}
+}
+
+bool UEscapeLightComboAbility::IsComboWindowOpenForCurrentMontage() const
+{
+	if (!IsActive() || bEndingAttack || !bComboWindowActive || !ActiveComboMontage)
+	{
+		return false;
+	}
+	const UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
+	const USkeletalMeshComponent* SourceMesh = ActiveComboWindowMesh.Get();
+	const UAnimInstance* AnimInstance = SourceMesh ? SourceMesh->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* MontageInstance = AnimInstance
+		? AnimInstance->GetActiveInstanceForMontage(ActiveComboMontage.Get()) : nullptr;
+	return ASC && ASC->GetAnimatingAbility() == this && ASC->GetCurrentMontage() == ActiveComboMontage.Get() &&
+		MontageInstance && MontageInstance->GetInstanceID() == ActiveComboWindowMontageInstanceId;
 }
 
 bool UEscapeLightComboAbility::CanTransitionToPowerAttack() const
 {
-	return IsActive() && !bEndingAttack && CurrentSegmentIndex == 3 && bComboWindowActive;
+	return IsActive() && !bEndingAttack && bReachedPowerAttackExit;
 }
 
 bool UEscapeLightComboAbility::StartComboSegment(int32 SegmentIndex)
 {
+	bReachedPowerAttackExit = false;
 	CloseComboWindow();
 	if (!IsActive() || bEndingAttack)
 	{
@@ -192,25 +215,23 @@ bool UEscapeLightComboAbility::StartComboSegment(int32 SegmentIndex)
 	MontageTask->OnBlendOut.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageBlendOut);
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeLightComboAbility::HandleMontageCancelled);
+	CurrentSegmentIndex = SegmentIndex;
 	ActiveComboMontage = Montage;
-	bComboWindowActive = false;
 	MontageTask->ReadyForActivation();
+	if (IsActive() && !bEndingAttack)
+	{
+		if (AActor* AvatarActor = GetEscapeAvatarActor())
+		{
+			if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+			{
+				Arbiter->NotifyCombatAbilityActivated(
+					this, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_LightCombo, SegmentIndex + 1);
+				Arbiter->ClearDerivedFromStance();
+			}
+		}
+	}
 	// 播放过程可能同步触发取消，不能把已收尾的 Ability 当作启动成功。
 	return IsActive() && !bEndingAttack;
-}
-
-void UEscapeLightComboAbility::AdvanceComboSegment()
-{
-	if (!IsActive() || bEndingAttack || CurrentSegmentIndex >= 3)
-	{
-		return;
-	}
-	++CurrentSegmentIndex;
-	// StartComboSegment 负责作废旧攻击、停止旧任务和绑定新段回调。
-	if (!StartComboSegment(CurrentSegmentIndex) && IsActive() && !bEndingAttack && CurrentActorInfo)
-	{
-		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-	}
 }
 
 void UEscapeLightComboAbility::UnbindCombatDelegates()
@@ -233,6 +254,13 @@ void UEscapeLightComboAbility::HandleMontageCompleted()
 
 void UEscapeLightComboAbility::HandleMontageBlendOut()
 {
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyActiveActionBlendOut(this);
+		}
+	}
 }
 
 void UEscapeLightComboAbility::HandleMontageInterrupted()
@@ -273,41 +301,21 @@ void UEscapeLightComboAbility::NotifyComboWindowBegin(
 	ActiveComboWindowMesh = SourceMesh;
 	ActiveComboWindowMontageInstanceId = MontageInstanceId;
 	bComboWindowActive = true;
+	// 第四段到达出口后，允许重击接管后摇。轻击循环仍要求窗口开放。
+	bReachedPowerAttackExit = CurrentSegmentIndex == 3;
 	// 标签由已接受窗口的 Ability 成对持有，不广播缺少来源身份的通用窗口事件。
 	ASC->AddLooseGameplayTag(EscapeGameplayTags::Window_Combat_Combo);
 	TryGrantPowerAttackReady();
 }
 
 void UEscapeLightComboAbility::NotifyComboWindowEnd(
-	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, bool bReachedEnd)
+	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	if (!bComboWindowActive || ActiveComboWindowMesh.Get() != SourceMesh ||
-		ActiveComboWindowMontageInstanceId != MontageInstanceId || Animation != ActiveComboMontage.Get())
+	if (bComboWindowActive && ActiveComboWindowMesh.Get() == SourceMesh &&
+		ActiveComboWindowMontageInstanceId == MontageInstanceId && Animation == ActiveComboMontage.Get())
 	{
-		return;
+		CloseComboWindow();
 	}
-	const bool bAdvanceSegment = bReachedEnd && bBufferedLightInput && CurrentSegmentIndex < 3;
-	UAbilityTask_PlayMontageAndWait* WindowTask = MontageTask;
-	// 先消费缓存并清窗口，再触发移除标签的回调，避免重入时重复推进。
-	bBufferedLightInput = false;
-	CloseComboWindow();
-	if (!bAdvanceSegment || !IsActive() || bEndingAttack || MontageTask != WindowTask ||
-		Animation != ActiveComboMontage.Get())
-	{
-		return;
-	}
-	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
-	if (!ASC || ASC->GetAnimatingAbility() != this)
-	{
-		return;
-	}
-	// 自然淡出期间 GetCurrentMontage 可能为空；原窗口身份仍由 Begin/End 配对保证。
-	UAnimMontage* ASCTrackedMontage = ASC->GetCurrentMontage();
-	if (ASCTrackedMontage && ASCTrackedMontage != ActiveComboMontage.Get())
-	{
-		return;
-	}
-	AdvanceComboSegment();
 }
 
 void UEscapeLightComboAbility::CloseComboWindow()
@@ -356,7 +364,7 @@ void UEscapeLightComboAbility::StopCurrentMontageTask()
 
 void UEscapeLightComboAbility::TryGrantPowerAttackReady()
 {
-	if (!CanTransitionToPowerAttack() || bPowerAttackGrantedThisCycle ||
+	if (!CanTransitionToPowerAttack() || !bComboWindowActive || bPowerAttackGrantedThisCycle ||
 		(bRequireAllLightSegmentsHit && SuccessfulSegmentMask != 0x0f))
 	{
 		return;
@@ -419,7 +427,7 @@ void UEscapeLightComboAbility::HandleMeleeDetectionWindowBegin(
 	Context.ActionTag = ActionTag;
 	Context.IncomingAttackTag = EscapeGameplayTags::Ability_Combat_LightCombo;
 	Context.DamageTypeTag = WeaponDefinition->DamageTypeTag;
-	Context.Damage = ActionDefinition->BaseDamage * ActionDefinition->DamageMultiplier;
+	Context.DamageMultiplier = ActionDefinition->DamageMultiplier;
 	Context.PostureDamage = ActionDefinition->PostureDamage;
 	Context.HitSize = ActionDefinition->HitSize;
 	Context.KnockbackImpulse = ActionDefinition->KnockbackImpulse;

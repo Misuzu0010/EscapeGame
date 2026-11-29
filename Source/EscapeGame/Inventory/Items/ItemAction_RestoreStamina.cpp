@@ -2,25 +2,23 @@
 
 
 #include "Inventory/Items/ItemAction_RestoreStamina.h"
-#include "Character/Components/SprintComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 
 bool UItemAction_RestoreStamina::OnUse_Implementation(AActor* User)
 {
 	if (!User)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("恢复体力失败：User 为空，无法查找 SprintComponent。"));
+		UE_LOG(LogTemp, Warning, TEXT("恢复体力失败：User 为空，无法查找 EscapeAbilitySystemComponent。"));
 		return false;
 	}
 
-	USprintComponent* SprintComp = User->FindComponentByClass<USprintComponent>();
-	if (SprintComp)
+	UEscapeAbilitySystemComponent* ASC = User->FindComponentByClass<UEscapeAbilitySystemComponent>();
+	if (ASC && ASC->ApplyStaminaChange(StaminaHealing))
 	{
-		// 通过组件接口恢复体力，让组件内部统一负责 Clamp 和 UI 委托广播。
-		SprintComp->StaminaChange(StaminaHealing);
 		UE_LOG(LogTemp, Log, TEXT("恢复体力成功：目标=%s, 恢复值=%.2f"), *GetNameSafe(User), StaminaHealing);
 		return true;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("恢复体力失败：目标 %s 身上没有 SprintComponent。"), *GetNameSafe(User));
+	UE_LOG(LogTemp, Warning, TEXT("恢复体力失败：目标 %s 身上没有 EscapeAbilitySystemComponent。"), *GetNameSafe(User));
 	return false;
 }

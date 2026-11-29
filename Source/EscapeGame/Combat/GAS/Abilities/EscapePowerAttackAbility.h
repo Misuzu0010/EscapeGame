@@ -24,27 +24,43 @@ public:
 	UEscapePowerAttackAbility();
 
 	/** 重击 Montage，具体攻击窗口由动画 Notify 配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "重击蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> PowerAttackMontage;
 
 	/** 开启时必须锁定有效目标且只命中该目标；关闭后允许空挥，并按武器轨迹检测范围内的敌人。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "重击需要锁定目标"))
 	bool bRequireLockedTarget = true;
 
-	/** 重击基础生命伤害，交由近战命中结算器使用。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
-	float Damage = 60.f;
+	/** 开启时必须持有 Combat.PowerAttackReady 资格（兼容旧连招前置）；关闭后支持魂系独立 R2 重击随时释放。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "需要前置重击资格标签"))
+	bool bRequirePowerAttackReadyTag = true;
+
+	/** 重击耐力消耗（0 表示不额外耗耐；独立 R2 模式推荐配置为正数）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "耐力消耗"))
+	float StaminaCost = 20.f;
+
+	/** 持有架势（L2）或前置强击资格时追加的伤害倍率加成。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "架势衍生伤害加成"))
+	float StanceDamageMultiplierBonus = 0.35f;
+
+	/** 持有架势（L2）或前置强击资格时追加的架势削减加成。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "架势衍生削韧加成"))
+	float StancePostureDamageBonus = 15.f;
+
+	/** 重击动作倍率；基础攻击力统一来自攻击者属性集。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "伤害倍率"))
+	float DamageMultiplier = 1.5f;
 
 	/** 重击基础架势伤害，交由近战命中结算器使用。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "架势伤害"))
 	float PostureDamage = 35.f;
 
 	/** 重击显式提供的受击分档。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (DisplayName = "受击分档"))
 	ECombatHitSize HitSize = ECombatHitSize::Normal;
 
 	/** 重击目标判定距离；关闭锁定要求时仍约束实际命中，单位为 Unreal Units。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|PowerAttack", meta = (ClampMin = "0.0", DisplayName = "检测距离"))
 	float TraceDistance = 120.f;
 
 	/** 判断玩家是否拥有一次性 PowerAttackReady 资格。 */
@@ -72,6 +88,15 @@ protected:
 		bool bWasCancelled) override;
 
 private:
+	/** 读取当前 Ability 蓝图的类级锁定配置，不依赖运行时实例的默认值副本。 */
+	bool RequiresLockedTarget() const;
+
+	/** 读取类级配置：是否仍强依赖 Combat.PowerAttackReady 标签门禁。 */
+	bool RequiresPowerAttackReadyTag() const;
+
+	/** 检查当前耐力是否足够支付重击消耗。 */
+	bool HasSufficientStamina(const UEscapeAbilitySystemComponent* ASC) const;
+
 	/** 校验候选目标是可受击、存活且处于重击距离和前方角度内的 GAS Actor。 */
 	bool IsValidPowerAttackTarget(const AActor* AvatarActor, const AActor* TargetActor) const;
 
@@ -123,4 +148,10 @@ private:
 	int32 ActiveMontageInstanceId = INDEX_NONE;
 	/** 正在结束当前攻击，防止停播和取消回调重入收尾。 */
 	bool bEndingAttack = false;
+
+	/** 本次重击激活时的实际伤害倍率（含 L2 架势或 Ready 加成）。 */
+	float ActiveDamageMultiplier = 1.5f;
+
+	/** 本次重击激活时的实际架势伤害（含 L2 架势或 Ready 加成）。 */
+	float ActivePostureDamage = 35.f;
 };

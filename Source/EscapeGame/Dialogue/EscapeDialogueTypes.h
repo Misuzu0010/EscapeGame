@@ -16,7 +16,7 @@ enum class EDialogueNodeType : uint8
 	Reward UMETA(DisplayName="奖励发放节点"),
 	Exit UMETA(DisplayName="结束对话节点"),
 	Branch UMETA(DisplayName="条件分支节点"),
-	BossIntro UMETA(DisplayName="Boss 开场对白节点")
+	BossIntro UMETA(DisplayName="首领开场对白节点")
 };
 
 UENUM(BlueprintType)
@@ -25,7 +25,7 @@ enum class EDialogueTriggerMode : uint8
 	ManualInteract UMETA(DisplayName="手动交互触发"),
 	AutoOnOverlap UMETA(DisplayName="进入范围自动触发"),
 	ForcedBeforeCombat UMETA(DisplayName="战斗前强制触发"),
-	BossIntro UMETA(DisplayName="Boss 开场触发"),
+	BossIntro UMETA(DisplayName="首领开场触发"),
 	ScriptedOnly UMETA(DisplayName="仅脚本触发")
 };
 
@@ -38,7 +38,7 @@ enum class EDialogueConditionType : uint8
 	GlobalFlagIs UMETA(DisplayName="全局旗标满足"),
 	DialogueNodeSeen UMETA(DisplayName="已看过指定对白节点"),
 	PuzzleSolved UMETA(DisplayName="谜题已解开"),
-	BossStateIs UMETA(DisplayName="Boss 状态满足")
+	BossStateIs UMETA(DisplayName="首领状态满足")
 };
 
 UENUM(BlueprintType)
@@ -62,7 +62,7 @@ enum class EDialogueEffectType : uint8
 	GiveItem UMETA(DisplayName="给予物品"),
 	RemoveItem UMETA(DisplayName="移除物品"),
 	GrantReward UMETA(DisplayName="发放奖励"),
-	StartBossEncounter UMETA(DisplayName="启动 Boss 遭遇战"),
+	StartBossEncounter UMETA(DisplayName="启动 首领遭遇战"),
 	BroadcastWorldEvent UMETA(DisplayName="广播世界事件"),
 	CloseDialogue UMETA(DisplayName="关闭对话"),
 	SaveGame UMETA(DisplayName="保存游戏")
@@ -82,7 +82,7 @@ enum class EQuestState : uint8
 UENUM(BlueprintType)
 enum class EObjectiveType : uint8
 {
-	TalkToNPC UMETA(DisplayName="与 NPC 对话"),
+	TalkToNPC UMETA(DisplayName="与非玩家角色对话"),
 	CollectItem UMETA(DisplayName="收集物品"),
 	UseItem UMETA(DisplayName="使用物品"),
 	SolvePuzzle UMETA(DisplayName="解开谜题"),
@@ -401,16 +401,16 @@ struct FQuestObjectiveDisplayData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "目标显示文本"))
 	FText ObjectiveDisplayText;
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "当前数量"))
 	int32 CurrentCount = 0;
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "所需数量"))
 	int32 RequiredCount = 0;
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "已完成"))
 	bool bCompleted = false;
 };
 
@@ -419,19 +419,19 @@ struct FQuestDisplayData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务标题"))
 	FText QuestTitle;
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务显示说明"))
 	FText QuestDisplayDescription;
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务状态"))
 	EQuestState QuestState = EQuestState::NotStarted;
 
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务目标列表"))
 	TArray<FQuestObjectiveDisplayData> Objectives;
 	
-	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务标识"))
 	FGameplayTag QuestID;
 };
 
@@ -530,31 +530,31 @@ struct ESCAPEGAME_API FDialogueRuntimeState
 	GENERATED_BODY()
 
 	// 对话资产 ID，用来把这份进度对应回具体的 UDialogueDefinition。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "对话标识"))
 	FGameplayTag DialogueID;
 
 	// 最近到达的节点。需要恢复对话时可以从这里继续。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "当前节点标识"))
 	FGameplayTag CurrentNodeID;
 
 	// true：玩家至少进入过这段对话一次。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已看过对话"))
 	bool bHasSeenDialogue = false;
 
 	// 玩家已经看过的节点集合。可用于隐藏重复说明或解锁“你之前说过...”分支。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已看节点标识集合"))
 	TSet<FGameplayTag> SeenNodeIDs;
 
 	// 玩家已经点过的选项集合。例：点过“撒谎”后，之后 NPC 可以追问这次选择。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已选选项标识集合"))
 	TSet<FGameplayTag> VisitedOptionIDs;
 
 	// 只属于这段对话内部的小标记。全局影响更大的状态应放到 FGlobalFlagState。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "对话分支旗标"))
 	TSet<FGameplayTag> BranchFlags;
 
 	// 最近一次与这段对话关联的说话对象。多 NPC 共用同一段对话时有用。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "上次对话对象标识"))
 	FGameplayTag LastTalkPartnerID;
 };
 
@@ -566,27 +566,27 @@ struct ESCAPEGAME_API FObjectiveRuntimeState
 	GENERATED_BODY()
 
 	// 对应任务定义里的 ObjectiveID，用它把运行时进度和静态目标配置对上。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务目标标识"))
 	FGameplayTag ObjectiveID;
 
 	// 当前完成了多少。击杀、收集、触发次数都会累加到这里。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "当前数量"))
 	int32 CurrentCount = 0;
 
 	// 完成目标需要多少。通常来自任务目标定义里的 RequiredCount。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "目标数量"))
 	int32 TargetCount = 0;
 
 	// true：该目标已经完成。通常 CurrentCount >= TargetCount 后设为 true。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已完成"))
 	bool bCompleted = false;
 
 	// 已经给这个目标加过进度的来源。可防止同一个物品、同一个机关重复刷进度。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已计入进度的来源标识"))
 	TSet<FGameplayTag> SourceIDs;
 
 	// 最近一次进度变化的世界时间，主要用于调试和日志。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "上次进度变化时间（秒）"))
 	float LastProgressTimeSeconds = 0.0f;
 };
 
@@ -598,35 +598,35 @@ struct ESCAPEGAME_API FQuestRuntimeState
 	GENERATED_BODY()
 
 	// 对应任务资产里的 QuestID，用它把这份进度归到哪一个任务。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务标识"))
 	FGameplayTag QuestID;
 
 	// 当前任务处于未开始、进行中、可交付、已完成等哪个阶段。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务状态"))
 	EQuestState QuestState = EQuestState::NotStarted;
 
 	// 这个任务下每个目标的进度表。Key 是 ObjectiveID，Value 是该目标当前做到多少。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务目标状态表"))
 	TMap<FGameplayTag, FObjectiveRuntimeState> ObjectiveStates;
 
 	// true：奖励已经发过，避免读档或重复交任务时再次发奖励。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已领取奖励"))
 	bool bRewardClaimed = false;
 
 	// 当时从哪个 NPC 接到任务。可用于日志、回访或任务 UI 显示。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务发放者标识"))
 	FGameplayTag QuestGiverNPC_ID;
 
 	// 任务应该交给哪个 NPC。为空时可由任务定义或脚本决定。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务交付对象标识"))
 	FGameplayTag TurnInNPC_ID;
 
 	// 任务开始的世界时间。主要用于统计、调试或限时任务扩展。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务开始时间（秒）"))
 	float StartedTimeSeconds = 0.0f;
 
 	// 最近一次改变任务状态/进度的原因。例：“选择了接受任务选项”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "上次更新原因"))
 	FText LastUpdateReason;
 };
 
@@ -638,23 +638,23 @@ struct ESCAPEGAME_API FGlobalFlagState
 	GENERATED_BODY()
 
 	// 旗标 ID。例：Flag.Door.BasementOpened。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "旗标标识"))
 	FGameplayTag FlagID;
 
 	// 最常用的开关值。例：门是否打开、是否见过某个 NPC。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "开关值"))
 	bool bValue = false;
 
 	// 数值状态。例：机关阶段、警戒等级、谜题进度。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "数值状态"))
 	int32 NumericValue = 0;
 
 	// 文本状态。少用，适合记录玩家输入、调查结果名称等。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "文本状态"))
 	FText TextValue;
 
 	// 最近一次改动这个旗标的世界时间，主要用于调试和存档排查。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "上次变化时间（秒）"))
 	float LastChangedTimeSeconds = 0.0f;
 };
 
@@ -666,35 +666,35 @@ struct ESCAPEGAME_API FRewardEffect
 	GENERATED_BODY()
 
 	// 这份奖励要走哪条发放逻辑。Item 看 TargetID/Amount，Attribute 看 TargetID/AttributeDelta，Unlock 看 UnlockID。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "奖励类型"))
 	ERewardType RewardType = ERewardType::Message;
 
 	// 奖励作用对象。例：Item.Key.Basement、Attribute.MaxHealth、WorldEvent.OpenGate。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "奖励目标标识"))
 	FGameplayTag TargetID;
 
 	// 奖励数量。给物品时表示给几个；触发世界事件或消息奖励时通常保持 0。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "奖励数量"))
 	int32 Amount = 0;
 
 	// 属性变化量。例：生命上限 +10、理智值 -5。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "属性变化量"))
 	float AttributeDelta = 0.0f;
 
 	// 奖励发放后给玩家看的提示。例：“获得地下室钥匙 x1”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "提示文本"))
 	FText MessageText;
 
 	// 要解锁的内容。例：Unlock.Area.Basement、Unlock.Dialogue.OldMan.Secret。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "解锁内容标识"))
 	FGameplayTag UnlockID;
 
 	// true：进入奖励队列后自动发放；false：等待 UI、剧情或脚本确认后再发。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "自动发放奖励"))
 	bool bAutoApply = true;
 
 	// 延迟多少秒发放。适合等对白播完、动画结束后再给奖励。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "奖励发放延迟（秒）"))
 	float DelaySeconds = 0.0f;
 };
 
@@ -706,23 +706,23 @@ struct ESCAPEGAME_API FDialogueSaveRecord
 	GENERATED_BODY()
 
 	// 这条记录属于哪一段对话。读档时用它找到对应的对话进度。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "对话标识"))
 	FGameplayTag DialogueID;
 
 	// 保存时停在哪个节点。读档恢复时可以用它定位。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "当前节点标识"))
 	FGameplayTag CurrentNodeID;
 
 	// 已经看过的节点列表。读档后转回 SeenNodeIDs，避免重复播放“一次性说明”。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已看节点标识集合"))
 	TArray<FGameplayTag> SeenNodeIDs;
 
 	// 已经点过的选项列表。读档后可继续隐藏一次性选项，或开启“你刚才选择了...”分支。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已选选项标识集合"))
 	TArray<FGameplayTag> VisitedOptionIDs;
 
 	// true：这段对话至少被打开过一次。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已看过对话"))
 	bool bHasSeenDialogue = false;
 };
 
@@ -734,23 +734,23 @@ struct ESCAPEGAME_API FObjectiveSaveRecord
 	GENERATED_BODY()
 
 	// 这条记录属于哪个目标。读档时用它匹配任务定义里的 ObjectiveID。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务目标标识"))
 	FGameplayTag ObjectiveID;
 
 	// 存档时已经完成的数量。例：杀了 2/3 个敌人，这里就是 2。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "当前数量"))
 	int32 CurrentCount = 0;
 
 	// 完成该目标需要的数量。保存它可以避免任务定义变动后旧存档完全丢失上下文。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "目标数量"))
 	int32 TargetCount = 0;
 
 	// true：目标已经完成。读档后不应再因为同一事件重复完成一次。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已完成"))
 	bool bCompleted = false;
 
 	// 已经计入过进度的来源列表。例：宝箱 A 已经算过一次，读档后再打开不应重复加进度。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已计入进度的来源标识"))
 	TArray<FGameplayTag> SourceIDs;
 };
 
@@ -762,27 +762,27 @@ struct ESCAPEGAME_API FQuestSaveRecord
 	GENERATED_BODY()
 
 	// 这条记录属于哪个任务。读档时用它匹配 UQuestDefinition 的 QuestID。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务标识"))
 	FGameplayTag QuestID;
 
 	// 存档时任务处于哪个阶段。例：Active 表示进行中，ReadyToTurnIn 表示可以交任务。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务状态"))
 	EQuestState QuestState = EQuestState::NotStarted;
 
 	// 任务下每个目标的进度快照。读档后恢复到 ObjectiveStates。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务目标存档记录"))
 	TArray<FObjectiveSaveRecord> ObjectiveRecords;
 
 	// true：奖励已经领过，读档后不能重复发。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已领取奖励"))
 	bool bRewardClaimed = false;
 
 	// 当时从哪个 NPC 接到任务。任务 UI 或回访逻辑可以用它显示来源。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务发放者标识"))
 	FGameplayTag QuestGiverNPC_ID;
 
 	// 当前任务应该交给哪个 NPC。读档后交任务检测会用到它。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务交付对象标识"))
 	FGameplayTag TurnInNPC_ID;
 };
 
@@ -794,19 +794,19 @@ struct ESCAPEGAME_API FGlobalFlagSaveRecord
 	GENERATED_BODY()
 
 	// 这条记录属于哪个旗标。例：Flag.Door.BasementOpened。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "旗标标识"))
 	FGameplayTag FlagID;
 
 	// 旗标的开关值。例：门是否已打开、Boss 是否已出现。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "开关值"))
 	bool bValue = false;
 
 	// 旗标的数值状态。例：机关当前阶段、警戒等级、谜题计数。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "数值状态"))
 	int32 NumericValue = 0;
 
 	// 旗标的文本状态。仅在确实需要保存文字结果时使用。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "文本状态"))
 	FText TextValue;
 };
 
@@ -818,18 +818,18 @@ struct ESCAPEGAME_API FWorldEventSaveRecord
 	GENERATED_BODY()
 
 	// 这条记录属于哪个世界事件。例：WorldEvent.BridgeCollapsed。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "世界事件标识"))
 	FGameplayTag EventID;
 
 	// true：这个事件至少触发过一次。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已触发"))
 	bool bTriggered = false;
 
 	// 总共触发过几次。一次性事件通常是 0 或 1。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "触发次数"))
 	int32 TriggerCount = 0;
 
 	// 最近一次触发的世界时间，主要用于调试或限时逻辑。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "上次触发时间（秒）"))
 	float LastTriggerTimeSeconds = 0.0f;
 };

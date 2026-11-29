@@ -34,7 +34,7 @@ public:
 	FGameplayTag GetQuestID() const { return CachedQuestID; }
 
 	/** 玩家单击本行后广播，由 UQuestJournalWidget 负责修改 SelectedQuestID。 */
-	UPROPERTY(BlueprintAssignable, Category="Quest")
+	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "任务选中事件"))
 	FOnQuestListRowSelected OnQuestSelected;
 
 protected:

@@ -22,6 +22,10 @@ public:
 	/** 校验本次活动动作的 Mesh、Montage 实例与移动状态后提交一次消耗品。 */
 	bool HandlePotionCommit(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 
+	/** 开启后允许在喝药过程中自由切换站立/走/跑且不中断动画（匹配 HalfBlend / 魂系喝药手感）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Consumables", meta = (DisplayName = "允许移动中持续喝药"))
+	bool bAllowMovementStateChangeDuringDrink = true;
+
 	/** 结束 Ability 时取消未提交预留并清理 Montage、计时器和 ASC 动作占用。 */
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
@@ -75,4 +79,8 @@ private:
 	/** Montage 被打断或取消后结束 Ability。 */
 	UFUNCTION()
 	void HandleMontageInterrupted();
+
+	/** Montage 淡出通知：向 Arbiter 提前释放移动取消与后续派生权限。 */
+	UFUNCTION()
+	void HandleMontageBlendOut();
 };

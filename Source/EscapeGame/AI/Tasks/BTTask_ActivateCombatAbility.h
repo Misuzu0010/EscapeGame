@@ -18,7 +18,7 @@ public:
 	UBTTask_ActivateCombatAbility();
 
 	/** 要激活的 Ability 标签，例如 Ability.Combat.BossAttack。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AI")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|AI", meta = (DisplayName = "能力标签"))
 	FGameplayTag AbilityTag;
 
 	/** 通过受控 Pawn 的 ASC 按 AbilityTag 发起一次激活请求。 */

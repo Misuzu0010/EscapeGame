@@ -1,4 +1,4 @@
-﻿#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
@@ -16,7 +16,6 @@ bool FWeaponImportToolInvalidSourceTest::RunTest(const FString& Parameters)
 		TEXT("Z:/Path/That/Does/Not/Exist"),
 		TEXT("/Game/Weapons/TestSword"),
 		TEXT("TestSword"),
-		20.0f,
 		12.0f,
 		TEXT("WeaponSocket"),
 		TEXT("TraceStart"),
@@ -48,7 +47,6 @@ bool FWeaponImportToolInvalidDestinationTest::RunTest(const FString& Parameters)
 		ExistingFolder,
 		TEXT("Weapons/TestSword"),
 		TEXT("TestSword"),
-		20.0f,
 		12.0f,
 		TEXT("WeaponSocket"),
 		TEXT("TraceStart"),
@@ -80,7 +78,6 @@ bool FWeaponImportToolInvalidAssetNameTest::RunTest(const FString& Parameters)
 		ExistingFolder,
 		TEXT("/Game/Weapons/TestSword"),
 		TEXT(""),
-		20.0f,
 		12.0f,
 		TEXT("WeaponSocket"),
 		TEXT("TraceStart"),

@@ -19,19 +19,19 @@ class ESCAPEGAME_API UEscapeAirAttackAbility : public UEscapeGameplayAbility
 public:
 	UEscapeAirAttackAbility();
 	/** 同一 Montage 内须包含 Start、Loop、End 三个 Section，Loop 自循环。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (DisplayName = "空中攻击蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> AirAttackMontage;
-	/** 落地劈砍的生命伤害。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "0"))
-	float Damage = 40.f;
+	/** 落地劈砍动作倍率；基础攻击力统一来自攻击者属性集。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "0", DisplayName = "伤害倍率"))
+	float DamageMultiplier = 1.f;
 	/** 落地劈砍的架势伤害。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "0", DisplayName = "架势伤害"))
 	float PostureDamage = 25.f;
 	/** 起手一次性扣除的耐力；配置或装备缺失不扣除。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "0", DisplayName = "耐力消耗"))
 	float StaminaCost = 15.f;
 	/** 离地后最长等待着地的时间，防止持续坠落时 Ability 永久持有攻击状态。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "1"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Air Attack", meta = (ClampMin = "1", DisplayName = "最大滞空等待时长（秒）"))
 	float MaximumAirSeconds = 12.f;
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags = nullptr,

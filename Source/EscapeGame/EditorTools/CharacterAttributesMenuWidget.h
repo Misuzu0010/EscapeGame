@@ -19,7 +19,7 @@ class ESCAPEGAME_API UCharacterAttributesMenuWidget : public UUserWidget
 
 public:
 	/** 菜单关闭请求；由 PlayerController 接管输入模式与 Viewport 状态。 */
-	UPROPERTY(BlueprintAssignable, Category = "Character Attributes")
+	UPROPERTY(BlueprintAssignable, Category = "Character Attributes", meta = (DisplayName = "关闭请求事件"))
 	FOnCharacterAttributesMenuCloseRequested OnCloseRequested;
 
 	/** 设置当前角色的 GAS 属性源并立即刷新显示。 */

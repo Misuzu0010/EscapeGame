@@ -5,7 +5,7 @@
 #include "GameFramework/Character.h" 
 #include "GameFramework/CharacterMovementComponent.h" 
 #include "Character/Components/StateMachineComponent.h" 
-#include "Character/EscapeGameCharacter.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include"TimerManager.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
@@ -21,7 +21,6 @@ USprintComponent::USprintComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	bStaminaDrained = false;
 	bSprintRequested = false;
-	CurrentStamina = MaxStamina;
 
 	// ...
 }
@@ -121,6 +120,20 @@ void USprintComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ActiveSpeedBuffs.Reset();
 	Super::EndPlay(EndPlayReason);
 }
+// Called when the component is registered
+void USprintComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (AActor* Owner = GetOwner())
+	{
+		CombatArbiterComp = Owner->FindComponentByClass<UCombatActionArbiterComponent>();
+		if (UCombatActionArbiterComponent* Arbiter = CombatArbiterComp.Get())
+		{
+			Arbiter->RegisterSprintComponent(this);
+		}
+	}
+}
+
 // Called when the game starts
 void USprintComponent::BeginPlay()
 {
@@ -131,12 +144,15 @@ void USprintComponent::BeginPlay()
 	{
 		MovementComp = OwnerCharacter->GetCharacterMovement();
 		StateMachine = OwnerCharacter->FindComponentByClass<UStateMachineComponent>();
-		// GAS 存在时接管 Stamina 数据；找不到时保留旧本地字段作为兼容回退。
-		AbilitySystemComponent = OwnerCharacter->FindComponentByClass<UEscapeAbilitySystemComponent>();
-		if (const AEscapeGameCharacter* EscapeCharacter = Cast<AEscapeGameCharacter>(OwnerCharacter))
+		CombatArbiterComp = OwnerCharacter->FindComponentByClass<UCombatActionArbiterComponent>();
+		if (UCombatActionArbiterComponent* Arbiter = CombatArbiterComp.Get())
 		{
-			AbilityAttributeSet = EscapeCharacter->GetAbilityAttributeSet();
+			Arbiter->RegisterSprintComponent(this);
 		}
+		// 组件只缓存 GAS 对象引用，耐力数值始终从 AttributeSet 读取。
+		AbilitySystemComponent = OwnerCharacter->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		// 默认子对象在构造时已存在，不依赖 ASC 与 Sprint 的 BeginPlay 顺序。
+		AbilityAttributeSet = Cast<UEscapeAttributeSet>(GetOwner()->GetDefaultSubobjectByName(TEXT("AbilityAttributeSet")));
 		// 🚨 硬核 Debug 拦截：如果组件挂载失败，立刻在控制台高亮报错
 		ensureMsgf(StateMachine, TEXT("香子兰警报：角色身上找不到状态机组件喵！"));
 		if (!MovementComp)
@@ -147,13 +163,12 @@ void USprintComponent::BeginPlay()
 		{
 			UE_LOG(LogTemp, Warning, TEXT("SprintComponent 初始化警告：Owner=%s 没有 StateMachineComponent。"), *GetNameSafe(OwnerCharacter));
 		}
-		CurrentStamina = AbilityAttributeSet ? AbilityAttributeSet->GetStamina() : MaxStamina;
-		if (AbilityAttributeSet)
+		if (!AbilitySystemComponent || !AbilityAttributeSet)
 		{
-			MaxStamina = AbilityAttributeSet->GetMaxStamina();
+			UE_LOG(LogTemp, Error, TEXT("SprintComponent 初始化失败：角色缺少 GAS 或战斗属性集。"));
+			SetComponentTickEnabled(false);
+			return;
 		}
-		// 【核心修复】：刚开局时，必须主动触发一次多播代理广播，让 UI 刷新显示体力值！
-		ApplyStaminaChange();
 
 		if (MovementComp)
 		{
@@ -175,7 +190,7 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	if (!OwnerCharacter || !MovementComp || !StateMachine)
+	if (!OwnerCharacter || !MovementComp || !StateMachine || !AbilitySystemComponent || !AbilityAttributeSet)
 	{
 		UE_LOG(LogTemp, VeryVerbose, TEXT("Sprint Tick 跳过：OwnerCharacter=%s, MovementComp=%s, StateMachine=%s。"),
 			*GetNameSafe(OwnerCharacter),
@@ -183,22 +198,18 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 			*GetNameSafe(StateMachine));
 		return;
 	}
-	if (AbilityAttributeSet)
-	{
-		// 旧冲刺判断仍读取本地缓存，因此每帧先从权威 GAS 属性同步。
-		SyncStaminaFromGAS();
-	}
-	float OldStamina = CurrentStamina;
 
-	// 1. 体力耗尽检测
-	if (CurrentStamina <= 0.0f)
+	const bool bHasArbiter = CombatArbiterComp.IsValid();
+	const bool bFreeExploreSprint = bFreeSprintOutOfCombat && bHasArbiter && !CombatArbiterComp->IsInCombat();
+
+	// 1. 体力耗尽检测（脱战探索跑图不耗耐力，也不会因耐力见底而中断奔跑）
+	if (GetCurrentStamina() <= 0.0f && !bFreeExploreSprint)
 	{
-		CurrentStamina = 0.0f;
 		bStaminaDrained = true;
 		MovementComp->MaxWalkSpeed = WalkSpeed * CurrentBuffMultiplier;
 
-		// 只有当前正在冲刺，体力干涸了才退回 Moving
-		if (StateMachine->GetCurrentState() == ECharacterState::Sprinting)
+		// 只有无 Arbiter 的旧路径且当前正在冲刺时由本组件退回 Moving；有 Arbiter 时由其统一同步。
+		if (!bHasArbiter && StateMachine->GetCurrentState() == ECharacterState::Sprinting)
 		{
 			StateMachine->SetState(ECharacterState::Moving);
 		}
@@ -209,79 +220,96 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	const bool bCanStartSprint = CurrentState == ECharacterState::Moving || CurrentState == ECharacterState::Idle;
 	const bool bCanKeepSprint = CurrentState == ECharacterState::Sprinting;
 	const bool bDodging = AbilitySystemComponent &&
-		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dodging);
+		(AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dodging) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Rolling));
 	const bool bAttacking = AbilitySystemComponent &&
 		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking);
+	const bool bInStance = AbilitySystemComponent &&
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Stance);
+	const bool bOtherCombatAction = AbilitySystemComponent &&
+		(AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Parrying) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_UsingItem) ||
+		 AbilitySystemComponent->IsExecutionLocked());
+	const bool bArbiterAllowsSprint = !bHasArbiter || CombatArbiterComp->CanSprint();
 	const bool bMoveIgnored = OwnerCharacter->GetController() && OwnerCharacter->GetController()->IsMoveInputIgnored();
-	if (bSprintAfterDodge && (!bMovementInputActive || (!bCanStartSprint && !bCanKeepSprint) ||
-		bDodging || bAttacking || bMoveIgnored || bStaminaDrained ||
+	const bool bStaminaBlocked = bStaminaDrained && !bFreeExploreSprint;
+	if (bSprintAfterDodge && (!bMovementInputActive || !bArbiterAllowsSprint ||
+		(!bCanStartSprint && !bCanKeepSprint) || bDodging || bAttacking || bInStance ||
+		bOtherCombatAction || bMoveIgnored || bStaminaBlocked ||
 		!MovementComp->IsMovingOnGround() || OwnerCharacter->bIsCrouched))
 	{
 		bSprintAfterDodge = false;
 	}
 	const bool bWantsSprint = IsSprintRequested();
 
-	// 开始冲刺和维持冲刺分开判断，避免进入 Sprinting 后下一帧被自己打断。
-	bIsActurallySprinting = bWantsSprint && (bCanStartSprint || bCanKeepSprint) &&
-		!bDodging && !bMoveIgnored && bHasMovement && !bStaminaDrained &&
-		MovementComp->IsMovingOnGround() && !OwnerCharacter->bIsCrouched;
-	const float TargetSpeed = (bIsActurallySprinting? SprintSpeed: WalkSpeed)*CurrentBuffMultiplier;
-	CurrentSmoothedSpeed=FMath::FInterpTo(CurrentSmoothedSpeed,TargetSpeed,DeltaTime,SpeedInterpRate);
+	// 攻击、架势、弹反、喝药及任意非中立主态均禁止进入或维持冲刺，根治挥刀按 Shift 加速滑步 Bug。
+	bIsActurallySprinting = bWantsSprint && bArbiterAllowsSprint && (bCanStartSprint || bCanKeepSprint) &&
+		!bDodging && !bAttacking && !bInStance && !bOtherCombatAction && !bMoveIgnored &&
+		bHasMovement && !bStaminaBlocked && MovementComp->IsMovingOnGround() && !OwnerCharacter->bIsCrouched;
+	const float EffectiveWalkSpeed = bInStance ? (WalkSpeed * StanceWalkSpeedMultiplier) : WalkSpeed;
+	const float TargetSpeed = (bIsActurallySprinting ? SprintSpeed : EffectiveWalkSpeed) * CurrentBuffMultiplier;
+	CurrentSmoothedSpeed = FMath::FInterpTo(CurrentSmoothedSpeed, TargetSpeed, DeltaTime, SpeedInterpRate);
 	MovementComp->MaxWalkSpeed = CurrentSmoothedSpeed;
 	
 	if (bIsActurallySprinting) 
 	{
-		StaminaChange(-StaminaConsumeRate * DeltaTime);
-		StaminaRegenDelay = MaxStaminaRegenDelay;
-		//MovementComp->MaxWalkSpeed = SprintSpeed * CurrentBuffMultiplier;
+		if (!bFreeExploreSprint)
+		{
+			StaminaChange(-StaminaConsumeRate * DeltaTime);
+			StaminaRegenDelay = MaxStaminaRegenDelay;
+		}
+		else
+		{
+			if (StaminaRegenDelay > 0.0f) StaminaRegenDelay -= DeltaTime;
+			else
+			{
+				if (GetCurrentStamina() < GetMaxStamina()) StaminaChange(StaminaRegenRate * DeltaTime);
+				if (GetCurrentStamina() > 10.0f) bStaminaDrained = false;
+			}
+		}
 		
-		if (CurrentState != ECharacterState::Sprinting)
+		if (!bHasArbiter && CurrentState != ECharacterState::Sprinting)
 		{
 			StateMachine->SetState(ECharacterState::Sprinting);
 		}
 	}
 	else 
 	{
-		//MovementComp->MaxWalkSpeed = WalkSpeed * CurrentBuffMultiplier;
 		if (!bWantsSprint)
 		{
 			if (StaminaRegenDelay > 0.0f) StaminaRegenDelay -= DeltaTime;
 			else 
 			{
-				if (CurrentStamina < MaxStamina) StaminaChange(StaminaRegenRate * DeltaTime);
-				if (CurrentStamina > 10.0f) bStaminaDrained = false;
+				if (GetCurrentStamina() < GetMaxStamina()) StaminaChange(StaminaRegenRate * DeltaTime);
+				if (GetCurrentStamina() > 10.0f) bStaminaDrained = false;
 			}
 		}
-		CurrentStamina = FMath::Clamp(CurrentStamina, 0.0f, MaxStamina);
 
-		// =======================================================
-		// 【认知纠偏核心修正】：冲刺组件只负责“退款”冲刺状态，不干扰别的主动状态！
-		// =======================================================
-		if (CurrentState == ECharacterState::Sprinting)
+		// 有仲裁器时由仲裁器统一维护 Idle/Moving/Sprinting，不再直接覆写 StateMachine。
+		if (!bHasArbiter)
 		{
-			if (!bIsActurallySprinting)
+			if (CurrentState == ECharacterState::Sprinting)
 			{
+				if (!bIsActurallySprinting)
+				{
+					if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f) StateMachine->SetState(ECharacterState::Idle);
+					else StateMachine->SetState(ECharacterState::Moving);
+				}
+			}
+			else if (CurrentState == ECharacterState::Moving)
+			{
+				// 兜底逻辑：如果处于物理静止，C++状态自动切回 Idle
 				if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f) StateMachine->SetState(ECharacterState::Idle);
-				else StateMachine->SetState(ECharacterState::Moving);
 			}
 		}
-		else if (CurrentState == ECharacterState::Moving)
-		{
-			// 兜底逻辑：如果处于物理静止，C++状态自动切回 Idle
-			if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f) StateMachine->SetState(ECharacterState::Idle);
-		}
-	}
-
-	if (!FMath::IsNearlyEqual(OldStamina, CurrentStamina, 0.01f))
-	{
-		ApplyStaminaChange();
 	}
 }
 void USprintComponent::StartSprinting()
 {
-	if(bStaminaDrained)
+	const bool bFreeExploreSprint = bFreeSprintOutOfCombat && CombatArbiterComp.IsValid() && !CombatArbiterComp->IsInCombat();
+	if (bStaminaDrained && !bFreeExploreSprint)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("冲刺被拒绝：体力已耗尽，CurrentStamina=%.2f, MaxStamina=%.2f。"), CurrentStamina, MaxStamina);
+		UE_LOG(LogTemp, Warning, TEXT("冲刺被拒绝：体力已耗尽，CurrentStamina=%.2f, MaxStamina=%.2f。"), GetCurrentStamina(), GetMaxStamina());
 		return;
 	}
 
@@ -309,7 +337,7 @@ void USprintComponent::SetMovementInputActive(bool bActive)
 
 bool USprintComponent::CanStartSprintingAfterDodge() const
 {
-	const float AvailableStamina = AbilityAttributeSet ? AbilityAttributeSet->GetStamina() : CurrentStamina;
+	const float AvailableStamina = GetCurrentStamina();
 	if (!OwnerCharacter || !MovementComp || !StateMachine || !bMovementInputActive ||
 		bStaminaDrained || AvailableStamina <= 0.f || !MovementComp->IsMovingOnGround() || OwnerCharacter->bIsCrouched)
 	{
@@ -337,80 +365,33 @@ void USprintComponent::StartSprintingAfterDodge()
 		// 交接本帧就更新动画所读的状态，避免等下一个组件 Tick 再出现一帧走路/起跑。
 		// 跑速插值和持续耗耐仍由正常 Tick 处理，不额外推进时间或重复扣费。
 		bIsActurallySprinting = true;
-		StateMachine->SetState(ECharacterState::Sprinting);
+		if (!CombatArbiterComp.IsValid())
+		{
+			StateMachine->SetState(ECharacterState::Sprinting);
+		}
 	}
 }
 
 float USprintComponent::GetCurrentStaminaPercent() const
 {
-	return MaxStamina>0.f?CurrentStamina / MaxStamina:0.f;
-
+	const float Maximum = GetMaxStamina();
+	return Maximum > 0.f ? GetCurrentStamina() / Maximum : 0.f;
 }
 
 float USprintComponent::GetCurrentStamina() const
 {
-	return CurrentStamina;
+	return AbilityAttributeSet ? AbilityAttributeSet->GetStamina() : 0.f;
 }
+
+float USprintComponent::GetMaxStamina() const
+{
+	return AbilityAttributeSet ? AbilityAttributeSet->GetMaxStamina() : 0.f;
+}
+
 void USprintComponent::StaminaChange(float Delta)
 {
-	if (AbilitySystemComponent && AbilityAttributeSet)
+	if (AbilitySystemComponent)
 	{
-		// 迁移路径通过 ASC 修改属性，让 AttributeSet Clamp 与 HUD 委托保持一致。
-		AbilitySystemComponent->ApplyModToAttribute(
-			UEscapeAttributeSet::GetStaminaAttribute(), EGameplayModOp::Additive, Delta);
-		SyncStaminaFromGAS();
-		return;
-	}
-
-	CurrentStamina += Delta;
-	if (CurrentStamina > MaxStamina)
-	{
-		CurrentStamina = MaxStamina;
-	}
-	if (OnStaminaChanged.IsBound())
-	{
-		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
-	}
-}
-
-void USprintComponent::ApplyMaxChange(float Delta)
-{
-	if (AbilitySystemComponent && AbilityAttributeSet)
-	{
-		// 最大耐力也写回 GAS，避免旧组件与 AttributeSet 形成两个数据源。
-		AbilitySystemComponent->ApplyModToAttribute(
-			UEscapeAttributeSet::GetMaxStaminaAttribute(), EGameplayModOp::Additive, Delta);
-		SyncStaminaFromGAS();
-		return;
-	}
-
-	MaxStamina += Delta;
-	if (MaxStamina < 0.0f)MaxStamina = 0.0f;
-	if (OnStaminaChanged.IsBound())
-	{
-		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
-	}
-}
-
-void USprintComponent::SyncStaminaFromGAS()
-{
-	if (!AbilityAttributeSet)
-	{
-		return;
-	}
-
-	MaxStamina = AbilityAttributeSet->GetMaxStamina();
-	CurrentStamina = FMath::Clamp(AbilityAttributeSet->GetStamina(), 0.f, MaxStamina);
-	if (OnStaminaChanged.IsBound())
-	{
-		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
-	}
-}
-
-void USprintComponent::ApplyStaminaChange()
-{
-	if (OnStaminaChanged.IsBound())
-	{
-		OnStaminaChanged.Broadcast(CurrentStamina, MaxStamina);
+		AbilitySystemComponent->ApplyStaminaChange(Delta);
 	}
 }

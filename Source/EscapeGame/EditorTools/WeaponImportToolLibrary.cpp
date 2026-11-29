@@ -1,4 +1,4 @@
-﻿#include "EditorTools/WeaponImportToolLibrary.h"
+#include "EditorTools/WeaponImportToolLibrary.h"
 
 #include "Core/EscapeGameplayTags.h"
 #include "Combat/WeaponDefinition.h"
@@ -228,7 +228,6 @@ namespace WeaponImportTool
 		const FString& DestinationPath,
 		const FString& AssetBaseName,
 		UStaticMesh* ImportedMesh,
-		float BaseDamage,
 		float TraceRadius,
 		FName AttachSocketName,
 		FName TraceStartSocketName,
@@ -281,7 +280,6 @@ namespace WeaponImportTool
 		WeaponDefinition->TraceStartSocketName = TraceStartSocketName;
 		WeaponDefinition->TraceEndSocketName = TraceEndSocketName;
 		WeaponDefinition->TraceRadius = TraceRadius;
-		WeaponDefinition->BaseDamage = BaseDamage;
 		WeaponDefinition->DamageTypeTag = EscapeGameplayTags::Data_Damage_Physical;
 		WeaponDefinition->bConsumeOnUse = false;
 		WeaponDefinition->bStackable = false;
@@ -370,7 +368,6 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 	const FString& SourceFolder,
 	const FString& DestinationPath,
 	const FString& AssetBaseName,
-	float BaseDamage,
 	float TraceRadius,
 	FName AttachSocketName,
 	FName TraceStartSocketName,
@@ -394,12 +391,6 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 	if (AssetBaseName.TrimStartAndEnd().IsEmpty())
 	{
 		Result.AddMessage(TEXT("\u8D44\u4EA7\u57FA\u7840\u540D\u4E0D\u80FD\u4E3A\u7A7A\u3002"));
-		return Result;
-	}
-
-	if (BaseDamage < 0.0f)
-	{
-		Result.AddMessage(TEXT("BaseDamage \u4E0D\u80FD\u5C0F\u4E8E 0\u3002"));
 		return Result;
 	}
 
@@ -486,7 +477,6 @@ FWeaponImportResult UWeaponImportToolLibrary::ImportWeaponFromObjFolder(
 		DestinationPath,
 		AssetBaseName,
 		ImportedMesh,
-		BaseDamage,
 		TraceRadius,
 		AttachSocketName,
 		TraceStartSocketName,

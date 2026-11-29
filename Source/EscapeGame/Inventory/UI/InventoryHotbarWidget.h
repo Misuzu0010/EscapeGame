@@ -34,11 +34,11 @@ protected:
 	UHorizontalBox* HotbarGrid;
 
 	//格子显示个数
-	UPROPERTY(EditDefaultsOnly,Category="Inventory")
+	UPROPERTY(EditDefaultsOnly,Category="Inventory", meta = (DisplayName = "快捷栏格子数量"))
 	int32 NumSlot = 5;
 
 	//格子UI类 
-	UPROPERTY(EditDefaultsOnly,Category="Inventory")
+	UPROPERTY(EditDefaultsOnly,Category="Inventory", meta = (DisplayName = "背包格子控件类"))
 	TSubclassOf<UInventorySlotWidget>SlotWidgetClass;
 
 private:

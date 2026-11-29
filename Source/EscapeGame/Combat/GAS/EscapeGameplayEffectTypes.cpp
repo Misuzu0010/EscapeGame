@@ -4,6 +4,34 @@
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
 
+namespace
+{
+	/** 捕获定义只构造一次；每次命中读取当前聚合属性，不逐命中搜索角色组件。 */
+	struct FEscapeDamageCaptures
+	{
+		/** 攻击者当前攻击力，包含 GAS 装备及 Buff 修正。 */
+		FGameplayEffectAttributeCaptureDefinition AttackPower{UEscapeAttributeSet::GetAttackPowerAttribute(), EGameplayEffectAttributeCaptureSource::Source, false};
+		/** 目标当前防御力。 */
+		FGameplayEffectAttributeCaptureDefinition Defense{UEscapeAttributeSet::GetDefenseAttribute(), EGameplayEffectAttributeCaptureSource::Target, false};
+		/** 攻击者当前暴击概率，单位为百分比。 */
+		FGameplayEffectAttributeCaptureDefinition CriticalChance{UEscapeAttributeSet::GetCriticalChanceAttribute(), EGameplayEffectAttributeCaptureSource::Source, false};
+		/** 攻击者当前暴击伤害，150 表示普通伤害的 1.5 倍。 */
+		FGameplayEffectAttributeCaptureDefinition CriticalDamage{UEscapeAttributeSet::GetCriticalDamageAttribute(), EGameplayEffectAttributeCaptureSource::Source, false};
+	};
+
+	const FEscapeDamageCaptures& DamageCaptures()
+	{
+		static const FEscapeDamageCaptures Captures;
+		return Captures;
+	}
+}
+
+UEscapeCombatExecutionCalculation::UEscapeCombatExecutionCalculation()
+{
+	const FEscapeDamageCaptures& Captures = DamageCaptures();
+	RelevantAttributesToCapture = {Captures.AttackPower, Captures.Defense, Captures.CriticalChance, Captures.CriticalDamage};
+}
+
 void UEscapeCombatExecutionCalculation::Execute_Implementation(
 	const FGameplayEffectCustomExecutionParameters& ExecutionParams,
 	FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const
@@ -22,9 +50,43 @@ void UEscapeCombatExecutionCalculation::Execute_Implementation(
 		return;
 	}
 
-	// 缺失的 SetByCaller 默认按 0 处理，同一个瞬时 Effect 可以只修改其中任意属性。
-	const float Damage = FMath::Max(0.f, Spec.GetSetByCallerMagnitude(
-		EscapeGameplayTags::Data_SetByCaller_Damage, false, 0.f));
+	// 普通入口只能提交动作倍率，不能绕过属性集直接提交生命伤害。
+	const float DamageMultiplier = FMath::Max(0.f, Spec.GetSetByCallerMagnitude(
+		EscapeGameplayTags::Data_SetByCaller_DamageMultiplier, false, 0.f));
+	// 处决沿用原有专用规则；后续单独确定，不参与普通攻防与暴击计算。
+	float Damage = FMath::Max(0.f, Spec.GetSetByCallerMagnitude(
+		EscapeGameplayTags::Data_SetByCaller_ExecutionDamage, false, 0.f));
+	if (DamageMultiplier > 0.f)
+	{
+		const UAbilitySystemComponent* SourceASC = ExecutionParams.GetSourceAbilitySystemComponent();
+		if (!SourceASC || !SourceASC->GetSet<UEscapeAttributeSet>() || !TargetASC->GetSet<UEscapeAttributeSet>())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("攻击结算失败：攻击者或目标缺少战斗属性集。"));
+			return;
+		}
+		FAggregatorEvaluateParameters Parameters;
+		Parameters.SourceTags = Spec.CapturedSourceTags.GetAggregatedTags();
+		Parameters.TargetTags = Spec.CapturedTargetTags.GetAggregatedTags();
+		const FEscapeDamageCaptures& Captures = DamageCaptures();
+		float AttackPower = 0.f;
+		float Defense = 0.f;
+		float CriticalChance = 0.f;
+		float CriticalDamage = 0.f;
+		if (!ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(Captures.AttackPower, Parameters, AttackPower) ||
+			!ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(Captures.Defense, Parameters, Defense) ||
+			!ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(Captures.CriticalChance, Parameters, CriticalChance) ||
+			!ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(Captures.CriticalDamage, Parameters, CriticalDamage))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("攻击结算失败：无法捕获攻防或暴击属性。"));
+			return;
+		}
+		Damage = FMath::Max(FMath::Max(0.f, AttackPower) * DamageMultiplier - FMath::Max(0.f, Defense), 0.f);
+		const float Chance = FMath::Clamp(CriticalChance, 0.f, 100.f);
+		if (Damage > 0.f && Chance > 0.f && (Chance >= 100.f || FMath::FRand() < Chance / 100.f))
+		{
+			Damage *= FMath::Max(100.f, CriticalDamage) / 100.f;
+		}
+	}
 	const float PostureDamage = FMath::Max(0.f, Spec.GetSetByCallerMagnitude(
 		EscapeGameplayTags::Data_SetByCaller_PostureDamage, false, 0.f));
 	const float StaminaCost = FMath::Max(0.f, Spec.GetSetByCallerMagnitude(

@@ -55,7 +55,7 @@ public:
 	void SetTrackRequestEnabled(bool bEnabled);
 
 	/** Journal 监听此事件，并用自己的 SelectedQuestID 形成完整追踪请求。 */
-	UPROPERTY(BlueprintAssignable, Category="Quest")
+	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务请求事件"))
 	FOnTrackQuestRequested OnTrackQuestRequested;
 
 protected:
@@ -92,7 +92,7 @@ protected:
 	TObjectPtr<UButton> Button_TrackQuest;
 
 	/** 动态目标行使用的 WBP 类，应在 WBP_QuestTracker Class Defaults 中配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务目标行控件类"))
 	TSubclassOf<UQuestObjectiveRowWidget> QuestObjectiveRowClass;
 
 private:

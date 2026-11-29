@@ -12,19 +12,19 @@ struct ESCAPEGAME_API FCombatDebugEvent
 	GENERATED_BODY()
 
 	/** 事件发生时的世界时间。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "事件时间（秒）"))
 	float TimeSeconds = 0.f;
 
 	/** 事件名称，例如 Hit、Parry、DodgeIFrame 或 Ability。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "事件名称"))
 	FString EventName;
 
 	/** 事件来源对象名称。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "来源对象名称"))
 	FString SourceName;
 
 	/** 事件目标对象名称。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "目标对象名称"))
 	FString TargetName;
 };
 
@@ -35,31 +35,31 @@ struct ESCAPEGAME_API FCombatDebugPerformanceSnapshot
 	GENERATED_BODY()
 
 	/** 当前帧的 FPS。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "当前帧率"))
 	float FPS = 0.f;
 
 	/** 当前帧时间，单位为毫秒。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "当前帧耗时（毫秒）"))
 	float FrameTimeMs = 0.f;
 
 	/** 当前世界中的 ASC 数量。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "能力系统组件数量"))
 	int32 AbilitySystemComponentCount = 0;
 
 	/** 当前缓存的最近事件数量。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "最近事件数量"))
 	int32 RecentEventCount = 0;
 
 	/** 当前遭遇阶段名称。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "当前遭遇阶段"))
 	FString EncounterPhase;
 
 	/** 当前波次索引；无波次时为 INDEX_NONE。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "当前波次索引"))
 	int32 EncounterWaveIndex = INDEX_NONE;
 
 	/** 当前遭遇中仍被导演追踪的活跃敌人数。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Debug", meta = (DisplayName = "遭遇中活跃敌人数"))
 	int32 ActiveEncounterActorCount = 0;
 };
 
@@ -67,7 +67,7 @@ struct ESCAPEGAME_API FCombatDebugPerformanceSnapshot
  * 战斗调试世界子系统。
  * 只接收显式事件和定时性能样本，不修改战斗状态，也不执行全场高频 Cast。
  */
-UCLASS()
+UCLASS(Config = Game, DefaultConfig)
 class ESCAPEGAME_API UCombatDebugSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
@@ -76,19 +76,19 @@ public:
 	UCombatDebugSubsystem();
 
 	/** 是否显示世界空间战斗窗口辅助线。 */
-	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	UPROPERTY(EditDefaultsOnly, Config, BlueprintReadWrite, Category = "战斗调试", meta = (DisplayName = "绘制战斗窗口辅助线"))
 	bool bDrawCombatWindows = true;
 
 	/** 是否显示锁定目标辅助线。 */
-	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	UPROPERTY(EditDefaultsOnly, Config, BlueprintReadWrite, Category = "战斗调试", meta = (DisplayName = "绘制目标锁定辅助线"))
 	bool bDrawTargeting = true;
 
 	/** 是否显示攻击 Trace 辅助线。 */
-	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	UPROPERTY(EditDefaultsOnly, Config, BlueprintReadWrite, Category = "战斗调试", meta = (DisplayName = "绘制攻击检测辅助线"))
 	bool bDrawAttackTrace = true;
 
 	/** 是否显示性能分层辅助信息。 */
-	UPROPERTY(BlueprintReadWrite, Category = "Combat|Debug")
+	UPROPERTY(EditDefaultsOnly, Config, BlueprintReadWrite, Category = "战斗调试", meta = (DisplayName = "显示性能辅助信息"))
 	bool bDrawPerformance = true;
 
 	/** 记录一条战斗事件。 */

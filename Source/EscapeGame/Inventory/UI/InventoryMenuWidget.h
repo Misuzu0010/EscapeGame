@@ -49,7 +49,7 @@ protected:
 	TObjectPtr<UWrapBox> ItemGrid;
 
 	/** 现有格子蓝图类。 */
-	UPROPERTY(EditDefaultsOnly, Category = "Inventory")
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory", meta = (DisplayName = "背包格子控件类"))
 	TSubclassOf<UInventorySlotWidget> SlotWidgetClass;
 
 	virtual void NativeConstruct() override;

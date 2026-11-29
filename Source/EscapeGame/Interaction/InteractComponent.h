@@ -32,7 +32,11 @@ public:
 	UFUNCTION()
 	void OnInteract(const FInputActionValue& Value);
 
-	UPROPERTY(BlueprintAssignable)
+	/** 执行交互扫描并在成功命中拾取物或交互机关时返回 true（经由 Arbiter 校验）。 */
+	UFUNCTION(BlueprintCallable, Category = "Interact")
+	bool TryInteract();
+
+	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "切换背包请求事件"))
 	FOnRequestToggleInventory OnRequestToggleInventory;
 
 	UFUNCTION()

@@ -21,41 +21,43 @@ struct FOnAttributeChangeData;
 UENUM(BlueprintType)
 enum class ECharacterState : uint8
 {
-	Idle        UMETA(DisplayName = "Idle"),
-	Moving      UMETA(DisplayName = "Moving"),
-	Attacking   UMETA(DisplayName = "Attacking"),
-	Sprinting   UMETA(DisplayName = "Sprinting"), // 记得和 SprintComponent 同步
-	Stunned     UMETA(DisplayName = "Stunned"),
-	Dead        UMETA(DisplayName = "Dead"),
-	KnockDown   UMETA(DisplayName = "Knock Down"),
-	HitReact    UMETA(DisplayName = "Hit React")
+	Idle        UMETA(DisplayName = "待机"),
+	Moving      UMETA(DisplayName = "移动"),
+	Attacking   UMETA(DisplayName = "攻击"),
+	Sprinting   UMETA(DisplayName = "冲刺"), // 记得和 SprintComponent 同步
+	Stunned     UMETA(DisplayName = "眩晕"),
+	Dead        UMETA(DisplayName = "死亡"),
+	KnockDown   UMETA(DisplayName = "倒地"),
+	HitReact    UMETA(DisplayName = "受击反应"),
+	Block       UMETA(DisplayName = "被弹反后摇")
 };
 
 UENUM(BlueprintType)
 enum class EDamageReactionType : uint8
 {
-	Hit UMETA(DisplayName = "Hit"),
-	HitBreak UMETA(DisplayName = "Hit Break"),
-	KnockDown UMETA(DisplayName = "Knock Down"),
-	Stun UMETA(DisplayName = "Stun"),
-	Death UMETA(DisplayName = "Death")
+	Hit UMETA(DisplayName = "普通受击"),
+	HitBreak UMETA(DisplayName = "破势受击"),
+	KnockDown UMETA(DisplayName = "倒地"),
+	Stun UMETA(DisplayName = "眩晕"),
+	Death UMETA(DisplayName = "死亡"),
+	Block UMETA(DisplayName = "被弹反后摇")
 };
 
 UENUM(BlueprintType)
 enum class EDamageReactionDirection : uint8
 {
-	Front UMETA(DisplayName = "Front"),
-	Back UMETA(DisplayName = "Back"),
-	Left UMETA(DisplayName = "Left"),
-	Right UMETA(DisplayName = "Right")
+	Front UMETA(DisplayName = "正面"),
+	Back UMETA(DisplayName = "背面"),
+	Left UMETA(DisplayName = "左侧"),
+	Right UMETA(DisplayName = "右侧")
 };
 
 UENUM(BlueprintType)
 enum class EKnockDownDeathVariant : uint8
 {
-	Unspecified UMETA(DisplayName = "Unspecified"),
-	DeathB UMETA(DisplayName = "Death B"),
-	DeathF UMETA(DisplayName = "Death F")
+	Unspecified UMETA(DisplayName = "未指定"),
+	DeathB UMETA(DisplayName = "仰面死亡"),
+	DeathF UMETA(DisplayName = "俯面死亡")
 };
 
 USTRUCT(BlueprintType)
@@ -64,19 +66,19 @@ struct ESCAPEGAME_API FKnockDownDeathDirectionMapping
 	GENERATED_BODY()
 
 	/** 正面致死攻击对应的倒地 Death 变体。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "正面"))
 	EKnockDownDeathVariant Front = EKnockDownDeathVariant::DeathB;
 
 	/** 背面致死攻击对应的倒地 Death 变体。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "背面"))
 	EKnockDownDeathVariant Back = EKnockDownDeathVariant::DeathF;
 
 	/** 左侧致死攻击对应的倒地 Death 变体；角色需配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "左侧"))
 	EKnockDownDeathVariant Left = EKnockDownDeathVariant::Unspecified;
 
 	/** 右侧致死攻击对应的倒地 Death 变体；角色需配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "右侧"))
 	EKnockDownDeathVariant Right = EKnockDownDeathVariant::Unspecified;
 };
 
@@ -86,19 +88,19 @@ struct ESCAPEGAME_API FHitReactionMontageSet
 	GENERATED_BODY()
 
 	/** 正面普通 Hit Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "正面"))
 	TObjectPtr<UAnimMontage> Front = nullptr;
 
 	/** 背面普通 Hit Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "背面"))
 	TObjectPtr<UAnimMontage> Back = nullptr;
 
 	/** 左侧普通 Hit Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "左侧"))
 	TObjectPtr<UAnimMontage> Left = nullptr;
 
 	/** 右侧普通 Hit Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "右侧"))
 	TObjectPtr<UAnimMontage> Right = nullptr;
 };
 
@@ -108,27 +110,27 @@ struct ESCAPEGAME_API FDamageReactionSelection
 	GENERATED_BODY()
 
 	/** 本次受击优先级判断选出的反应类型。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击反应类型"))
 	EDamageReactionType ReactionType = EDamageReactionType::Hit;
 
 	/** 普通 Hit 使用的攻击数据分档。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击分档"))
 	ECombatHitSize HitSize = ECombatHitSize::Normal;
 
 	/** 普通 Hit 根据攻击来源相对角色朝向选择的方向。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击方向"))
 	EDamageReactionDirection Direction = EDamageReactionDirection::Front;
 
 	/** Hit Break 反应配置的 Montage；其他结果由后续状态流程选择表现。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击反应蒙太奇"))
 	TObjectPtr<UAnimMontage> ReactionMontage = nullptr;
 
 	/** 为 false 时保留当前反应，不重新启动动画或刷新对应生命周期。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "需要启动受击反应"))
 	bool bShouldStartReaction = true;
 
 	/** 本次是已配置动画链的空中 Large Hit，使用 To_Air/Loop/End 流程。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "空中大型受击"))
 	bool bAirborneLargeHit = false;
 };
 
@@ -162,35 +164,48 @@ public:
 	bool IsState(ECharacterState StateToCheck) const { return CurrentState == StateToCheck; }
 
     // 这是一个代理，蓝图可以绑定它来更新UI
-    UPROPERTY(BlueprintAssignable, Category = "State Machine")
+    UPROPERTY(BlueprintAssignable, Category = "State Machine", meta = (DisplayName = "状态变化事件"))
     FOnStateChanged OnStateChanged;
 
 	/** 兼容旧监听者的受击结算通知；新表现流程应使用已完成选择的 OnDamageReactionSelected。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击反应请求事件"))
 	FOnDamageReactionRequested OnDamageReactionRequested;
 
 	/** 受击结算后的统一状态/动画选择结果，供后续表现流程接管。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Hit Reaction")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击反应选择完成事件"))
 	FOnDamageReactionSelected OnDamageReactionSelected;
 
 	/** 是否对该角色启用架势阈值与 Hit Break 规则；启用时必须配置正数阈值。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "启用架势受击反应"))
 	bool bPostureReactionEnabled = false;
 
 	/** 该角色首次跌破此架势值时触发 Hit Break；仅在启用架势规则时读取。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01", DisplayName = "破势触发阈值"))
 	float HitBreakThreshold = 0.f;
 
+	/** KnockDown 触发后，架势必须严格高于此值才会重新获得倒地资格。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (ClampMin = "0.0", DisplayName = "倒地资格恢复阈值"))
+	float KnockDownRearmThreshold = 30.f;
+
+
 	/** 该角色 Hit Break 反应使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "破势反应蒙太奇"))
 	TObjectPtr<UAnimMontage> HitBreakMontage = nullptr;
 
+	/** 被弹反时播放的单段后摇蒙太奇；未配置的角色沿用普通架势受击规则。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Block", meta = (DisplayName = "被弹反后摇蒙太奇"))
+	TObjectPtr<UAnimMontage> BlockHitBreakMontage = nullptr;
+
+	/** 被弹反后禁止行动的秒数。0 表示跟随蒙太奇实际时长；正数覆盖控制时长，不改变播放速度。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Block", meta = (ClampMin = "0.0", Units = "s", DisplayName = "被弹反后摇时长"))
+	float BlockRecoveryDuration = 0.f;
+
 	/** 该角色普通 Hit 的方向 Montage 配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "普通受击方向蒙太奇"))
 	FHitReactionMontageSet NormalHitMontages;
 
 	/** 该角色 Large Hit 的方向 Montage 配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "大型受击方向蒙太奇"))
 	FHitReactionMontageSet LargeHitMontages;
 
 	/** 角色站立时被普通攻击致死播放的死亡 Montage。 */
@@ -214,39 +229,39 @@ public:
 	TObjectPtr<UAnimMontage> AirLargeHitFloorEndMontage = nullptr;
 
 	/** 普通 Hit 的控制时长，可按角色覆盖。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01", DisplayName = "普通受击硬直时长"))
 	float HitReactionDuration = 0.2f;
 
 	/** Hit Break 的控制时长，可按角色覆盖。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01", DisplayName = "破势硬直时长"))
 	float HitBreakDuration = 0.5f;
 
 	/** Knock Down Start 阶段使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地起始蒙太奇"))
 	TObjectPtr<UAnimMontage> KnockDownStartMontage = nullptr;
 
 	/** Knock Down Loop 阶段使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地循环蒙太奇"))
 	TObjectPtr<UAnimMontage> KnockDownLoopMontage = nullptr;
 
 	/** Knock Down Loop 的最短持续时间，实际值不会低于 2 秒。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (ClampMin = "2.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (ClampMin = "2.0", DisplayName = "倒地循环最短时长"))
 	float KnockDownLoopMinimumDuration = 2.f;
 
 	/** Knock Down End 阶段使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地结束蒙太奇"))
 	TObjectPtr<UAnimMontage> KnockDownEndMontage = nullptr;
 
 	/** Knock Down Death_B 变体 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "倒地仰面死亡蒙太奇"))
 	TObjectPtr<UAnimMontage> KnockDownDeathBMontage = nullptr;
 
 	/** Knock Down Death_F 变体 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "倒地俯面死亡蒙太奇"))
 	TObjectPtr<UAnimMontage> KnockDownDeathFMontage = nullptr;
 
 	/** 按致死受击方向选择 Death_B/F 的映射；左右方向应按角色资产设置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down|Death", meta = (DisplayName = "倒地死亡方向映射"))
 	FKnockDownDeathDirectionMapping KnockDownDeathDirectionMapping;
 
 	/** 根据已结算的受击上下文、属性和角色配置选择统一反应，并广播结果供表现流程接管。 */
@@ -257,6 +272,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "State Machine")
 	void SetState(ECharacterState NewState);
 
+	/** 由 CombatActionArbiterComponent 同步唯一的权威主态镜像（只更新值与事件广播）。 */
+	void SyncMirrorStateFromArbiter(ECharacterState NewMirrorState);
+
+	/** 中断当前 Hit/Hit Break Montage 并清理其计时器（开放给仲裁器躲避脱出调用）。 */
+	void ClearHitReaction();
+
 	// 申请进入眩晕（外部调用，比如被怪打了）
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	void ApplyStun(float Duration);
@@ -265,14 +286,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	void ApplyDeath();
 
+	/** 复活/遭遇重置时从 Dead 等终态恢复至 Idle 并清理遗留受击锁与计时器。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|State")
+	void ResetForRespawn();
+
     // === 缓存的引用 (关键！以后就靠它指挥角色) ===
 protected:
 	
 	void OnStunFinished();
-	/** 普通 Hit 或 Hit Break 到期后解除限时状态。 */
+	/** 普通受击、破势或被弹反后摇到期后解除限时状态。 */
 	void OnHitReactionFinished();
-	/** 中断当前 Hit/Hit Break Montage 并清理其计时器。 */
-	void ClearHitReaction();
 	/** 启动已选出的 Hit/Hit Break 状态、Montage 和硬直计时。 */
 	void StartHitReaction(const FDamageReactionSelection& Selection);
 	/** 按受击方向和普通/Large 分档读取本角色配置的 Montage。 */
@@ -313,11 +336,18 @@ protected:
 	void HandlePostureChanged(const FOnAttributeChangeData& ChangeData);
 
 private:
-	UPROPERTY(VisibleAnywhere, Category = "State Machine", meta = (AllowPrivateAccess = "true"))
+	/** 后摇只能由本组件到期解除；死亡、倒地和眩晕不受此限制。 */
+	void SetStateInternal(ECharacterState NewState, bool bFinishedBlockRecovery);
+
+	UPROPERTY(VisibleAnywhere, Category = "State Machine", meta = (AllowPrivateAccess = "true", DisplayName = "当前状态"))
 	ECharacterState CurrentState;
 
 	/** 当前架势触发轮次中是否已使用 Hit Break；阈值上方恢复后重置。 */
 	bool bHitBreakTriggered = false;
+
+	/** 当前架势轮次是否仍有资格触发一次 KnockDown。 */
+	bool bKnockDownArmed = false;
+
 
 	/** 已绑定架势变化回调的 ASC，EndPlay 时解除委托。 */
 	TWeakObjectPtr<UEscapeAbilitySystemComponent> BoundPostureASC;

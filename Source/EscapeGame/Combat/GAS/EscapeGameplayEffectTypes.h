@@ -9,7 +9,7 @@ class UEscapeAbilitySystemComponent;
 
 /**
  * 战斗瞬时数值执行器。
- * 伤害、架势伤害和耐力消耗均通过 SetByCaller 传入，避免把数值硬编码在 Effect 类中。
+ * 普通伤害捕获属性集中的攻防与暴击属性；动作只提供倍率、架势伤害和耐力消耗。
  */
 UCLASS()
 class ESCAPEGAME_API UEscapeCombatExecutionCalculation : public UGameplayEffectExecutionCalculation
@@ -17,17 +17,12 @@ class ESCAPEGAME_API UEscapeCombatExecutionCalculation : public UGameplayEffectE
 	GENERATED_BODY()
 
 public:
-	/** 读取 SetByCaller 数值并输出对 Health、Posture、Stamina 的瞬时修改。 */
+	UEscapeCombatExecutionCalculation();
+	/** 根据属性集和动作倍率输出对 Health、Posture、Stamina 的瞬时修改。 */
 	virtual void Execute_Implementation(
 		const FGameplayEffectCustomExecutionParameters& ExecutionParams,
 		FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const override;
 };
-/**
- *
- *注意到
- */
-
-
 /**
  * 战斗统一瞬时 GameplayEffect。
  * 具体输出由 UEscapeCombatExecutionCalculation 根据 SetByCaller 数据决定。

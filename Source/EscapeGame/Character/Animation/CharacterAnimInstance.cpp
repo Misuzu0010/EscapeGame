@@ -9,6 +9,7 @@
 #include "Character/Components/ClothLODControllerComponent.h"
 #include "Character/Components/SprintComponent.h"
 #include "Character/Components/StateMachineComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNode_StateMachine.h"
 #include "AnimNodes/AnimNode_BlendSpacePlayer.h"
@@ -67,6 +68,7 @@ void UCharacterAnimInstance::NativeInitializeAnimation()
         
         SprintComp=OwnerCharacter->FindComponentByClass<USprintComponent>();
 		StateMachineComp = OwnerCharacter->FindComponentByClass<UStateMachineComponent>();
+		CombatArbiterComp = OwnerCharacter->FindComponentByClass<UCombatActionArbiterComponent>();
     }
 }
 
@@ -234,6 +236,8 @@ void UCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
         CachedRotation = OwnerCharacter->GetActorRotation();
     }
 	bIsStunned = StateMachineComp.IsValid() && StateMachineComp->IsState(ECharacterState::Stunned);
+	bIsCrouching = OwnerCharacter && OwnerCharacter->bIsCrouched;
+	bIsInCombat = CombatArbiterComp.IsValid() && CombatArbiterComp->IsInCombat();
 
     // 2. 安全提取风力，弱指针必须用 IsValid() 判断
     if (WindComponent.IsValid())

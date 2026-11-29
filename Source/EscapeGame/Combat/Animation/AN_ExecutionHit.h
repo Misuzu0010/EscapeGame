@@ -5,7 +5,7 @@
 #include "AN_ExecutionHit.generated.h"
 
 /** 放在玩家处决 Montage 的伤害帧；只转发时点，不直接修改属性。 */
-UCLASS(meta = (DisplayName = "Execution Hit"))
+UCLASS(meta = (DisplayName = "处决命中"))
 class ESCAPEGAME_API UAN_ExecutionHit : public UAnimNotify
 {
 	GENERATED_BODY()

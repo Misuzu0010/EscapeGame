@@ -5,7 +5,7 @@
 #include "AN_UsePotion.generated.h"
 
 /** 喝药动画到达提交帧时转发请求；药效、扣除和去重由当前喝药流程处理。 */
-UCLASS(meta = (DisplayName = "Use Potion"))
+UCLASS(meta = (DisplayName = "使用药水"))
 class ESCAPEGAME_API UAN_UsePotion : public UAnimNotify
 {
 	GENERATED_BODY()

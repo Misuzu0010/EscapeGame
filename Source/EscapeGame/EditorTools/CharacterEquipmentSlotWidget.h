@@ -21,10 +21,10 @@ class ESCAPEGAME_API UCharacterEquipmentSlotWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Appearance")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Appearance", meta = (DisplayName = "装备槽占位纹理"))
 	TObjectPtr<UTexture2D> SlotPlaceholderTexture;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Appearance")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Appearance", meta = (DisplayName = "装备槽稀有度边框纹理"))
 	TObjectPtr<UTexture2D> SlotRarityFrameTexture;
 
 protected:

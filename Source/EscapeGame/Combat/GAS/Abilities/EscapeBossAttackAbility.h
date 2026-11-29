@@ -20,35 +20,35 @@ public:
 	UEscapeBossAttackAbility();
 
 	/** Boss 复用的近战动作 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (DisplayName = "攻击蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> AttackMontage;
 
-	/** Boss 当前攻击生命伤害。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss")
-	float Damage = 25.f;
+	/** Boss 动作倍率；基础攻击力统一来自 Boss 属性集。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (DisplayName = "伤害倍率"))
+	float DamageMultiplier = 1.f;
 
 	/** Boss 当前攻击架势伤害。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (DisplayName = "架势伤害"))
 	float PostureDamage = 15.f;
 
 	/** Boss 攻击显式提供的受击分档。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (DisplayName = "受击分档"))
 	ECombatHitSize HitSize = ECombatHitSize::Normal;
 
 	/** 攻击动画播放速率。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.1"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.1", DisplayName = "播放速率"))
 	float PlayRate = 1.f;
 
 	/** Boss 攻击判定的最大目标距离；为 0 时沿用当前 Blackboard 目标位置，不额外限制距离。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0", DisplayName = "检测距离"))
 	float TraceDistance = 0.f;
 
 	/** Boss 攻击 Sweep 的半径，单位为 Unreal Units。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0", DisplayName = "检测半径"))
 	float TraceRadius = 70.f;
 
 	/** Boss 允许攻击目标处于前方的最大夹角；180 度表示不额外限制角度。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0", ClampMax = "180.0"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0", ClampMax = "180.0", DisplayName = "最大目标夹角"))
 	float MaxTargetAngle = 180.f;
 
 protected:

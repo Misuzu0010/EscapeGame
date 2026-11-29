@@ -6,9 +6,6 @@
 #include "Components/ActorComponent.h"
 #include "SprintComponent.generated.h"
 
-// 体力值改变广播 (用于UI更新)
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnStaminaChanged, float, CurrentStamina, float, MaxStamina);
-
 UCLASS( ClassGroup=(Custom), meta=(BlueprintSpawnableComponent) )
 class ESCAPEGAME_API USprintComponent : public UActorComponent
 {
@@ -20,6 +17,7 @@ public:
 
 protected:
 	// Called when the game starts
+	virtual void OnRegister() override;
 	virtual void BeginPlay() override;
 	/** 清理所有按类型管理的速度 Buff 计时器。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -54,42 +52,36 @@ public:
     float GetCurrentStamina() const;
 
     UFUNCTION(BlueprintCallable, Category = "Sprint")
-    void ApplyStaminaChange();
-
-    UFUNCTION(BlueprintCallable, Category = "Sprint")
 	void StaminaChange(float Delta);
 
-    UFUNCTION(BlueprintCallable, Category = "Sprint")
-    void ApplyMaxChange(float Delta);
+    /** 从唯一属性源读取最大耐力，不在冲刺组件保存副本。 */
+    UFUNCTION(BlueprintPure, Category = "Sprint")
+    float GetMaxStamina() const;
 
-    // === 属性配置 ===
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
-    float MaxStamina = 100.0f;
-
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "每秒耐力消耗"))
     float StaminaConsumeRate = 20.0f; // 每秒消耗
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "每秒耐力恢复"))
     float StaminaRegenRate = 10.0f; // 每秒恢复
 	//issprinting=true，不启用恢复
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
+    /** 非冲刺时的基础行走速度。 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "行走速度"))
     float WalkSpeed = 600.0f;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
+    /** 冲刺状态的基础移动速度。 */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "冲刺速度"))
     float SprintSpeed = 1000.0f;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
+	/** 从当前速度接近目标速度的插值速率。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "速度插值速率"))
 	float SpeedInterpRate=1.0f;
 	
+	/** 当前平滑后的移动速度，属于冲刺行为状态。 */
 	float CurrentSmoothedSpeed=0.f;
 
-    // 广播代理
-    UPROPERTY(BlueprintAssignable, Category = "Sprint")
-    FOnStaminaChanged OnStaminaChanged;
-
     /** 冲刺输入动作 (插座) */
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (AllowPrivateAccess = "true"))
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (AllowPrivateAccess = "true", DisplayName = "冲刺输入动作"))
     class UInputAction* SprintAction; // <--- 加上这行！
     // 供 Character 使用：获取目标速度
 
@@ -97,17 +89,23 @@ public:
 
     float StaminaRegenDelay=0.0f;//体力恢复延迟计时器
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "耐力恢复延迟"))
     float MaxStaminaRegenDelay = 1.0f; //体力恢复延迟时间
 
-public:
-    float CurrentStamina;
+	/** 脱战探索期间冲刺是否免耗耐力（对标《艾尔登法环》非战斗跑图不耗绿条）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (DisplayName = "脱战探索冲刺免耗耐力"))
+	bool bFreeSprintOutOfCombat = true;
 
-	/** GAS 战斗属性组件；有效时作为 Stamina 唯一数据源。 */
+	/** 按住 L2 架势移动时的行走速度倍率。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sprint", meta = (ClampMin = "0.1", ClampMax = "1.0", DisplayName = "架势移速缩放"))
+	float StanceWalkSpeedMultiplier = 0.65f;
+
+public:
+	/** GAS 能力系统缓存，负责耐力写入。 */
 	UPROPERTY()
 	class UEscapeAbilitySystemComponent* AbilitySystemComponent;
 
-	/** GAS 属性集合缓存，用于读取和写入 Stamina。 */
+	/** GAS 属性集合缓存，用于直接读取耐力，不缓存数值副本。 */
 	UPROPERTY()
 	class UEscapeAttributeSet* AbilityAttributeSet;
 
@@ -115,15 +113,21 @@ public:
 
 	bool bIsActurallySprinting=false; // 实际是否在冲刺
 
-    // 缓存引用
+    /** 当前冲刺组件所属角色。 */
     UPROPERTY()
     class ACharacter* OwnerCharacter;
 
+    /** 执行速度更新的角色移动组件。 */
     UPROPERTY()
     class UCharacterMovementComponent* MovementComp;
 
+    /** 接收冲刺状态切换的状态机组件。 */
     UPROPERTY()
     class UStateMachineComponent* StateMachine;
+
+	/** 动作仲裁器弱引用；存在时冲刺状态互斥权及主态写回统一由仲裁器裁决。 */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<class UCombatActionArbiterComponent> CombatArbiterComp;
 
 
     // 修改之前的 Buff 函数接口，不需要传时间，只传倍率
@@ -136,15 +140,13 @@ public:
     // 现在的 Buff 倍率 (1.0 表示没 Buff)
     float CurrentBuffMultiplier = 1.0f;
 
+    /** 速度增益的计时器句柄。 */
     FTimerHandle TimerHandle_Buff;
 
     void StartSpeedBuff(float Duration, float Multiplier);
 
 	/** 按 Buff 类型应用或刷新速度倍率；同类只刷新计时，不重复叠加倍率。 */
 	bool ApplyTimedSpeedBuff(TSubclassOf<UObject> BuffType, float Duration, float Multiplier);
-
-	/** 将 GAS Stamina 同步到旧字段和兼容 UI 委托。 */
-	void SyncStaminaFromGAS();
 
     bool ReturnSprintState() const{ return bIsActurallySprinting; }
 

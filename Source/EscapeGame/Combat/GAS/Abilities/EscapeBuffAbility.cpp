@@ -4,6 +4,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitMovementModeChange.h"
 #include "Animation/AnimMontage.h"
 #include "Character/Components/SprintComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/Character.h"
@@ -15,8 +16,11 @@ UEscapeBuffAbility::UEscapeBuffAbility()
 	FGameplayTagContainer AssetTags;
 	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_Buff);
 	SetAssetTags(AssetTags);
+	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
 
 void UEscapeBuffAbility::ActivateAbility(
@@ -95,6 +99,11 @@ void UEscapeBuffAbility::ActivateAbility(
 		return;
 	}
 	ActiveMontageInstanceId = ActiveMontageInstance->GetInstanceID();
+	if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		Arbiter->NotifyCombatAbilityActivated(
+			this, EMasterCombatState::UsingItem, EscapeGameplayTags::Ability_Combat_Buff);
+	}
 
 	// 任务建立期间若地空状态已变化，拒绝开始并保证提交帧前不会应用效果。
 	if (Movement->IsMovingOnGround() != bStartedGrounded)

@@ -5,7 +5,7 @@
 #include "AN_ApplyBuff.generated.h"
 
 /** Buff 动画到达效果帧时，通知当前 Buff Ability 尝试提交一次效果。 */
-UCLASS(meta = (DisplayName = "Apply Buff"))
+UCLASS(meta = (DisplayName = "施加增益"))
 class ESCAPEGAME_API UAN_ApplyBuff : public UAnimNotify
 {
 	GENERATED_BODY()

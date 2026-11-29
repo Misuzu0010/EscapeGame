@@ -3,6 +3,7 @@
 #include "AbilitySystemInterface.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "AIController.h"
 #include "GameFramework/Pawn.h"
@@ -34,10 +35,24 @@ EBTNodeResult::Type UBTTask_ActivateCombatAbility::ExecuteTask(UBehaviorTreeComp
 		return EBTNodeResult::Failed;
 	}
 
-	// 行为树只表达“使用哪类能力”，具体可激活条件仍由 Ability 自己判断。
-	FGameplayTagContainer AbilityTags;
-	AbilityTags.AddTag(AbilityTag);
-	const bool bActivated = ASC->TryActivateAbilitiesByTag(AbilityTags, true);
+	UCombatActionArbiterComponent* Arbiter = ControlledPawn->FindComponentByClass<UCombatActionArbiterComponent>();
+	if (Arbiter && Arbiter->IsHardControlledOrDead())
+	{
+		return EBTNodeResult::Failed;
+	}
+
+	// 同构仲裁路径：存在 Arbiter 时经由 Arbiter 发起能力以同步 MasterState；兼容无 Arbiter 的极简 Pawn。
+	bool bActivated = false;
+	if (Arbiter)
+	{
+		bActivated = Arbiter->RequestCombatAbilityByTag(AbilityTag, EMasterCombatState::Attacking);
+	}
+	else
+	{
+		FGameplayTagContainer AbilityTags;
+		AbilityTags.AddTag(AbilityTag);
+		bActivated = ASC->TryActivateAbilitiesByTag(AbilityTags, true);
+	}
 	if (UWorld* World = ControlledPawn->GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())

@@ -7,7 +7,7 @@
 /Backup/
 
 # Local tool/editor state
-/.cursor/
+.cursor/
 
 # Visual Studio files
 /.vs/
@@ -17,7 +17,7 @@
 *.vcxproj.user
 
 # Visual Studio Code
-/.vscode/
+.vscode/
 
 # Rider
 /.idea/

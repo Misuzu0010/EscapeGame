@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BrainComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
@@ -160,6 +161,16 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 	bPlaybackReady = true;
+	if (UCombatActionArbiterComponent* PlayerArbiter = Player->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		PlayerArbiter->NotifyCombatAbilityActivated(
+			this, EMasterCombatState::Execution, EscapeGameplayTags::Ability_Combat_Execution);
+	}
+	if (UCombatActionArbiterComponent* TargetArbiter = Target->FindComponentByClass<UCombatActionArbiterComponent>())
+	{
+		TargetArbiter->EnterPassiveReactionState(
+			EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_Execution, Player, 1.f);
+	}
 	if (bPendingHit)
 	{
 		HandleExecutionHit(Player->GetMesh(), PlayerMontage);
@@ -203,7 +214,7 @@ void UEscapeExecutionAbility::HandleExecutionHit(USkeletalMeshComponent* SourceM
 	}
 	const float HealthBefore = Attributes->GetHealth();
 	bResolvingHit = true;
-	bDamageCommitted = SelfASC->ApplyCombatEffectToTarget(TargetASC, Damage, 0.f, 0.f) &&
+	bDamageCommitted = SelfASC->ApplyExecutionDamageToTarget(TargetASC, Damage) &&
 		Attributes->GetHealth() < HealthBefore;
 	// 生命伤害已生效后，即使同步委托中断演出，也完成本次结算，不回滚伤害。
 	if (bDamageCommitted && IsExecutionParticipantAlive(TargetASC))
@@ -414,8 +425,24 @@ void UEscapeExecutionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 	}
 	// 先由引擎结束玩家 Task 并停播，再解除占用，避免误停恢复 AI 后的新动作。
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	AActor* TargetActor = TargetState.Character.Get();
+	AActor* PlayerActor = PlayerState.Character.Get();
 	ReleaseParticipant(TargetState);
 	ReleaseParticipant(PlayerState);
+	if (IsValid(TargetActor))
+	{
+		if (UCombatActionArbiterComponent* TargetArbiter = TargetActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			TargetArbiter->ExitPassiveReactionState(EMasterCombatState::Stunned);
+		}
+	}
+	if (IsValid(PlayerActor))
+	{
+		if (UCombatActionArbiterComponent* PlayerArbiter = PlayerActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			PlayerArbiter->ExitPassiveReactionState(EMasterCombatState::Execution);
+		}
+	}
 	ExecutionTarget = nullptr;
 	PlayerMontage = TargetMontage = nullptr;
 	TargetMontageInstanceId = INDEX_NONE;

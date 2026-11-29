@@ -20,15 +20,15 @@ public:
 	UEscapeParryAbility();
 
 	/** 按键即播放的弹反尝试 Montage；有效帧配置 Window.Combat.Parry，未成功也保留尝试动作。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Parry")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Parry", meta = (DisplayName = "弹反蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> ParryMontage;
 
 	/** 弹反成功对攻击者造成的架势伤害。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Parry")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Parry", meta = (DisplayName = "弹反架势伤害"))
 	float ParryPostureDamage = 40.f;
 
 	/** 弹反动作消耗的耐力值。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Parry")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Parry", meta = (DisplayName = "耐力消耗"))
 	float StaminaCost = 20.f;
 
 	/** 校验基础 GAS 条件、弹反 Montage 和当前耐力是否满足激活前置。 */

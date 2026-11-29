@@ -30,7 +30,7 @@ public:
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 	/** 当前 Ability 对应的稳定标签，用于调试和能力集合筛选。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Ability")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Ability", meta = (DisplayName = "能力标签"))
 	FGameplayTag AbilityTag;
 
 	/** 获取当前 Ability 所属的项目 ASC；ActorInfo 无效时返回 nullptr。 */

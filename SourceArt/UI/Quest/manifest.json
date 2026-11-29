@@ -1,0 +1,472 @@
+[
+  {
+    "asset": "/Game/UI/Quest/dividers/T_celestial_divider",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\dividers\\T_celestial_divider.png",
+    "size": [
+      559,
+      48
+    ],
+    "transparent": 24953,
+    "soft_edge": 811
+  },
+  {
+    "asset": "/Game/UI/Quest/frames/T_tracker_root_frame",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\frames\\T_tracker_root_frame.png",
+    "size": [
+      441,
+      1013
+    ],
+    "transparent": 19762,
+    "soft_edge": 909
+  },
+  {
+    "asset": "/Game/UI/Quest/icons/T_focus_pin",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\icons\\T_focus_pin.png",
+    "size": [
+      75,
+      129
+    ],
+    "transparent": 3936,
+    "soft_edge": 552
+  },
+  {
+    "asset": "/Game/UI/Quest/icons/T_fold_chevron",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\icons\\T_fold_chevron.png",
+    "size": [
+      44,
+      68
+    ],
+    "transparent": 1827,
+    "soft_edge": 138
+  },
+  {
+    "asset": "/Game/UI/Quest/icons/T_objective_diamond",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\icons\\T_objective_diamond.png",
+    "size": [
+      75,
+      77
+    ],
+    "transparent": 3479,
+    "soft_edge": 172
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_CloseButtonVariant_01",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_CloseButtonVariant_01.png",
+    "size": [
+      197,
+      193
+    ],
+    "transparent": 2334,
+    "soft_edge": 697
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_CloseButtonVariant_02",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_CloseButtonVariant_02.png",
+    "size": [
+      214,
+      198
+    ],
+    "transparent": 2829,
+    "soft_edge": 2443
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_CloseButtonVariant_03",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_CloseButtonVariant_03.png",
+    "size": [
+      196,
+      191
+    ],
+    "transparent": 2235,
+    "soft_edge": 445
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_CloseButtonVariant_04",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_CloseButtonVariant_04.png",
+    "size": [
+      192,
+      191
+    ],
+    "transparent": 2344,
+    "soft_edge": 309
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_CompletedObjectiveRow",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_CompletedObjectiveRow.png",
+    "size": [
+      512,
+      89
+    ],
+    "transparent": 3101,
+    "soft_edge": 248
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_EmptyStateDivider",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_EmptyStateDivider.png",
+    "size": [
+      520,
+      135
+    ],
+    "transparent": 60243,
+    "soft_edge": 1632
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_ListContainer",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_ListContainer.png",
+    "size": [
+      414,
+      701
+    ],
+    "transparent": 26233,
+    "soft_edge": 321
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_ListRowVariant_01",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_ListRowVariant_01.png",
+    "size": [
+      825,
+      118
+    ],
+    "transparent": 25315,
+    "soft_edge": 2472
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_ListRowVariant_02",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_ListRowVariant_02.png",
+    "size": [
+      831,
+      123
+    ],
+    "transparent": 20921,
+    "soft_edge": 5642
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_ListRowVariant_03",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_ListRowVariant_03.png",
+    "size": [
+      824,
+      117
+    ],
+    "transparent": 24536,
+    "soft_edge": 1658
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_ListRowVariant_04",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_ListRowVariant_04.png",
+    "size": [
+      825,
+      117
+    ],
+    "transparent": 25222,
+    "soft_edge": 1802
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_TrackButtonVariant_01",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_TrackButtonVariant_01.png",
+    "size": [
+      434,
+      102
+    ],
+    "transparent": 4188,
+    "soft_edge": 300
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_TrackButtonVariant_02",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_TrackButtonVariant_02.png",
+    "size": [
+      445,
+      103
+    ],
+    "transparent": 4311,
+    "soft_edge": 1231
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_TrackButtonVariant_03",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_TrackButtonVariant_03.png",
+    "size": [
+      441,
+      102
+    ],
+    "transparent": 4073,
+    "soft_edge": 430
+  },
+  {
+    "asset": "/Game/UI/Quest/Journal_kit/T_QuestJournal_TrackButtonVariant_04",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\Journal_kit\\T_QuestJournal_TrackButtonVariant_04.png",
+    "size": [
+      429,
+      101
+    ],
+    "transparent": 3982,
+    "soft_edge": 561
+  },
+  {
+    "asset": "/Game/UI/Quest/objective_rows/T_objective_row_active",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\objective_rows\\T_objective_row_active.png",
+    "size": [
+      602,
+      112
+    ],
+    "transparent": 8360,
+    "soft_edge": 4247
+  },
+  {
+    "asset": "/Game/UI/Quest/objective_rows/T_objective_row_normal",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\objective_rows\\T_objective_row_normal.png",
+    "size": [
+      594,
+      85
+    ],
+    "transparent": 1641,
+    "soft_edge": 938
+  },
+  {
+    "asset": "/Game/UI/Quest/objective_rows/T_side_quest_fold_row",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\objective_rows\\T_side_quest_fold_row.png",
+    "size": [
+      583,
+      92
+    ],
+    "transparent": 839,
+    "soft_edge": 454
+  },
+  {
+    "asset": "/Game/UI/Quest/ornaments/T_corner_bottom_right",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\ornaments\\T_corner_bottom_right.png",
+    "size": [
+      193,
+      191
+    ],
+    "transparent": 16287,
+    "soft_edge": 680
+  },
+  {
+    "asset": "/Game/UI/Quest/ornaments/T_corner_top_left",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\ornaments\\T_corner_top_left.png",
+    "size": [
+      180,
+      182
+    ],
+    "transparent": 16627,
+    "soft_edge": 687
+  },
+  {
+    "asset": "/Game/UI/Quest/panels/T_main_quest_card",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\panels\\T_main_quest_card.png",
+    "size": [
+      593,
+      369
+    ],
+    "transparent": 10295,
+    "soft_edge": 1294
+  },
+  {
+    "asset": "/Game/UI/Quest/panels/T_quest_header_plate",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\panels\\T_quest_header_plate.png",
+    "size": [
+      548,
+      235
+    ],
+    "transparent": 44589,
+    "soft_edge": 2789
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_Menu",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_Menu.png",
+    "size": [
+      2048,
+      1152
+    ],
+    "transparent": 188803,
+    "soft_edge": 659
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_MissionHover",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_MissionHover.png",
+    "size": [
+      816,
+      160
+    ],
+    "transparent": 456,
+    "soft_edge": 1545
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_MissionNormal",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_MissionNormal.png",
+    "size": [
+      816,
+      159
+    ],
+    "transparent": 1312,
+    "soft_edge": 1072
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_MissionSelected",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_MissionSelected.png",
+    "size": [
+      861,
+      161
+    ],
+    "transparent": 6652,
+    "soft_edge": 348
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_Panel",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_Panel.png",
+    "size": [
+      650,
+      827
+    ],
+    "transparent": 40981,
+    "soft_edge": 700
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_SideBar",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_SideBar.png",
+    "size": [
+      32,
+      706
+    ],
+    "transparent": 1594,
+    "soft_edge": 154
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_SideBarSub",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_SideBarSub.png",
+    "size": [
+      41,
+      220
+    ],
+    "transparent": 700,
+    "soft_edge": 265
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestJournal/T_Title",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestJournal\\T_Title.png",
+    "size": [
+      617,
+      211
+    ],
+    "transparent": 35937,
+    "soft_edge": 852
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/dividers/T_celestial_divider",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\dividers\\T_celestial_divider.png",
+    "size": [
+      559,
+      48
+    ],
+    "transparent": 24953,
+    "soft_edge": 811
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/frames/T_tracker_root_frame",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\frames\\T_tracker_root_frame.png",
+    "size": [
+      441,
+      1013
+    ],
+    "transparent": 19762,
+    "soft_edge": 909
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/icons/T_focus_pin",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\icons\\T_focus_pin.png",
+    "size": [
+      75,
+      129
+    ],
+    "transparent": 3936,
+    "soft_edge": 552
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/icons/T_fold_chevron",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\icons\\T_fold_chevron.png",
+    "size": [
+      44,
+      68
+    ],
+    "transparent": 1827,
+    "soft_edge": 138
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/icons/T_objective_diamond",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\icons\\T_objective_diamond.png",
+    "size": [
+      75,
+      77
+    ],
+    "transparent": 3479,
+    "soft_edge": 172
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/objective_rows/T_objective_row_active",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\objective_rows\\T_objective_row_active.png",
+    "size": [
+      602,
+      112
+    ],
+    "transparent": 8360,
+    "soft_edge": 4247
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/objective_rows/T_objective_row_normal",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\objective_rows\\T_objective_row_normal.png",
+    "size": [
+      594,
+      85
+    ],
+    "transparent": 1641,
+    "soft_edge": 938
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/objective_rows/T_side_quest_fold_row",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\objective_rows\\T_side_quest_fold_row.png",
+    "size": [
+      583,
+      92
+    ],
+    "transparent": 839,
+    "soft_edge": 454
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/ornaments/T_corner_bottom_right",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\ornaments\\T_corner_bottom_right.png",
+    "size": [
+      193,
+      191
+    ],
+    "transparent": 16287,
+    "soft_edge": 680
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/ornaments/T_corner_top_left",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\ornaments\\T_corner_top_left.png",
+    "size": [
+      180,
+      182
+    ],
+    "transparent": 16627,
+    "soft_edge": 687
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/panels/T_main_quest_card",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\panels\\T_main_quest_card.png",
+    "size": [
+      593,
+      369
+    ],
+    "transparent": 10295,
+    "soft_edge": 1294
+  },
+  {
+    "asset": "/Game/UI/Quest/QuestTrack/panels/T_quest_header_plate",
+    "source": "D:\\unreal project\\EscapeGame\\SourceArt\\UI\\Quest\\QuestTrack\\panels\\T_quest_header_plate.png",
+    "size": [
+      548,
+      235
+    ],
+    "transparent": 44589,
+    "soft_edge": 2789
+  }
+]

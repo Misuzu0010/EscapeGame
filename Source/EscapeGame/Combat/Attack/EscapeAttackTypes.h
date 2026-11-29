@@ -53,8 +53,8 @@ struct ESCAPEGAME_API FEscapeAttackContext
 	FGameplayTag IncomingAttackTag;
 	/** 伤害类型元数据，不在检测器解释。 */
 	FGameplayTag DamageTypeTag;
-	/** 已包含动作倍率的请求生命伤害，计算公式仍由现有 GAS 后端负责。 */
-	float Damage = 0.f;
+	/** 普通生命伤害的动作倍率；攻击力、防御及暴击在 GAS 命中结算时读取。 */
+	float DamageMultiplier = 0.f;
 	/** 请求架势伤害，允许纯架势攻击。 */
 	float PostureDamage = 0.f;
 	/** 显式的普通或 Large 受击分档。 */

@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -13,7 +13,6 @@ class UCharacterAnimData;
 class ACharacter;
 class UAnimMontage;
 class UAnimInstance;
-class UAttributeComponent;
 class USprintComponent;
 class UMeshComponent;
 class UWeaponDefinition;
@@ -22,16 +21,16 @@ class UStateMachineComponent;
 UENUM(BlueprintType)
 enum class ECombatBufferedInput : uint8
 {
-	None,
-	Light,
-	Heavy
+	None UMETA(DisplayName = "无输入"),
+	Light UMETA(DisplayName = "轻击"),
+	Heavy UMETA(DisplayName = "重击")
 };
 
 UENUM(BlueprintType)
 enum class ECombatWindowType : uint8
 {
-	Combo,
-	HeavyCancel
+	Combo UMETA(DisplayName = "连招输入窗口"),
+	HeavyCancel UMETA(DisplayName = "重击取消窗口")
 };
 
 UENUM(BlueprintType)
@@ -74,7 +73,7 @@ struct FCombatRuntimeState
 	UPROPERTY(Transient)
 	ECombatBufferedInput CombatBufferedInput = ECombatBufferedInput::None;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat", meta = (DisplayName = "战斗窗口类型"))
 	ECombatWindowType WindowType = ECombatWindowType::Combo;
 
 	UPROPERTY(Transient)
@@ -153,13 +152,13 @@ struct FAttackHitPayload
 {
     GENERATED_BODY()
 
-    UPROPERTY(BlueprintReadWrite, Category = "Combat|Hit")
+    UPROPERTY(BlueprintReadWrite, Category = "Combat|Hit", meta = (DisplayName = "伤害来源对象"))
     TObjectPtr<AActor> DamageCauser = nullptr;
 
-    UPROPERTY(BlueprintReadWrite, Category = "Combat|Hit")
+    UPROPERTY(BlueprintReadWrite, Category = "Combat|Hit", meta = (DisplayName = "伤害位置"))
     FVector DamageLocation = FVector::ZeroVector;
 
-    UPROPERTY(BlueprintReadWrite, Category = "Combat|Hit")
+    UPROPERTY(BlueprintReadWrite, Category = "Combat|Hit", meta = (DisplayName = "伤害冲量"))
     FVector DamageImpulse = FVector::ZeroVector;
 };
 
@@ -204,16 +203,16 @@ public:
     // 配置项 (Configuration)
     // ==========================================
     // 核心数据库：请在蓝图里把你的 DataAsset 拖进去！
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat")
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat", meta = (DisplayName = "角色动画数据"))
     TObjectPtr<UCharacterAnimData> CharacterAnimData;
 
-    UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
+    UPROPERTY(BlueprintAssignable, Category = "Combat|Events", meta = (DisplayName = "攻击命中事件"))
 	FOnAttackHitSignature OnAttackHit;
 
-    UPROPERTY(BlueprintAssignable, Category = "Combat|Events")
+    UPROPERTY(BlueprintAssignable, Category = "Combat|Events", meta = (DisplayName = "连击次数变化事件"))
     FOnComboCountChangedSignature OnComboCountChanged;
 
-	UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Combat")
+	UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="Combat", meta = (DisplayName = "战斗窗口时长"))
 	float CombatWindow;
 
 
@@ -290,7 +289,6 @@ public:
 	void ProcessAttackHit(
 		const FHitResult& Hit,
 		const FCombatActionDefinition& ActionDef,
-		float BaseDamage,
 		FGameplayTag DamageTypeTag);
 
 	UFUNCTION(BlueprintCallable, Category = "Combat|Window")
@@ -310,8 +308,6 @@ public:
 	void Input_AttackCompleted();
 	void HandleAttackHoldThresholdReached();
 	
-	UFUNCTION(BlueprintPure, Category = "Combat")
-	float GetCurrentActionBaseDamage() const;
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	int32 GetCurrentComboCount() const
@@ -353,9 +349,6 @@ private:
 
     UPROPERTY(Transient)
 	TObjectPtr<UAnimInstance> CachedAnimInstance;
-
-    UPROPERTY(Transient)
-    TObjectPtr<UAttributeComponent>AttributeComp;
 
     UPROPERTY(Transient)
     TObjectPtr<USprintComponent>SprintComp;

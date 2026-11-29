@@ -12,11 +12,10 @@ public class EscapeGame : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"EngineCameras",
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
 			"UMG",
 			"SlateCore",
 			"Slate",
@@ -68,20 +67,7 @@ public class EscapeGame : ModuleRules
 			"EscapeGame/Inventory",
 			"EscapeGame/Inventory/Items",
 			"EscapeGame/Inventory/UI",
-			"EscapeGame/UI",
-			"EscapeGame/Variant_Platforming",
-			"EscapeGame/Variant_Platforming/Animation",
-			"EscapeGame/Variant_Combat",
-			"EscapeGame/Variant_Combat/AI",
-			"EscapeGame/Variant_Combat/Animation",
-			"EscapeGame/Variant_Combat/Gameplay",
-			"EscapeGame/Variant_Combat/Interfaces",
-			"EscapeGame/Variant_Combat/UI",
-			"EscapeGame/Variant_SideScrolling",
-			"EscapeGame/Variant_SideScrolling/AI",
-			"EscapeGame/Variant_SideScrolling/Gameplay",
-			"EscapeGame/Variant_SideScrolling/Interfaces",
-			"EscapeGame/Variant_SideScrolling/UI"
+			"EscapeGame/UI"
 		});
 
 		// Uncomment if you are using Slate UI

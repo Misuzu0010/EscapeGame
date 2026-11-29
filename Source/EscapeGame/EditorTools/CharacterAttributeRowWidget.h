@@ -21,13 +21,13 @@ class ESCAPEGAME_API UCharacterAttributeRowWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Appearance")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Appearance", meta = (DisplayName = "属性行皮肤纹理"))
 	TObjectPtr<UTexture2D> RowSkinTexture;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Preview")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Preview", meta = (DisplayName = "预览属性名称"))
 	FText PreviewAttributeName;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Preview")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character Attributes|Preview", meta = (DisplayName = "预览属性数值"))
 	FText PreviewAttributeValue;
 
 protected:

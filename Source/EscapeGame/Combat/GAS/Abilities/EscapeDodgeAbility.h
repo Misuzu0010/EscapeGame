@@ -35,39 +35,39 @@ public:
 	UEscapeDodgeAbility();
 
 	/** 闪避动作 Montage，窗口 Notify 应配置 DodgeIFrame。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge", meta = (DisplayName = "默认闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeMontage;
 
 	/** 前向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "前向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeForwardMontage;
 
 	/** 前右向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "前右向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeForwardRightMontage;
 
 	/** 右向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "右向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeRightMontage;
 
 	/** 后右向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "后右向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeBackRightMontage;
 
 	/** 后向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "后向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeBackwardMontage;
 
 	/** 后左向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "后左向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeBackLeftMontage;
 
 	/** 左向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "左向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeLeftMontage;
 
 	/** 前左向闪避翻滚 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge|Directional Montages", meta = (DisplayName = "前左向闪避蒙太奇"))
 	TSoftObjectPtr<UAnimMontage> DodgeForwardLeftMontage;
 
 	/** 开启后，有方向输入时直接播放 Dodge_To_Run，正常完成且保持方向时接冲刺跑。 */
@@ -122,7 +122,7 @@ public:
 	void NotifyMovementInputReleased();
 
 	/** 闪避消耗的耐力值。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge", meta = (DisplayName = "闪避耐力消耗"))
 	float StaminaCost = 15.f;
 
 	/** 校验基础 GAS 条件，以及攻击中是否处于 DodgeCancel 窗口。 */
@@ -135,6 +135,7 @@ public:
 
 protected:
 	/** 翻滚子类在支付自身成本后替换首击闪避；普通闪避保持原行为。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Dodge", meta = (DisplayName = "允许替换进行中的闪避"))
 	bool bReplaceActiveDodge = false;
 
 	/** 校验资产、应用位移与耐力消耗，并启动闪避 Montage Task。 */

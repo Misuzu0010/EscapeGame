@@ -2,25 +2,19 @@
 
 namespace EscapeCombatTargetingMath
 {
-	float CalculateInitialTargetScore(const float AngleDegrees, const float Distance)
+	int32 CalculateScreenCenterBand(const double CenterDistanceSquared, const double BandWidthPixels)
 	{
-		// 保持原有角度优先、距离次优先的权重，不在纯函数层引入新策略。
-		return AngleDegrees * 10.f + Distance * 0.01f;
+		return FMath::FloorToInt32(FMath::Sqrt(CenterDistanceSquared) / FMath::Max(1.0, BandWidthPixels));
 	}
 
-	float CalculateSideTargetScore(const float ForwardDot)
+	bool IsWithinMaxDistanceSquared(const double DistanceSquared, const float MaxDistance)
 	{
-		return 1.f - ForwardDot;
-	}
-
-	bool IsWithinMaxDistanceSquared(const float DistanceSquared, const float MaxDistance)
-	{
-		return DistanceSquared <= FMath::Square(FMath::Max(0.f, MaxDistance));
+		return DistanceSquared <= FMath::Square(FMath::Max(0.0, static_cast<double>(MaxDistance)));
 	}
 
 	bool IsOcclusionGraceExpired(
-		const float CurrentTime,
-		const float LastVisibleTime,
+		const double CurrentTime,
+		const double LastVisibleTime,
 		const float GraceDuration)
 	{
 		return CurrentTime - LastVisibleTime > FMath::Max(0.f, GraceDuration);

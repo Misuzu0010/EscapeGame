@@ -5,6 +5,7 @@
 #include "Animation/AnimMontage.h"
 #include "Character/Components/SprintComponent.h"
 #include "Character/EscapeGameCharacter.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -17,8 +18,11 @@ UEscapeDrinkPotionAbility::UEscapeDrinkPotionAbility()
 	FGameplayTagContainer AssetTags;
 	AssetTags.AddTag(AbilityTag);
 	SetAssetTags(AssetTags);
+	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
 
 void UEscapeDrinkPotionAbility::ActivateAbility(
@@ -66,6 +70,7 @@ void UEscapeDrinkPotionAbility::ActivateAbility(
 		return;
 	}
 	MontageTask->OnCompleted.AddDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageCompleted);
+	MontageTask->OnBlendOut.AddDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageBlendOut);
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageInterrupted);
 	ASC->OnPotionCommitRequested.BindUObject(this, &UEscapeDrinkPotionAbility::HandlePotionCommit);
@@ -82,10 +87,18 @@ void UEscapeDrinkPotionAbility::ActivateAbility(
 		return;
 	}
 	ActiveMontageInstanceId = MontageInstance->GetInstanceID();
-	if (UWorld* World = GetWorld())
+	if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
 	{
-		World->GetTimerManager().SetTimer(
-			MovementStatePollHandle, this, &UEscapeDrinkPotionAbility::PollMovementState, 0.05f, true);
+		Arbiter->NotifyCombatAbilityActivated(
+			this, EMasterCombatState::UsingItem, EscapeGameplayTags::Ability_Combat_DrinkPotion);
+	}
+	if (!bAllowMovementStateChangeDuringDrink)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(
+				MovementStatePollHandle, this, &UEscapeDrinkPotionAbility::PollMovementState, 0.05f, true);
+		}
 	}
 }
 
@@ -135,7 +148,7 @@ bool UEscapeDrinkPotionAbility::HandlePotionCommit(
 	bool bIsRunning = false;
 	if (!Character || SourceMesh != Character->GetMesh() ||
 		!ReadCurrentMovementState(bIsMoving, bIsRunning) ||
-		bIsMoving != bStartedMoving || bIsRunning != bStartedRunning)
+		(!bAllowMovementStateChangeDuringDrink && (bIsMoving != bStartedMoving || bIsRunning != bStartedRunning)))
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 		return false;
@@ -166,6 +179,17 @@ void UEscapeDrinkPotionAbility::HandleMontageInterrupted()
 	}
 }
 
+void UEscapeDrinkPotionAbility::HandleMontageBlendOut()
+{
+	if (AActor* AvatarActor = GetEscapeAvatarActor())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->NotifyActiveActionBlendOut(this);
+		}
+	}
+}
+
 void UEscapeDrinkPotionAbility::EndAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
@@ -185,6 +209,7 @@ void UEscapeDrinkPotionAbility::EndAbility(
 	if (MontageTask)
 	{
 		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageCompleted);
+		MontageTask->OnBlendOut.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageBlendOut);
 		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageInterrupted);
 		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeDrinkPotionAbility::HandleMontageInterrupted);
 		// EndTask 不会按 Ability 结束处理停播；先结束自身动画任务，再释放物品占用。

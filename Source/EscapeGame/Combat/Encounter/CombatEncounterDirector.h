@@ -11,9 +11,9 @@ enum class ECombatEncounterPhase : uint8
 	/** 固定波次的小怪压力测试阶段。 */
 	Phase1_Waves UMETA(DisplayName = "阶段一：固定波次"),
 	/** Boss 使用基础技能组的第一战斗阶段。 */
-	Phase2_Boss UMETA(DisplayName = "阶段二：Boss"),
+	Phase2_Boss UMETA(DisplayName = "阶段二：首领"),
 	/** Boss 生命到达阈值后启用追加技能的阶段。 */
-	Phase3_BossEnraged UMETA(DisplayName = "阶段三：Boss 转阶段"),
+	Phase3_BossEnraged UMETA(DisplayName = "阶段三：首领转阶段"),
 	/** 所有波次或 Boss 战结束后的终态。 */
 	Completed UMETA(DisplayName = "完成")
 };
@@ -35,43 +35,43 @@ public:
 	UCombatEncounterDirector();
 
 	/** 固定阶段一波次配置。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Phase1")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Phase1", meta = (DisplayName = "波次配置列表"))
 	TArray<FCombatWaveDefinition> WaveDefinitions;
 
 	/** 阶段二生成的 Boss 类。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (DisplayName = "首领类"))
 	TSubclassOf<AActor> BossClass;
 
 	/** Boss 出生变换。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (DisplayName = "首领出生变换"))
 	FTransform BossSpawnTransform;
 
 	/** Boss 低于该生命百分比时进入阶段三。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "首领第三阶段生命比例阈值"))
 	float BossPhase3HealthThreshold = 0.6f;
 
 	/** Boss 进入阶段三后追加授予的 Ability 集合。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3", meta = (DisplayName = "首领第三阶段追加能力"))
 	TArray<TSubclassOf<class UGameplayAbility>> Phase3BossAbilities;
 
 	/** Boss 转阶段期间的无敌时长，单位为秒。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3", meta = (ClampMin = "0.0", DisplayName = "第三阶段切换无敌时长"))
 	float Phase3TransitionInvulnerabilityDuration = 2.0f;
 
 	/** 阶段三 Boss 是否继续保留霸体；默认只在转阶段期间使用霸体。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss|Phase3", meta = (DisplayName = "第三阶段保留霸体"))
 	bool bKeepPhase3SuperArmor = false;
 
 	/** 当前遭遇阶段变化事件。 */
-	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
+	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events", meta = (DisplayName = "遭遇阶段变化事件"))
 	FOnEncounterPhaseChanged OnPhaseChanged;
 
 	/** 当前波次变化事件，索引从 0 开始。 */
-	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
+	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events", meta = (DisplayName = "波次变化事件"))
 	FOnEncounterWaveChanged OnWaveChanged;
 
 	/** Boss 阶段切换事件，供 AIController 或行为树切换决策分支。 */
-	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events")
+	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events", meta = (DisplayName = "首领阶段切换事件"))
 	FOnBossPhaseTransition OnBossPhaseTransition;
 
 	/** 开始一次固定三阶段遭遇。 */
@@ -125,6 +125,8 @@ private:
 	int32 CountAliveWaveActors() const;
 	/** 销毁导演生成的波次敌人和 Boss。 */
 	void ClearSpawnedActors();
+	/** 向本地玩家同步外部遭遇战威胁标记，维持交战警戒态直到遭遇完成或重置。 */
+	void SyncPlayerEncounterCombatThreat(bool bThreatActive);
 
 	/** 当前阶段。 */
 	UPROPERTY(Transient)

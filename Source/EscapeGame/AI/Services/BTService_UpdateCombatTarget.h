@@ -18,15 +18,15 @@ public:
 	UBTService_UpdateCombatTarget();
 
 	/** 写入目标 Actor 的黑板键。 */
-	UPROPERTY(EditAnywhere, Category = "Combat|AI")
+	UPROPERTY(EditAnywhere, Category = "Combat|AI", meta = (DisplayName = "目标对象黑板键"))
 	FBlackboardKeySelector TargetActorKey;
 
 	/** 写入目标距离的黑板键。 */
-	UPROPERTY(EditAnywhere, Category = "Combat|AI")
+	UPROPERTY(EditAnywhere, Category = "Combat|AI", meta = (DisplayName = "目标距离黑板键"))
 	FBlackboardKeySelector TargetDistanceKey;
 
 	/** 目标搜索最大距离，单位为 Unreal Units。 */
-	UPROPERTY(EditAnywhere, Category = "Combat|AI", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, Category = "Combat|AI", meta = (ClampMin = "0.0", DisplayName = "最大目标搜索距离"))
 	float MaxTargetDistance = 3000.f;
 
 protected:

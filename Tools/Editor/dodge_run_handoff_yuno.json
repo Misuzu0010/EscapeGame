@@ -1,0 +1,225 @@
+{
+  "rows": [
+    {
+      "direction": "F_0",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.875,
+        0.675,
+        0.675,
+        0.85,
+        0.675,
+        0.325,
+        0.125,
+        0.125
+      ],
+      "feet_position_rms_cm": [
+        22.767103721439003,
+        43.27134236747351,
+        81.44438426203453,
+        78.03904514300577,
+        76.25811100623287,
+        67.30917998129387,
+        86.95380095492335,
+        55.87704711721831
+      ]
+    },
+    {
+      "direction": "F_R_45",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.125,
+        0.875,
+        0.4,
+        0.875,
+        0.85,
+        0.675,
+        0.1,
+        0.125
+      ],
+      "feet_position_rms_cm": [
+        55.87708788258816,
+        22.766405324362104,
+        52.42799916769207,
+        78.86348917417841,
+        78.0390396347688,
+        76.2581087629117,
+        111.42247112127764,
+        95.97747944787555
+      ]
+    },
+    {
+      "direction": "R_90",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.05,
+        0.1,
+        0.9875,
+        0.925,
+        0.875,
+        0.875,
+        0.025,
+        0.025
+      ],
+      "feet_position_rms_cm": [
+        70.89144105679883,
+        52.16519999867504,
+        21.702440527459387,
+        28.891253637754886,
+        25.25645867490026,
+        26.224277925920347,
+        67.59253999245756,
+        81.42655163756368
+      ]
+    },
+    {
+      "direction": "B_R_45",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.05,
+        0.075,
+        0.0125,
+        0.975,
+        0.9,
+        0.875,
+        0.025,
+        0.025
+      ],
+      "feet_position_rms_cm": [
+        77.36884504245084,
+        65.7460826328661,
+        32.13255499955287,
+        23.682545149995075,
+        26.46793963927878,
+        28.311815508800997,
+        58.97511240773461,
+        79.47824123920033
+      ]
+    },
+    {
+      "direction": "B_180",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.025,
+        0.05,
+        0.025,
+        0.2875,
+        0.975,
+        0.9,
+        0.725,
+        0.025
+      ],
+      "feet_position_rms_cm": [
+        84.10281618154578,
+        81.36054755390347,
+        47.9438589661856,
+        23.70622303744373,
+        28.60820621312614,
+        31.104518414521507,
+        46.541337745874486,
+        75.77045901967821
+      ]
+    },
+    {
+      "direction": "B_L_45",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.025,
+        0.025,
+        0.0,
+        0.3375,
+        0.2875,
+        0.975,
+        0.725,
+        0.025
+      ],
+      "feet_position_rms_cm": [
+        71.82919386691967,
+        79.47531633691962,
+        56.24645032996914,
+        17.800377766560903,
+        20.14010266209513,
+        23.692955956118006,
+        29.944227035678914,
+        56.716496972003554
+      ]
+    },
+    {
+      "direction": "L_90",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.025,
+        0.025,
+        0.0,
+        0.3375,
+        0.325,
+        0.0,
+        0.0,
+        0.025
+      ],
+      "feet_position_rms_cm": [
+        62.217606648979725,
+        78.05056719556177,
+        64.65450262245514,
+        17.935982866953747,
+        10.94970106044012,
+        25.44788530699958,
+        17.105535956058226,
+        41.169684957988295
+      ]
+    },
+    {
+      "direction": "F_L_45",
+      "handoff_time": 0.5666666666666667,
+      "run_start_phases": [
+        0.675,
+        0.6875,
+        0.725,
+        0.675,
+        0.325,
+        0.325,
+        0.1375,
+        0.875
+      ],
+      "feet_position_rms_cm": [
+        43.30079630477378,
+        86.45454402572513,
+        103.28514475905422,
+        76.26831104516683,
+        67.31616290819318,
+        62.45694293800532,
+        54.950658264107936,
+        22.77543419208362
+      ]
+    }
+  ],
+  "target_directions": [
+    "F_0",
+    "F_R_45",
+    "R_90",
+    "B_R_45",
+    "B_180",
+    "B_L_45",
+    "L_90",
+    "F_L_45"
+  ],
+  "method": "pelvis-relative left/right ankle positions and velocities; root rotation removed",
+  "sequence_sha256": {
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_B_180_Seq.uasset": "be822aac789e2a07f1fac4e2851d4e3b100a2fe04314304494ddefe1a1228cbd",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_B_L_45_Seq.uasset": "4ac68b9de65f03ad6712fa09665320d2525cebdd82ca335f95de3251e349cd7f",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_B_R_45_Seq.uasset": "689182b1dd1516308fef7b81725f9efcd880d118ec2851b5858518ecea3fb1ac",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_F_0_Seq.uasset": "26f5583de147636f7728e3d69df281aa64aeca41811b70a634894f773b82ec05",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_F_L_45_Seq.uasset": "133fec007e040d792a24b6a9cd317fa5e80712dedc0ba13e485c85158d601b14",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_F_R_45_Seq.uasset": "4838fd9738b65e4221625131a3db748530e4edb6c5516d155f48a6f30fc6491c",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_L_90_Seq.uasset": "866be16315e8bbbc7e91415e862a90b3c9e2036c5a9780298c4538486917f8dc",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Dodge_to_Run_R_90_Seq.uasset": "9be23b6d5509ad7d66cd62d5e9e493cd48add8eff3b408bb040dae20412203c2",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_F_0_Seq.uasset": "7abd39372e92ef5dd10dd6c952b34012399360ec3b7f3b7c5b61bbac8fa0b33a",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_F_R_45_Seq.uasset": "69fc8bf2c4b3f0e94ad54cc432f6b9508f0a2822301f7237059ad5d88caa7403",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_F_R_90_Seq.uasset": "96aa48811c3b6abd392fe6dca0d1538f77a772ca59cf0fcce8987bae32b5d384",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_B_R_45_Seq.uasset": "58e88d4a0888b1c2c7d2a7d26463f2711a540d7a15231632d115f3ad3a496a9b",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_B_180_Seq.uasset": "c1a09aeca495969aee437384ec813cddf26d128182845563729dd40a22412027",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_B_L_45_Seq.uasset": "fe5a57c82b42477c0707d9b8c90bd212ea399738f593481901fd831b26c43070",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_F_L_90_Seq.uasset": "c80db16880f2138e1a0efef75366de2c899fc38cea9bd9c0f354f2a6f9360456",
+    "Content/ThirdPerson/AnimationAsset/Sequences/AS_Run_Loop_F_L_45_Seq.uasset": "77380771f30b54214f70fbb110a504ad3bd1155f3a53bf584334fdd2d3cc48f7"
+  }
+}

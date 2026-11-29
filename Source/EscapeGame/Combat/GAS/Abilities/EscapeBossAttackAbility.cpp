@@ -214,7 +214,7 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 	const UEscapeAttributeSet* TargetAttributes = TargetASC->GetSet<UEscapeAttributeSet>();
 	const float OldHealth = TargetAttributes ? TargetAttributes->GetHealth() : 0.f;
 	const float OldPosture = TargetAttributes ? TargetAttributes->GetPosture() : 0.f;
-	if (OwnerASC->ApplyCombatEffectToTarget(TargetASC, Damage, PostureDamage, 0.f) && TargetAttributes)
+	if (OwnerASC->ApplyAttackEffectToTarget(TargetASC, DamageMultiplier, PostureDamage, 0.f) && TargetAttributes)
 	{
 		const float ActualHealthDamage = FMath::Max(0.f, OldHealth - TargetAttributes->GetHealth());
 		const float ActualPostureDamage = FMath::Max(0.f, OldPosture - TargetAttributes->GetPosture());
@@ -233,7 +233,7 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 		HitData.DamageResult.bPostureDamageApplied = ActualPostureDamage > 0.f;
 
 		FCombatDamageContext DamageContext;
-		DamageContext.DamageValue = Damage;
+		DamageContext.DamageMultiplier = DamageMultiplier;
 		DamageContext.PostureDamageValue = PostureDamage;
 		DamageContext.InstigatorActor = BossActor;
 		DamageContext.TargetActor = TargetActor;

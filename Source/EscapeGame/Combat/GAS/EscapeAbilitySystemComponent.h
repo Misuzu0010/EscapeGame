@@ -24,19 +24,20 @@ struct ESCAPEGAME_API FEscapeCombatHitResolvedData
 	GENERATED_BODY()
 
 	/** 实际被命中的目标。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit", meta = (DisplayName = "目标对象"))
 	TObjectPtr<AActor> TargetActor = nullptr;
 
 	/** 本次命中的动作标签。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit", meta = (DisplayName = "动作标签"))
 	FGameplayTag ActionTag;
 
 	/** 伤害系统返回的实际结果。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit")
+	UPROPERTY(BlueprintReadOnly, Category = "Combat|Hit", meta = (DisplayName = "伤害结算结果"))
 	FCombatDamageResult DamageResult;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatHitResolved, FEscapeCombatHitResolvedData, HitData);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeParrySucceeded, AActor*, AttackerActor);
 
 /**
  * 项目统一使用的 AbilitySystemComponent。
@@ -60,48 +61,57 @@ public:
 	void InitializeAbilityActorInfo(AActor* InOwnerActor, AActor* InAvatarActor);
 
 	/**
-	 * 对指定目标应用一次战斗数值 Effect。
-	 * Damage、PostureDamage 和 StaminaCost 均为非负输入，0 表示不输出该属性。
-	 * InstigatorActor 和 EffectCauserActor 可覆盖默认 Owner/Avatar，用于旧受击入口传递真实攻击来源。
-	 * HitResult 可选保存真实接触到 Effect Context；为空时兼容既有调用。
+	 * 从攻击者 ASC 向目标提交动作倍率，由 ExecutionCalculation 读取双方属性集。
+	 * 三项输入均非负；倍率为 0 时只修改架势或耐力。
+	 * 不接受基础伤害或攻击力覆盖值，装备与 Buff 必须修改属性集。
 	 */
-	bool ApplyCombatEffectToTarget(
+	bool ApplyAttackEffectToTarget(
 		UAbilitySystemComponent* TargetASC,
-		float Damage,
+		float DamageMultiplier,
 		float PostureDamage,
 		float StaminaCost,
-		AActor* InstigatorActor = nullptr,
 		AActor* EffectCauserActor = nullptr,
 		const FHitResult* HitResult = nullptr);
+
+	/** 处决暂时保留现有专用伤害规则，禁止普通攻击使用此入口。 */
+	bool ApplyExecutionDamageToTarget(UAbilitySystemComponent* TargetASC, float ExecutionDamage);
 
 	/** 对自身应用一次架势恢复 Effect，确保恢复经过 AttributeSet 的完整状态更新链。 */
 	bool ApplyPostureRecoveryEffect(float RecoveryAmount);
 	/** 对自身应用一次生命恢复 Effect，并通过 GAS 广播生命变化。 */
 	bool ApplyHealthRecoveryEffect(float RecoveryAmount);
+	/** 通过 GAS 修改耐力，属性集统一处理范围约束及界面通知。 */
+	bool ApplyStaminaChange(float Delta);
+	/** 通过 GAS 修改最大耐力，属性集负责同步收缩当前值。 */
+	bool ApplyMaxStaminaChange(float Delta);
 
 	/** 战斗窗口开始事件，Ability 可据此打开连招、闪避或弹反规则。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "战斗窗口开始事件"))
 	FOnEscapeCombatWindowChanged OnCombatWindowBegin;
 
 	/** 战斗窗口结束事件，Ability 可据此关闭对应的时间窗口。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "战斗窗口结束事件"))
 	FOnEscapeCombatWindowChanged OnCombatWindowEnd;
 
 	/** 攻击 Trace 请求事件，具体命中和伤害规则由 Ability 处理。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "攻击检测请求事件"))
 	FOnEscapeCombatTraceRequested OnCombatTraceRequested;
 
 	/** 近战检测窗口开始；来源 Mesh、Montage 与实例号用于 Ability 校验及句柄映射。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "近战检测窗口开始事件"))
 	FOnEscapeMeleeDetectionWindow OnMeleeDetectionWindowBegin;
 
 	/** 近战检测窗口结束；接收端只应关闭匹配 Montage 实例创建的攻击句柄。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "近战检测窗口结束事件"))
 	FOnEscapeMeleeDetectionWindow OnMeleeDetectionWindowEnd;
 
 	/** 统一命中结果事件，玩家 Ability 可据此更新连招资格和反馈。 */
-	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation")
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "战斗命中结算事件"))
 	FOnEscapeCombatHitResolved OnCombatHitResolved;
+
+	/** 已成功拦截来袭攻击；与弹反按键和判定窗口事件区分。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Feedback", meta = (DisplayName = "弹反成功事件"))
+	FOnEscapeParrySucceeded OnParrySucceeded;
 
 	/** 由 AnimNotifyState 报告战斗窗口开始。 */
 	void BeginCombatWindow(const FGameplayTag& WindowTag);
@@ -130,21 +140,21 @@ public:
 	/** 尝试处理一次进入自身的攻击，返回 true 表示已成功弹反并应跳过原始伤害。 */
 	bool TryHandleIncomingAttack(AActor* AttackerActor, const FGameplayTag& IncomingAttackTag);
 
-	/** 注册当前激活的轻攻击 Ability，用于连招中的后续输入缓存。 */
+	/** 注册当前激活的轻攻击 Ability，用于转发连招中的后续输入。 */
 	void RegisterActiveLightComboAbility(class UEscapeLightComboAbility* LightComboAbility);
 
 	/** 注销指定轻攻击 Ability。 */
 	void UnregisterActiveLightComboAbility(class UEscapeLightComboAbility* LightComboAbility);
 
 	/** 将一次轻攻击输入转发给当前连招 Ability。 */
-	void QueueLightComboInput();
-	/** 无活动轻击，或第四段已到循环窗口时，才允许重击接管动画。 */
+	void HandleLightComboInput();
+	/** 无活动轻击，或第四段已到重击出口时，允许重击接管动画。 */
 	bool CanStartPowerAttack() const;
 
 	/** 将队列式连段窗口开始转给当前登记的轻击 Ability，由它校验播放实例。 */
 	void NotifyComboWindowBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
-	/** 将原窗口身份及自然到尾标记交给轻击 Ability，避免中断通知触发换段。 */
-	void NotifyComboWindowEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, bool bReachedEnd);
+	/** 转发原窗口身份，由轻击 Ability 关闭匹配窗口。 */
+	void NotifyComboWindowEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 
 	/** 授予一次性 PowerAttackReady，并在 DurationSeconds 后自动失效。 */
 	void GrantPowerAttackReady(float DurationSeconds);
@@ -190,6 +200,11 @@ public:
 	void FinishPotionAction(class UEscapeDrinkPotionAbility* Ability, const FGuid& ReservationId);
 
 private:
+	/** 统一创建瞬时 Effect；普通攻击只传倍率，处决单独传暂存的专用伤害。 */
+	bool SubmitCombatAttributeEffect(UAbilitySystemComponent* TargetASC, float DamageMultiplier,
+		float PostureDamage, float StaminaCost, float ExecutionDamage,
+		AActor* EffectCauserActor = nullptr, const FHitResult* HitResult = nullptr);
+
 	/** 当前占用自身的处决 Ability；双方 ASC 均指向同一实例。 */
 	UPROPERTY(Transient)
 	TObjectPtr<class UEscapeExecutionAbility> ActiveExecutionAbility;
