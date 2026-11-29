@@ -13,7 +13,7 @@
 #include "Inventory/UI/InventoryMenuWidget.h"
 #include "UI/DialogueWidget.h"
 #include "UI/QuestJournalWidget.h"
-#include "EditorTools/CharacterAttributesMenuWidget.h"
+#include "UI/CharacterAttributesMenuWidget.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Combat/Debug/CombatPlayerDebugWidget.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"

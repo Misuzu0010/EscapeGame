@@ -114,6 +114,22 @@ void UCombatActionArbiterComponent::EnsureComponentsCached()
 		CacheOwnerComponents();
 	}
 
+	if (!CachedAttributeSet.IsValid())
+	{
+		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
+		{
+			for (UAttributeSet* SpawnedSet : ASC->GetSpawnedAttributes())
+			{
+				if (UEscapeAttributeSet* EscapeAttrSet = Cast<UEscapeAttributeSet>(SpawnedSet))
+				{
+					CachedAttributeSet = EscapeAttrSet;
+					EscapeAttrSet->OnDeathRequested.AddUniqueDynamic(this, &UCombatActionArbiterComponent::RequestDeferredDeath);
+					break;
+				}
+			}
+		}
+	}
+
 	if (!bCombatModeTagInitialized)
 	{
 		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
@@ -142,6 +158,11 @@ void UCombatActionArbiterComponent::EnsureComponentsCached()
 
 void UCombatActionArbiterComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UEscapeAttributeSet* Attributes = CachedAttributeSet.Get())
+	{
+		Attributes->OnDeathRequested.RemoveDynamic(this, &UCombatActionArbiterComponent::RequestDeferredDeath);
+		CachedAttributeSet.Reset();
+	}
 	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && AbilityEndedDelegateHandle.IsValid())
 	{
 		ASC->OnAbilityEnded.Remove(AbilityEndedDelegateHandle);
@@ -200,10 +221,23 @@ void UCombatActionArbiterComponent::CacheOwnerComponents()
 		}
 	}
 
-	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && !AbilityEndedDelegateHandle.IsValid())
+	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
 	{
-		AbilityEndedDelegateHandle = ASC->OnAbilityEnded.AddUObject(
-			this, &UCombatActionArbiterComponent::HandleASCAbilityEnded);
+		if (!AbilityEndedDelegateHandle.IsValid())
+		{
+			AbilityEndedDelegateHandle = ASC->OnAbilityEnded.AddUObject(
+				this, &UCombatActionArbiterComponent::HandleASCAbilityEnded);
+		}
+		// 仲裁器作为死亡状态权威中枢，直接订阅宿主属性集死亡广播，不依赖各角色子类 BeginPlay 手工转发。
+		for (UAttributeSet* SpawnedSet : ASC->GetSpawnedAttributes())
+		{
+			if (UEscapeAttributeSet* EscapeAttrSet = Cast<UEscapeAttributeSet>(SpawnedSet))
+			{
+				CachedAttributeSet = EscapeAttrSet;
+				EscapeAttrSet->OnDeathRequested.AddUniqueDynamic(this, &UCombatActionArbiterComponent::RequestDeferredDeath);
+				break;
+			}
+		}
 	}
 
 	bOwnerComponentsCached = true;
@@ -1383,6 +1417,10 @@ bool UCombatActionArbiterComponent::RequestCombatAbilityByTag(
 
 void UCombatActionArbiterComponent::RequestDeferredDeath()
 {
+	if (CurrentMasterState == EMasterCombatState::Dead)
+	{
+		return;
+	}
 	EnsureComponentsCached();
 	bDeathPending = true;
 	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get();

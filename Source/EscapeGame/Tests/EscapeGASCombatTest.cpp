@@ -689,6 +689,9 @@ bool FEscapeGASRespawnAttributeInvariantTest::RunTest(const FString& Parameters)
 	VictimAttributes->InitPosture(50.f);
 	VictimAttributes->InitDefense(0.f);
 
+	// 推进一次初始帧完成组件缓存与仲裁器对 AttributeSet::OnDeathRequested 的自洽订阅（无 GameMode 测试世界不自动触发 BeginPlay）。
+	VictimArbiter->StepFSMFrame(0.f);
+
 	// 1. 首次击破架势并致死：应挂起 State.Status.Executable 且首次广播 OnDeathRequested 驱动进入 Dead。
 	TestTrue(TEXT("首次致命攻击 Effect 应成功应用。"),
 		AttackerASC->ApplyAttackEffectToTarget(VictimASC, 1.0f, 60.0f, 0.0f));

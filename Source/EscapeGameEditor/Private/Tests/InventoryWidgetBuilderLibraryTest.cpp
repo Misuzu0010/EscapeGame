@@ -13,6 +13,7 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBox.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/Texture2D.h"
 #include "Inventory/UI/InventoryHotbarWidget.h"
 #include "Inventory/UI/InventoryMenuWidget.h"
@@ -513,7 +514,7 @@ bool FInventoryWidgetBuilderIncompatibleTargetTest::RunTest(const FString& Param
 		return false;
 	}
 
-	UObject* IncompatibleTarget = NewObject<UObject>(
+	UObject* IncompatibleTarget = NewObject<UCurveFloat>(
 		Package,
 		TEXT("WBP_InventorySlot"),
 		RF_Public | RF_Standalone);

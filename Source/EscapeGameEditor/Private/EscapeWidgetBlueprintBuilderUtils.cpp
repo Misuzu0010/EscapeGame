@@ -201,7 +201,18 @@ namespace EscapeWidgetBuilderUtils
 		Brush.SetResourceObject(Texture);
 		if (Texture)
 		{
-			Brush.SetImageSize(FVector2D(Texture->GetSizeX(), Texture->GetSizeY()));
+			int32 SizeX = Texture->GetSizeX();
+			int32 SizeY = Texture->GetSizeY();
+			if (SizeX <= 0 || SizeY <= 0)
+			{
+				const FIntPoint ImportedSize = Texture->GetImportedSize();
+				SizeX = ImportedSize.X;
+				SizeY = ImportedSize.Y;
+			}
+			if (SizeX > 0 && SizeY > 0)
+			{
+				Brush.SetImageSize(FVector2D(static_cast<float>(SizeX), static_cast<float>(SizeY)));
+			}
 		}
 		return Brush;
 	}

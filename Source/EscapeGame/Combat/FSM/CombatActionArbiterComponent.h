@@ -14,6 +14,7 @@ class UCombatTargetingComponent;
 class UCombatWindowComponent;
 class UEscapeAbilitySystemComponent;
 class UEscapeAttackRuntimeComponent;
+class UEscapeAttributeSet;
 class UGameplayAbility;
 class UInventoryComponent;
 class USprintComponent;
@@ -170,6 +171,7 @@ public:
 	bool RequestCombatAbilityByTag(const FGameplayTag& AbilityTag, EMasterCombatState DesiredMasterState = EMasterCombatState::Attacking);
 
 	/** 标记死亡意图；若当前挂有 State.Lock.DeathDeferred，则延后至锁解除帧统一结算死亡。 */
+	UFUNCTION()
 	void RequestDeferredDeath();
 
 	/** 在单步调试或自动化测试中手动推进一次完整 FSM 步进（窗口裁剪 -> 采样 -> 被动栈 -> 主动栈）。 */
@@ -331,6 +333,8 @@ private:
 	/** 缓存宿主组件指针，避免每帧重复查找。 */
 	TWeakObjectPtr<ACharacter> CachedCharacter;
 	TWeakObjectPtr<UEscapeAbilitySystemComponent> CachedASC;
+	/** 缓存宿主战斗属性集弱引用，用于自洽订阅 OnDeathRequested 并在 EndPlay 解绑。 */
+	TWeakObjectPtr<UEscapeAttributeSet> CachedAttributeSet;
 	TWeakObjectPtr<UActionRequestComponent> CachedActionRequestComp;
 	TWeakObjectPtr<UCombatWindowComponent> CachedWindowComp;
 	TWeakObjectPtr<UStateMachineComponent> CachedStateMachineComp;

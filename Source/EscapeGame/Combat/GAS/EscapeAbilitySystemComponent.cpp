@@ -24,10 +24,14 @@ UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 
 bool UEscapeAbilitySystemComponent::ConsumeStamina(float StaminaCost)
 {
-	if (!FMath::IsFinite(StaminaCost) || StaminaCost <= 0.f || !GetSet<UEscapeAttributeSet>())
+	if (!FMath::IsFinite(StaminaCost) || StaminaCost < 0.f || !GetSet<UEscapeAttributeSet>())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("耐力消耗 Effect 应用失败：消耗量必须为有限正数且 ASC 必须拥有 EscapeAttributeSet。"));
+		UE_LOG(LogTemp, Warning, TEXT("耐力消耗 Effect 应用失败：消耗量必须为有限非负数且 ASC 必须拥有 EscapeAttributeSet。"));
 		return false;
+	}
+	if (FMath::IsNearlyZero(StaminaCost))
+	{
+		return true;
 	}
 
 	FGameplayEffectContextHandle Context = MakeEffectContext();

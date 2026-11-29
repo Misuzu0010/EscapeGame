@@ -76,9 +76,10 @@ ue-mcp.local.yml
 **/Saved/
 **/DerivedDataCache/
 
-# UE 打包暂存目录与本地编辑器布局
+# UE 打包暂存目录、自动化临时资产与本地编辑器布局
 /StagedBuilds/
 /Config/Layouts/
+/Content/Automation/
 
 # IDE 生成文件、索引及升级日志
 *.slnx

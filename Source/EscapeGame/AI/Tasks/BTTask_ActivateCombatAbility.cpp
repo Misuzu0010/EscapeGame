@@ -184,8 +184,8 @@ void UBTTask_ActivateCombatAbility::OnTaskFinished(
 void UBTTask_ActivateCombatAbility::HandleAbilityEnded(const FAbilityEndedData& EndedData)
 {
 	const bool bMatchesHandle = WaitingAbilityHandle.IsValid() && EndedData.AbilitySpecHandle == WaitingAbilityHandle;
-	const bool bMatchesTag = !WaitingAbilityHandle.IsValid() && EndedData.Ability &&
-		AbilityTag.IsValid() && EndedData.Ability->GetAssetTags().HasTag(AbilityTag);
+	const bool bMatchesTag = !WaitingAbilityHandle.IsValid() && EndedData.AbilityThatEnded &&
+		AbilityTag.IsValid() && EndedData.AbilityThatEnded->GetAssetTags().HasTag(AbilityTag);
 	if (!bMatchesHandle && !bMatchesTag)
 	{
 		return;

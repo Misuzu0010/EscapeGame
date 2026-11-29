@@ -150,7 +150,7 @@ namespace InventoryWidgetBuilder
 	UImage* MakeImage(UWidgetTree* WidgetTree, const FName Name, UTexture2D* Texture)
 	{
 		UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), Name);
-		Image->SetBrushFromTexture(Texture, true);
+		Image->SetBrush(EscapeWidgetBuilderUtils::MakeTextureBrush(Texture));
 		Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Image;
 	}
