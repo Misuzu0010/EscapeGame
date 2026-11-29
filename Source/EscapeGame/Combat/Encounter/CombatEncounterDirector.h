@@ -95,12 +95,16 @@ public:
 	AActor* GetBossActor() const { return BossActor; }
 
 protected:
-	/** 启动低频遭遇进度检查。 */
+	/** 组件进入世界时保持空载，等待 StartEncounter 按需启动进度监测计时器。 */
 	virtual void BeginPlay() override;
 	/** 组件退出世界时清理全部遭遇计时器。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	/** 按需启动遭遇进度低频监测计时器。 */
+	void StartProgressMonitoring();
+	/** 遭遇完成或重置时停止进度监测计时器，消除空闲轮询。 */
+	void StopProgressMonitoring();
 	/** 推进波次索引；波次耗尽后转入 Boss 阶段。 */
 	void StartNextWave();
 	/** 根据当前波次配置启动同帧或分时生成。 */

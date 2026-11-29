@@ -1,7 +1,6 @@
 #include "Combat/Animation/AN_ExecutionHit.h"
 
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
-#include "Components/SkeletalMeshComponent.h"
+#include "Combat/Animation/CombatAnimNotifyHelpers.h"
 
 UAN_ExecutionHit::UAN_ExecutionHit()
 {
@@ -10,12 +9,15 @@ UAN_ExecutionHit::UAN_ExecutionHit()
 
 void UAN_ExecutionHit::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
-	if (MeshComp && MeshComp->GetOwner())
+	AActor* Owner = EscapeCombatAnimNotifyHelpers::ResolveGameWorldNotifyOwner(MeshComp);
+	if (!Owner)
 	{
-		if (UEscapeAbilitySystemComponent* ASC = MeshComp->GetOwner()->FindComponentByClass<UEscapeAbilitySystemComponent>())
-		{
-			ASC->NotifyExecutionHit(MeshComp, Animation);
-		}
+		return;
+	}
+
+	if (UEscapeAbilitySystemComponent* ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
+	{
+		ASC->NotifyExecutionHit(MeshComp, Animation);
 	}
 }
 

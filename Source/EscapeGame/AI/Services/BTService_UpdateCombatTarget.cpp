@@ -7,7 +7,7 @@
 #include "Combat/Debug/CombatDebugSubsystem.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Core/EscapeGameplayTags.h"
-#include "EngineUtils.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Interfaces/EscapeCombatDamageable.h"
@@ -15,9 +15,9 @@
 UBTService_UpdateCombatTarget::UBTService_UpdateCombatTarget()
 {
 	NodeName = TEXT("Update Combat Target");
-	// 目标搜索无需逐帧执行；固定低频更新可控制大量 AI 同时存在时的遍历开销。
+	// 错峰随机抖动避免群体 AI 同帧扎堆刷新黑板。
 	Interval = 0.25f;
-	RandomDeviation = 0.f;
+	RandomDeviation = 0.05f;
 	bCreateNodeInstance = true;
 }
 
@@ -31,27 +31,22 @@ void UBTService_UpdateCombatTarget::TickNode(UBehaviorTreeComponent& OwnerComp, 
 		return;
 	}
 
-	// 使用平方距离比较，遍历过程中避免为每个候选目标计算平方根。
+	// 使用平方距离比较，仅遍历玩家控制器而非全场景 Actor，消除 O(N_actors) 遍历开销。
 	AActor* BestTarget = nullptr;
 	float BestDistanceSquared = FMath::Square(FMath::Max(0.f, MaxTargetDistance));
 	if (UWorld* World = ControlledPawn->GetWorld())
 	{
-		// 当前 Demo 只选择有效、存活且由玩家控制的可受击 Pawn。
-		for (TActorIterator<AActor> It(World); It; ++It)
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 		{
-			AActor* Candidate = *It;
-			if (!IsValid(Candidate) || Candidate == ControlledPawn)
+			const APlayerController* PlayerController = It->Get();
+			APawn* CandidatePawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+			if (!IsValid(CandidatePawn) || CandidatePawn == ControlledPawn ||
+				!CandidatePawn->IsPlayerControlled() || !CandidatePawn->Implements<UEscapeCombatDamageable>())
 			{
 				continue;
 			}
 
-			const APawn* CandidatePawn = Cast<APawn>(Candidate);
-			if (!CandidatePawn || !CandidatePawn->IsPlayerControlled() || !Candidate->Implements<UEscapeCombatDamageable>())
-			{
-				continue;
-			}
-
-			const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(Candidate);
+			const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(CandidatePawn);
 			const UEscapeAbilitySystemComponent* ASC = AbilityInterface
 				? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
 				: nullptr;
@@ -61,11 +56,11 @@ void UBTService_UpdateCombatTarget::TickNode(UBehaviorTreeComponent& OwnerComp, 
 			}
 
 			const float DistanceSquared = FVector::DistSquared(
-				ControlledPawn->GetActorLocation(), Candidate->GetActorLocation());
+				ControlledPawn->GetActorLocation(), CandidatePawn->GetActorLocation());
 			if (DistanceSquared < BestDistanceSquared)
 			{
 				BestDistanceSquared = DistanceSquared;
-				BestTarget = Candidate;
+				BestTarget = CandidatePawn;
 			}
 		}
 	}
@@ -80,6 +75,7 @@ void UBTService_UpdateCombatTarget::TickNode(UBehaviorTreeComponent& OwnerComp, 
 			BestTarget ? FMath::Sqrt(BestDistanceSquared) : TNumericLimits<float>::Max());
 	}
 
+#if !UE_BUILD_SHIPPING
 	// 仅在目标实际变化时记录事件，避免 Service 的低频轮询污染调试缓存。
 	if (PreviousTarget != BestTarget)
 	{
@@ -94,4 +90,5 @@ void UBTService_UpdateCombatTarget::TickNode(UBehaviorTreeComponent& OwnerComp, 
 			}
 		}
 	}
+#endif
 }

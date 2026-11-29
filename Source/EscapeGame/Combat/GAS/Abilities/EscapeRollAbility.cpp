@@ -7,11 +7,9 @@
 
 UEscapeRollAbility::UEscapeRollAbility()
 {
-	FGameplayTagContainer Tags;
-	Tags.AddTag(EscapeGameplayTags::Ability_Combat_Roll);
-	SetAssetTags(Tags);
-	AbilityTag = EscapeGameplayTags::Ability_Combat_Roll;
-	// 锁定跟随能力生命周期，正常结束、受击中断和激活失败均由 GAS 对称清理。
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_Roll);
+	// 翻滚与普通闪避状态标签保持正交：移除父类添加的 Dodging，仅持有 Rolling。
+	ActivationOwnedTags.RemoveTag(EscapeGameplayTags::Action_State_Dodging);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Rolling);
 	bAllowSprintAfterDodge = false;
 	bAllowEarlyRunHandoff = false;

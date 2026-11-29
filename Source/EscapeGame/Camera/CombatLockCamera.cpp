@@ -1,18 +1,17 @@
 #include "Character/EscapeGamePlayerController.h"
 
-#include "Character/EscapeGameCharacter.h"
-#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Core/EscapeGame.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UI/CombatLockMarkerWidget.h"
 
 namespace
 {
-	UCombatTargetingComponent* GetCombatTargeting(const APawn* Pawn)
+	/** 直接通过组件查找获取锁定组件，使镜头锁定解耦具体玩家角色类。 */
+	UCombatTargetingComponent* GetPawnCombatTargeting(const APawn* Pawn)
 	{
-		const AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(Pawn);
-		return Character ? Character->GetCombatTargetingComponent() : nullptr;
+		return Pawn ? Pawn->FindComponentByClass<UCombatTargetingComponent>() : nullptr;
 	}
 }
 
@@ -20,11 +19,11 @@ void AEscapeGamePlayerController::UpdateRotation(float DeltaTime)
 {
 	if (IsLocalPlayerController() && !HasModalGameplayInput() && !IsLookInputIgnored())
 	{
-		const AEscapeGameCharacter* ControlledCharacter = Cast<AEscapeGameCharacter>(GetPawn());
-		if (ControlledCharacter && GetViewTarget() == ControlledCharacter)
+		const APawn* ControlledPawn = GetPawn();
+		if (ControlledPawn && GetViewTarget() == ControlledPawn)
 		{
-			const USpringArmComponent* Boom = ControlledCharacter->GetCameraBoom();
-			const UCombatTargetingComponent* Targeting = ControlledCharacter->GetCombatTargetingComponent();
+			const USpringArmComponent* Boom = ControlledPawn->FindComponentByClass<USpringArmComponent>();
+			const UCombatTargetingComponent* Targeting = GetPawnCombatTargeting(ControlledPawn);
 			FVector LockPoint;
 			if (Boom && Targeting && Targeting->GetCurrentLockPoint(LockPoint))
 			{
@@ -50,33 +49,18 @@ void AEscapeGamePlayerController::UpdateRotation(float DeltaTime)
 	Super::UpdateRotation(DeltaTime);
 }
 
-void AEscapeGamePlayerController::HandleCombatLockPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
+void AEscapeGamePlayerController::BindCombatLockForPawn(APawn* PreviousPawn, APawn* NewPawn)
 {
-	if (UCombatTargetingComponent* OldTargeting = GetCombatTargeting(PreviousPawn))
+	if (UCombatTargetingComponent* OldTargeting = GetPawnCombatTargeting(PreviousPawn))
 	{
 		OldTargeting->OnTargetChanged.RemoveDynamic(this, &ThisClass::HandleCombatLockTargetChanged);
 		OldTargeting->ClearLock();
 	}
-	if (UCombatActionArbiterComponent* OldArbiter = BoundCombatArbiter.Get())
-	{
-		OldArbiter->OnPassivePreempted.RemoveDynamic(this, &ThisClass::HandlePawnPassivePreempted);
-		OldArbiter->OnCombatModeChanged.RemoveDynamic(this, &ThisClass::HandlePawnCombatModeChanged);
-	}
-	BoundCombatArbiter.Reset();
 
-	UCombatTargetingComponent* NewTargeting = GetCombatTargeting(NewPawn);
+	UCombatTargetingComponent* NewTargeting = GetPawnCombatTargeting(NewPawn);
 	if (NewTargeting)
 	{
 		NewTargeting->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleCombatLockTargetChanged);
-	}
-	if (NewPawn)
-	{
-		if (UCombatActionArbiterComponent* NewArbiter = NewPawn->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			NewArbiter->OnPassivePreempted.AddUniqueDynamic(this, &ThisClass::HandlePawnPassivePreempted);
-			NewArbiter->OnCombatModeChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnCombatModeChanged);
-			BoundCombatArbiter = NewArbiter;
-		}
 	}
 	HandleCombatLockTargetChanged(NewTargeting ? NewTargeting->GetCurrentTarget() : nullptr);
 }

@@ -5,23 +5,21 @@
 #include "Animation/AnimMontage.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
-#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/WeaponDefinition.h"
+#include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "Interfaces/EscapeCombatWeaponProvider.h"
 #include "TimerManager.h"
 
 UEscapeAirAttackAbility::UEscapeAirAttackAbility()
 {
-	FGameplayTagContainer Tags;
-	Tags.AddTag(EscapeGameplayTags::Ability_Combat_AirAttack);
-	SetAssetTags(Tags);
-	AbilityTag = EscapeGameplayTags::Ability_Combat_AirAttack;
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_AirAttack);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_Combat_AirAttack);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
@@ -37,6 +35,11 @@ UEscapeAirAttackAbility::UEscapeAirAttackAbility()
 		TEXT("/Game/ThirdPerson/AnimationAsset/Montages/AirAttack/AM_Yuno_AirAttack_02.AM_Yuno_AirAttack_02")));
 }
 
+void UEscapeAirAttackAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, AirAttackMontage);
+}
+
 bool UEscapeAirAttackAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags,
 	const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
@@ -45,10 +48,13 @@ bool UEscapeAirAttackAbility::CanActivateAbility(const FGameplayAbilitySpecHandl
 	{
 		return false;
 	}
-	const AEscapeGameCharacter* Character = ActorInfo ? Cast<AEscapeGameCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const UEscapeAbilitySystemComponent* ASC = ActorInfo ? Cast<UEscapeAbilitySystemComponent>(ActorInfo->AbilitySystemComponent.Get()) : nullptr;
+	const ACharacter* Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
+	const IEscapeCombatWeaponProvider* WeaponProvider = GetEscapeWeaponProvider(ActorInfo);
+	const UEscapeAbilitySystemComponent* ASC = ActorInfo
+		? Cast<UEscapeAbilitySystemComponent>(ActorInfo->AbilitySystemComponent.Get())
+		: nullptr;
 	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
-	return Character && Character->GetCharacterMovement() && Character->GetCharacterMovement()->IsFalling() &&
+	return Character && WeaponProvider && Character->GetCharacterMovement() && Character->GetCharacterMovement()->IsFalling() &&
 		(!Character->GetController() || !Character->GetController()->IsMoveInputIgnored()) &&
 		ASC && !ASC->IsExecutionLocked() && Attributes && FMath::IsFinite(StaminaCost) && StaminaCost >= 0.f &&
 		Attributes->GetStamina() >= StaminaCost;
@@ -58,13 +64,14 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEnding = false;
 	bLandingCommitted = false;
-	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
+	const IEscapeCombatWeaponProvider* WeaponProvider = GetEscapeWeaponProvider();
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
-	ActiveMontage = AirAttackMontage.LoadSynchronous();
-	if (!Character || !ASC || !GetWorld() || !Character->AttackRuntimeComp || !Character->GetEquippedWeaponDef() ||
-		!Character->GetEquippedWeaponMesh() || !Character->GetCharacterMovement() ||
+	ActiveMontage = ResolvePreloadedMontage(AirAttackMontage);
+	if (!Character || !WeaponProvider || !ASC || !GetWorld() ||
+		!WeaponProvider->GetCombatAttackRuntimeComponent() || !WeaponProvider->GetCombatWeaponDefinition() ||
+		!WeaponProvider->GetCombatWeaponMesh() || !Character->GetCharacterMovement() ||
 		!Character->GetCharacterMovement()->IsFalling() || !ActiveMontage ||
 		ActiveMontage->GetSectionIndex(TEXT("Start")) == INDEX_NONE ||
 		ActiveMontage->GetSectionIndex(TEXT("Loop")) == INDEX_NONE ||
@@ -76,23 +83,25 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, ActiveMontage, 1.f, TEXT("Start"), true, 1.f, 0.f, true);
+	MontageTask = CreateAbilityMontageTask(ActiveMontage, 1.f, TEXT("Start"), true, 1.f, 0.f, true);
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	if (!MontageTask || !Attributes || !FMath::IsFinite(StaminaCost) || StaminaCost < 0.f ||
 		Attributes->GetStamina() < StaminaCost ||
-		(StaminaCost > 0.f && !ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost)))
+		(StaminaCost > 0.f && !ASC->ConsumeStamina(StaminaCost)))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("跳劈未启动：播放任务创建失败或耐力支付失败。"));
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	if (!IsActive() || bEnding || !MontageTask)
+	if (!IsActive() || IsEndingEscapeAbility() || !MontageTask)
 	{
 		return;
 	}
 	// 相对当前角色朝向量化八向；无输入沿原朝向，三段身体动作共用一套资产。
-	const FVector Input = Character->GetLastCameraRelativeMoveDirection();
+	const AEscapeGameCharacter* PlayerCharacter = Cast<AEscapeGameCharacter>(Character);
+	const FVector Input = PlayerCharacter
+		? PlayerCharacter->GetLastCameraRelativeMoveDirection()
+		: Character->GetLastMovementInputVector();
 	if (!Input.IsNearlyZero())
 	{
 		const FVector Local = Character->GetActorTransform().InverseTransformVectorNoScale(Input);
@@ -102,7 +111,7 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	bSavedOrientToMovement = Character->GetCharacterMovement()->bOrientRotationToMovement;
 	Character->GetCharacterMovement()->bOrientRotationToMovement = false;
 	bHasRotationOverride = true;
-	BoundStateMachine = Character->StateMachineComp;
+	BoundStateMachine = Character->FindComponentByClass<UStateMachineComponent>();
 	if (BoundStateMachine.IsValid())
 	{
 		BoundStateMachine->OnStateChanged.AddDynamic(this, &UEscapeAirAttackAbility::HandleStateChanged);
@@ -114,11 +123,11 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeAirAttackAbility::HandleInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeAirAttackAbility::HandleInterrupted);
 	MontageTask->ReadyForActivation();
-	if (!IsActive() || bEnding)
+	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		return;
 	}
-	UAnimInstance* Anim = Character->GetMesh()->GetAnimInstance();
+	UAnimInstance* Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
 	const FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(ActiveMontage) : nullptr;
 	if (!Instance)
 	{
@@ -126,22 +135,18 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 	ActiveInstanceId = Instance->GetInstanceID();
-	if (UCombatActionArbiterComponent* Arbiter = Character->FindComponentByClass<UCombatActionArbiterComponent>())
-	{
-		Arbiter->NotifyCombatAbilityActivated(
-			this, EMasterCombatState::Attacking, EscapeGameplayTags::Ability_Combat_AirAttack);
-	}
+	NotifyArbiterAbilityActivated(EMasterCombatState::Attacking);
 	AirDeadline = GetWorld()->GetTimeSeconds() + MaximumAirSeconds;
 	GetWorld()->GetTimerManager().SetTimer(LandingTimer, this, &UEscapeAirAttackAbility::UpdateLanding, 1.f / 60.f, true);
 }
 
 void UEscapeAirAttackAbility::UpdateLanding()
 {
-	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
 	UAnimInstance* Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
 	const FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(ActiveInstanceId) : nullptr;
-	if (!IsActive() || bEnding || !Character || !ASC || !Instance || Instance->GetInstanceID() != ActiveInstanceId ||
+	if (!IsActive() || IsEndingEscapeAbility() || !Character || !ASC || !Instance || Instance->GetInstanceID() != ActiveInstanceId ||
 		Instance->Montage != ActiveMontage ||
 		ASC->GetAnimatingAbility() != this || ASC->GetCurrentMontage() != ActiveMontage || !GetWorld())
 	{
@@ -171,23 +176,24 @@ void UEscapeAirAttackAbility::UpdateLanding()
 void UEscapeAirAttackAbility::HandleDetectionBegin(USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
+	ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
-	if (!IsActive() || bEnding || !bLandingCommitted || !Character || !ASC || !Character->AttackRuntimeComp ||
-		SourceMesh != Character->GetMesh() || Animation != ActiveMontage || MontageInstanceId != ActiveInstanceId ||
-		ASC->GetAnimatingAbility() != this || ASC->GetCurrentMontage() != ActiveMontage ||
-		!Character->GetCharacterMovement()->IsMovingOnGround())
+	const IEscapeCombatWeaponProvider* WeaponProvider = GetEscapeWeaponProvider();
+	UEscapeAttackRuntimeComponent* Runtime = WeaponProvider ? WeaponProvider->GetCombatAttackRuntimeComponent() : nullptr;
+	if (!bLandingCommitted || !Character || !ASC || !Runtime ||
+		MontageInstanceId != ActiveInstanceId ||
+		!ValidateActiveMontageDetectionWindow(SourceMesh, Animation, ActiveMontage.Get(), MontageInstanceId) ||
+		!Character->GetCharacterMovement() || !Character->GetCharacterMovement()->IsMovingOnGround())
 	{
 		return;
 	}
 	UAnimInstance* Anim = SourceMesh->GetAnimInstance();
-	const FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(ActiveMontage) : nullptr;
-	if (!Instance || Instance->GetInstanceID() != ActiveInstanceId || Anim->Montage_GetCurrentSection(ActiveMontage) != TEXT("End"))
+	if (!Anim || Anim->Montage_GetCurrentSection(ActiveMontage) != TEXT("End"))
 	{
 		return;
 	}
-	const UWeaponDefinition* Weapon = Character->GetEquippedWeaponDef();
-	UMeshComponent* Mesh = Character->GetEquippedWeaponMesh();
+	const UWeaponDefinition* Weapon = WeaponProvider->GetCombatWeaponDefinition();
+	UMeshComponent* Mesh = WeaponProvider->GetCombatWeaponMesh();
 	if (!Weapon || !IsValid(Mesh))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("跳劈检测未启动：落地时已无有效装备。"));
@@ -204,24 +210,22 @@ void UEscapeAirAttackAbility::HandleDetectionBegin(USkeletalMeshComponent* Sourc
 		Context.DamageTypeTag = Weapon->DamageTypeTag;
 		Context.DamageMultiplier = DamageMultiplier;
 		Context.PostureDamage = PostureDamage;
-		AttackHandle = Character->AttackRuntimeComp->CreateAttack(Context, 0);
+		AttackHandle = Runtime->CreateAttack(Context, 0);
 	}
 	if (AttackHandle.IsValid())
 	{
-		Character->AttackRuntimeComp->BeginMeleeWeaponDetection(AttackHandle, Mesh,
-			Weapon->TraceStartSocketName, Weapon->TraceEndSocketName, Weapon->TraceRadius,
-			Weapon->TraceMaxSampleSpacing, Weapon->TraceSoftQueryBudget);
+		BeginWeaponMeleeDetection(AttackHandle);
 	}
 }
 
 void UEscapeAirAttackAbility::HandleDetectionEnd(USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor());
-	if (Character && Character->AttackRuntimeComp && SourceMesh == Character->GetMesh() &&
+	const ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor());
+	if (Character && SourceMesh == Character->GetMesh() &&
 		Animation == ActiveMontage && MontageInstanceId == ActiveInstanceId && AttackHandle.IsValid())
 	{
-		Character->AttackRuntimeComp->EndDetection(AttackHandle);
+		EndWeaponMeleeDetection(AttackHandle);
 	}
 }
 
@@ -236,7 +240,7 @@ void UEscapeAirAttackAbility::HandleStateChanged(ECharacterState NewState, EChar
 
 void UEscapeAirAttackAbility::FinishAttack(bool bCancelled)
 {
-	if (IsActive() && !bEnding && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bCancelled);
 	}
@@ -252,27 +256,17 @@ void UEscapeAirAttackAbility::HandleBlendOut()
 	{
 		GetWorld()->GetTimerManager().ClearTimer(LandingTimer);
 	}
-	if (AActor* AvatarActor = GetEscapeAvatarActor())
-	{
-		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyActiveActionBlendOut(this);
-		}
-	}
+	NotifyArbiterBlendOut();
 }
 
-void UEscapeAirAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
+void UEscapeAirAttackAbility::OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility, bool bWasCancelled)
 {
-	if (ScopeLockCount > 0)
+	if (GetWorld())
 	{
-		Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-		return;
+		GetWorld()->GetTimerManager().ClearTimer(LandingTimer);
 	}
-	if (bEnding) { return; }
-	bEnding = true;
-	if (GetWorld()) { GetWorld()->GetTimerManager().ClearTimer(LandingTimer); }
 	if (BoundStateMachine.IsValid())
 	{
 		BoundStateMachine->OnStateChanged.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleStateChanged);
@@ -283,26 +277,16 @@ void UEscapeAirAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 		ASC->OnMeleeDetectionWindowBegin.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleDetectionBegin);
 		ASC->OnMeleeDetectionWindowEnd.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleDetectionEnd);
 	}
-	if (AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetEscapeAvatarActor()))
+	EndWeaponAttack(AttackHandle);
+	if (ACharacter* Character = Cast<ACharacter>(GetEscapeAvatarActor()))
 	{
-		if (Character->AttackRuntimeComp && AttackHandle.IsValid()) { Character->AttackRuntimeComp->EndAttack(AttackHandle); }
 		if (bHasRotationOverride && Character->GetCharacterMovement())
 		{
 			Character->GetCharacterMovement()->bOrientRotationToMovement = bSavedOrientToMovement;
 		}
 	}
 	bHasRotationOverride = false;
-	AttackHandle = FEscapeAttackHandle();
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleCompleted);
-		MontageTask->OnBlendOut.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleBlendOut);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleInterrupted);
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
+	StopAbilityMontageTask(MontageTask);
 	ActiveMontage = nullptr;
 	ActiveInstanceId = INDEX_NONE;
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

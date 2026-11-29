@@ -74,13 +74,13 @@ struct FCombatActionDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "战斗|标签", meta = (DisplayName = "授予标签"))
 	FGameplayTagContainer GrantedTags;
 	
-	//顿帧时长
+	//顿帧时长（秒）；0 表示不触发顿帧。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|反馈", meta = (DisplayName = "顿帧时长"))
-	float HitStopDuration;
+	float HitStopDuration = 0.0f;
 	
-	//摄像机震动
+	//摄像机震动强度缩放；0 表示不触发镜头震动。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|反馈", meta = (DisplayName = "镜头震动强度"))
-	float CameraShakeScale;
+	float CameraShakeScale = 0.0f;
 	
 	//粒子特效
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|反馈", meta = (DisplayName = "命中特效"))

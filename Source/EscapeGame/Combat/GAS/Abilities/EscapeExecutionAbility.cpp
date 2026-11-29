@@ -33,20 +33,23 @@ namespace
 
 UEscapeExecutionAbility::UEscapeExecutionAbility()
 {
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_Execution);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_Execution);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Invincible);
 }
 
+void UEscapeExecutionAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, ExecutionMontage);
+	AddPreloadMontagePath(OutPaths, TargetExecutionMontage);
+}
+
 void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEndingExecution = false;
 	bResolvingHit = bCancelAfterHit = false;
 	bPlaybackReady = bPendingHit = bHitProcessed = bDamageCommitted = false;
 	bPlayerCompleted = bTargetCompleted = false;
@@ -63,8 +66,8 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 
-	PlayerMontage = ExecutionMontage.LoadSynchronous();
-	TargetMontage = TargetExecutionMontage.LoadSynchronous();
+	PlayerMontage = ResolvePreloadedMontage(ExecutionMontage);
+	TargetMontage = ResolvePreloadedMontage(TargetExecutionMontage);
 	UAnimInstance* PlayerAnim = Player->GetMesh()->GetAnimInstance();
 	UAnimInstance* TargetAnim = Target->GetMesh()->GetAnimInstance();
 	if (!PlayerMontage || !TargetMontage || PlayerMontage->GetPlayLength() <= 0.f ||
@@ -76,7 +79,21 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 
-	// 先占用两端，再取消其他战斗，避免取消回调重入开启新的攻击或处决。
+	// 先让目标经 TargetArbiter 进入受控 Execution 态，再加挂双方 TryReserveExecution 锁，
+	// 避免先上锁导致 TargetArbiter 拒绝进入受控态；若进入失败则不占用任何锁。
+	PlayerState.Arbiter = Player->FindComponentByClass<UCombatActionArbiterComponent>();
+	TargetState.Arbiter = Target->FindComponentByClass<UCombatActionArbiterComponent>();
+	if (UCombatActionArbiterComponent* TargetArbiter = TargetState.Arbiter.Get())
+	{
+		if (!TargetArbiter->EnterExecutionVictimState(Player))
+		{
+			CancelExecution();
+			return;
+		}
+		TargetState.bEnteredArbiterExecutionState = true;
+	}
+
+	// 再占用两端并取消其他战斗能力，避免取消回调重入开启新的攻击或处决。
 	if (!SelfASC->TryReserveExecution(this))
 	{
 		CancelExecution();
@@ -92,10 +109,10 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	LockParticipant(PlayerState, Player);
 	LockParticipant(TargetState, Target);
 	FGameplayTagContainer CombatTags;
-	CombatTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Combat")));
+	CombatTags.AddTag(EscapeGameplayTags::Ability_Combat);
 	SelfASC->CancelAbilities(&CombatTags, nullptr, this);
 	TargetASC->CancelAbilities(&CombatTags, nullptr, this);
-	if (!IsActive() || bEndingExecution)
+	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		return;
 	}
@@ -126,7 +143,7 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 		return;
 	}
 	// Montage_Play 可同步触发旧动画回调；若本次处决在其中取消，停止刚开始的目标动画。
-	if (!IsActive() || bEndingExecution)
+	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		TargetAnim->Montage_Stop(0.1f, MontageToStart);
 		return;
@@ -145,8 +162,7 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	TargetBlendDelegate.BindUObject(this, &UEscapeExecutionAbility::HandleTargetMontageBlendOut);
 	TargetAnim->Montage_SetBlendingOutDelegate(TargetBlendDelegate, TargetMontage);
 
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, PlayerMontage, 1.f, NAME_None, true, 1.f, 0.f, true);
+	MontageTask = CreateAbilityMontageTask(PlayerMontage, 1.f, NAME_None, true, 1.f, 0.f, true);
 	if (!MontageTask)
 	{
 		CancelExecution();
@@ -156,20 +172,15 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeExecutionAbility::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeExecutionAbility::HandleMontageInterrupted);
 	MontageTask->ReadyForActivation();
-	if (!IsActive() || !MontageTask || bEndingExecution)
+	if (!IsActive() || !MontageTask || IsEndingEscapeAbility())
 	{
 		return;
 	}
 	bPlaybackReady = true;
-	if (UCombatActionArbiterComponent* PlayerArbiter = Player->FindComponentByClass<UCombatActionArbiterComponent>())
+	if (PlayerState.Arbiter.IsValid())
 	{
-		PlayerArbiter->NotifyCombatAbilityActivated(
-			this, EMasterCombatState::Execution, EscapeGameplayTags::Ability_Combat_Execution);
-	}
-	if (UCombatActionArbiterComponent* TargetArbiter = Target->FindComponentByClass<UCombatActionArbiterComponent>())
-	{
-		TargetArbiter->EnterPassiveReactionState(
-			EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_Execution, Player, 1.f);
+		NotifyArbiterAbilityActivated(EMasterCombatState::Execution);
+		PlayerState.bEnteredArbiterExecutionState = true;
 	}
 	if (bPendingHit)
 	{
@@ -180,7 +191,7 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 void UEscapeExecutionAbility::HandleExecutionHit(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation)
 {
 	ACharacter* Player = PlayerState.Character.Get();
-	if (!IsActive() || bEndingExecution || bHitProcessed || !Player ||
+	if (!IsActive() || IsEndingEscapeAbility() || bHitProcessed || !Player ||
 		SourceMesh != Player->GetMesh() || Animation != PlayerMontage)
 	{
 		return;
@@ -372,7 +383,7 @@ bool UEscapeExecutionAbility::AlignParticipants(ACharacter* Player, ACharacter* 
 	const FVector OriginalLocation = Player->GetActorLocation();
 	FHitResult Hit;
 	Player->SetActorLocation(Destination, true, &Hit, ETeleportType::TeleportPhysics);
-	if (!IsActive() || bEndingExecution || !IsValid(Target))
+	if (!IsActive() || IsEndingEscapeAbility() || !IsValid(Target))
 	{
 		return false;
 	}
@@ -387,30 +398,22 @@ bool UEscapeExecutionAbility::AlignParticipants(ACharacter* Player, ACharacter* 
 	return true;
 }
 
-void UEscapeExecutionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
-	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
-	bool bReplicateEndAbility, bool bWasCancelled)
+bool UEscapeExecutionAbility::ShouldDeferEscapeAbilityEnd(bool bWasCancelled)
 {
-	if (bEndingExecution)
-	{
-		return;
-	}
 	if (bResolvingHit)
 	{
 		bCancelAfterHit = true;
-		return;
+		return true;
 	}
-	bEndingExecution = true;
+	return false;
+}
+
+void UEscapeExecutionAbility::OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility, bool bWasCancelled)
+{
 	bPlaybackReady = bPendingHit = false;
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeExecutionAbility::HandleMontageCompleted);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeExecutionAbility::HandleMontageInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeExecutionAbility::HandleMontageInterrupted);
-		// 播放初始化内部失败时，Task 还未加入 ActiveTasks，显式覆盖这条收尾路径。
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
+	StopAbilityMontageTask(MontageTask);
 	if (UAnimInstance* Anim = TargetState.AnimInstance.Get())
 	{
 		if (FAnimMontageInstance* Instance = Anim->GetMontageInstanceForID(TargetMontageInstanceId))
@@ -423,24 +426,40 @@ void UEscapeExecutionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 			}
 		}
 	}
-	// 先由引擎结束玩家 Task 并停播，再解除占用，避免误停恢复 AI 后的新动作。
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-	AActor* TargetActor = TargetState.Character.Get();
-	AActor* PlayerActor = PlayerState.Character.Get();
+}
+
+void UEscapeExecutionAbility::OnEscapeAbilityPostEnd(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
+	bool bReplicateEndAbility, bool bWasCancelled)
+{
+	// 引擎结束玩家 Task 并停播后，再解除双方处决锁，随后立即退出仲裁受控态并兑现 DeathDeferred。
+	UCombatActionArbiterComponent* TargetArbiter = TargetState.Arbiter.Get();
+	const bool bTargetEnteredExecution = TargetState.bEnteredArbiterExecutionState;
+	UCombatActionArbiterComponent* PlayerArbiter = PlayerState.Arbiter.Get();
+	const bool bPlayerEnteredExecution = PlayerState.bEnteredArbiterExecutionState;
 	ReleaseParticipant(TargetState);
 	ReleaseParticipant(PlayerState);
-	if (IsValid(TargetActor))
+	if (IsValid(TargetArbiter))
 	{
-		if (UCombatActionArbiterComponent* TargetArbiter = TargetActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		if (bTargetEnteredExecution)
 		{
-			TargetArbiter->ExitPassiveReactionState(EMasterCombatState::Stunned);
+			// ExitPassiveReactionState 内部会对称清理 Execution 主态并立即调用 EvaluatePassiveTransitions(0.f) 兑现延迟死亡。
+			TargetArbiter->ExitPassiveReactionState(EMasterCombatState::Execution);
+		}
+		else
+		{
+			TargetArbiter->EvaluatePendingPassiveTransitions();
 		}
 	}
-	if (IsValid(PlayerActor))
+	if (IsValid(PlayerArbiter))
 	{
-		if (UCombatActionArbiterComponent* PlayerArbiter = PlayerActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		if (bPlayerEnteredExecution)
 		{
 			PlayerArbiter->ExitPassiveReactionState(EMasterCombatState::Execution);
+		}
+		else
+		{
+			PlayerArbiter->EvaluatePendingPassiveTransitions();
 		}
 	}
 	ExecutionTarget = nullptr;
@@ -450,7 +469,7 @@ void UEscapeExecutionAbility::EndAbility(const FGameplayAbilitySpecHandle Handle
 
 void UEscapeExecutionAbility::CancelExecution()
 {
-	if (CurrentActorInfo && !bEndingExecution)
+	if (CurrentActorInfo && !IsEndingEscapeAbility())
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}
@@ -481,7 +500,7 @@ void UEscapeExecutionAbility::HandleMontageInterrupted()
 
 void UEscapeExecutionAbility::HandleTargetMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
-	if (bEndingExecution || Montage != TargetMontage)
+	if (IsEndingEscapeAbility() || Montage != TargetMontage)
 	{
 		return;
 	}

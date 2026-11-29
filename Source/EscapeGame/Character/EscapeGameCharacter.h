@@ -13,6 +13,7 @@
 #include "Interaction/InteractComponent.h"
 #include "Interfaces/EscapeCombatAttacker.h"
 #include "Interfaces/EscapeCombatDamageable.h"
+#include "Interfaces/EscapeCombatWeaponProvider.h"
 #include "EscapeGameCharacter.generated.h"
 
 class USpringArmComponent;
@@ -46,7 +47,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
  *  Implements a controllable orbiting camera
  */
 UCLASS(abstract)
-class AEscapeGameCharacter : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatAttacker
+class AEscapeGameCharacter : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatAttacker, public IEscapeCombatWeaponProvider
 {
 	GENERATED_BODY()
 
@@ -199,26 +200,19 @@ protected:
 
 	void Input_UseItem(const FInputActionValue& Value);
 
-	/** 魂系独立轻击按下与松开回调（替代旧单键按住计时）。 */
-	void Input_AttackPressed();
-	void Input_AttackHeld();
-	void Input_AttackReleased();
+	/** 魂系独立轻击、重击、架势按下与松开回调（统一经 ActionRequestComponent 送入仲裁器）。 */
 	void Input_LightAttackPressed();
 	void Input_LightAttackReleased();
 	void Input_HeavyAttackPressed();
 	void Input_HeavyAttackReleased();
 	void Input_StancePressed();
 	void Input_StanceReleased();
-	/** 将一次轻击交给新连招或当前连招的输入窗口。 */
-	void SubmitLightAttackInput();
 
-	/** 转发闪避按下与松开到 ActionRequestComponent（移除 0.28s 双击延迟）。 */
-	void Input_Dodge();
+	/** 转发闪避按下与松开到 ActionRequestComponent。 */
 	void Input_DodgePressed();
 	void Input_DodgeReleased();
 
 	/** 转发弹反按下与松开到 ActionRequestComponent。 */
-	void Input_Parry();
 	void Input_ParryPressed();
 	void Input_ParryReleased();
 
@@ -229,17 +223,16 @@ protected:
 	/** 切换战斗目标锁定。 */
 	void Input_ToggleLockOn();
 
-	/** 转发处决输入到 Execution Ability。 */
+	/** 转发处决输入按下与松开到 ActionRequestComponent，确保接受防连发 SuppressMask。 */
 	void Input_Execution();
+	void Input_ExecutionReleased();
 
 	// QuestAction 的输入回调：查找项目 PlayerController 并调用 ToggleQuestJournalUI。
 	void Input_ToggleQuestJournal();
 	
 public:
 
-	/** 输入被取消或攻击被打断时丢弃本次按住状态，不释放攻击。 */
-	void CancelAttackInput();
-	/** 清理按住、双击与持续移动输入，用于 UI 接管、失焦与失去控制。 */
+	/** 清理持续按键、预输入缓冲与移动状态，用于 UI 接管、失焦与失去控制。 */
 	void ResetGameplayInput();
 
 	/** Handles move inputs from either controls or UI interfaces */
@@ -300,6 +293,15 @@ public:
 
 	/** 返回装备武器使用的 Mesh，供攻击轨迹检测使用。 */
 	UMeshComponent* GetEquippedWeaponMesh() const;
+
+	/** IEscapeCombatWeaponProvider：返回当前装备的武器定义。 */
+	virtual UWeaponDefinition* GetCombatWeaponDefinition() const override { return CurrentWeaponDefinition.Get(); }
+
+	/** IEscapeCombatWeaponProvider：返回当前参与近战轨迹检测的武器网格组件。 */
+	virtual UMeshComponent* GetCombatWeaponMesh() const override { return GetEquippedWeaponMesh(); }
+
+	/** IEscapeCombatWeaponProvider：返回角色持有的攻击运行时组件。 */
+	virtual UEscapeAttackRuntimeComponent* GetCombatAttackRuntimeComponent() const override { return AttackRuntimeComp.Get(); }
 	
 	virtual FCombatDamageResult ApplyDamage_Implementation(const FCombatDamageContext& DamageContext) override;
 	virtual void RequestDamageReaction_Implementation(const FCombatDamageContext& DamageContext, const FCombatDamageResult& DamageResult) override;
@@ -459,30 +461,11 @@ public:
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 private:
-	/** 仅成功启动普通闪避后记录；负值表示没有等待中的第二击。 */
-	double LastDodgeInputTime = -1.0;
-	/** 一次攻击按住会话的生命周期。 */
-	enum class EAttackPressState : uint8
-	{
-		Idle,         // 等待下一次按下。
-		Deciding,     // 重击可用，等待松键或长按阈值。
-		Resolved     // 本次手势已处理，等待松键。
-	};
-
-	/** 当前按住会话状态。 */
-	EAttackPressState AttackPressState = EAttackPressState::Idle;
-	/** 本次长按达到阈值的游戏时间，仅在 Deciding 时使用。 */
-	double AttackHoldDeadline = 0.0;
-
 	/** 拦截由菜单持有的游戏输入；UI 快捷键有独立入口。 */
 	bool CanRouteGameplayInput() const;
 	/** 检查当前角色是否可以接收新的战斗意图。 */
 	bool CanRouteCombatInput() const;
-	/** 攻击键允许裁定地面短按、长按的移动条件。 */
-	bool CanResolveGroundAttack() const;
-	/** 处理待裁定的攻击输入，并在调用 GAS 前标记已消费。 */
-	void ResolveAttackPress(bool bReleased);
-	/** 在受击、倒地等状态切换时丢弃旧的战斗输入。 */
+	/** 在死亡等状态切换时清理目标锁定。 */
 	UFUNCTION()
 	void HandleInputStateChanged(ECharacterState NewState, ECharacterState OldState);
 	/** 绑定 GAS AttributeSet 的生命归零委托，经仲裁器与延迟死亡锁统一结算玩家死亡。 */

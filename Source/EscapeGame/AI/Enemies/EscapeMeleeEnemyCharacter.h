@@ -3,14 +3,16 @@
 #include "CoreMinimal.h"
 #include "AI/AICharacter_1.h"
 #include "Character/Components/StateMachineComponent.h"
+#include "Interfaces/EscapeCombatWeaponProvider.h"
 #include "EscapeMeleeEnemyCharacter.generated.h"
 
+class UMeshComponent;
 class UStaticMeshComponent;
 class UWeaponDefinition;
 
 /** 普通持械敌人的装配层；模型和动画由子蓝图选择，不引用具体角色资产。 */
 UCLASS(meta = (DisplayName = "普通近战敌人"))
-class ESCAPEGAME_API AEscapeMeleeEnemyCharacter : public AAICharacter_1
+class ESCAPEGAME_API AEscapeMeleeEnemyCharacter : public AAICharacter_1, public IEscapeCombatWeaponProvider
 {
 	GENERATED_BODY()
 
@@ -32,6 +34,15 @@ public:
 	/** 供行为树的受控状态门禁读取；不在这里选择攻击。 */
 	UFUNCTION(BlueprintPure, Category = "Combat|Enemy", meta = (DisplayName = "能否执行战斗动作"))
 	bool CanRunCombatActions() const;
+
+	/** IEscapeCombatWeaponProvider：返回小怪当前装配的武器定义。 */
+	virtual UWeaponDefinition* GetCombatWeaponDefinition() const override { return MeleeWeaponDefinition.Get(); }
+
+	/** IEscapeCombatWeaponProvider：返回小怪参与轨迹检测的武器网格组件。 */
+	virtual UMeshComponent* GetCombatWeaponMesh() const override;
+
+	/** IEscapeCombatWeaponProvider：返回小怪的攻击运行时组件。 */
+	virtual UEscapeAttackRuntimeComponent* GetCombatAttackRuntimeComponent() const override { return AttackRuntimeComp.Get(); }
 
 protected:
 	virtual void BeginPlay() override;

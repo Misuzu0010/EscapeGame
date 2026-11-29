@@ -29,6 +29,56 @@ UCombatWindowComponent::UCombatWindowComponent()
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 }
 
+void UCombatWindowComponent::OnRegister()
+{
+	Super::OnRegister();
+	CacheOwnerComponents();
+}
+
+void UCombatWindowComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	CacheOwnerComponents();
+}
+
+void UCombatWindowComponent::CacheOwnerComponents()
+{
+	AActor* Owner = GetOwner();
+	if (!IsValid(Owner))
+	{
+		return;
+	}
+
+	CachedASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>();
+	CachedAttackRuntimeComp = Owner->FindComponentByClass<UEscapeAttackRuntimeComponent>();
+	bOwnerComponentsCached = true;
+}
+
+UEscapeAbilitySystemComponent* UCombatWindowComponent::ResolveOwnerASC()
+{
+	if (!bOwnerComponentsCached)
+	{
+		CacheOwnerComponents();
+	}
+	else if (!CachedASC.IsValid())
+	{
+		if (AActor* Owner = GetOwner(); IsValid(Owner))
+		{
+			CachedASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		}
+	}
+	return CachedASC.Get();
+}
+
+UEscapeAttackRuntimeComponent* UCombatWindowComponent::ResolveOwnerAttackRuntime()
+{
+	if (!bOwnerComponentsCached)
+	{
+		CacheOwnerComponents();
+	}
+	return CachedAttackRuntimeComp.Get();
+}
+
 void UCombatWindowComponent::SetManagedByArbiter(bool bInManaged)
 {
 	bManagedByArbiter = bInManaged;
@@ -114,10 +164,13 @@ void UCombatWindowComponent::PulseWindow(
 	NewEntry.bAllowSyntheticHeartbeat = bAllowSyntheticHeartbeat;
 	ActiveWindows.Add(NewEntry);
 
+	// 聚合层：仅在 0 -> 1 首次打开该 WindowTag 时广播并同步 ASC Tag。
 	if (!bAlreadyOpen)
 	{
-		DispatchWindowOpened(NewEntry);
+		DispatchTagWindowOpened(NewEntry.WindowTag);
 	}
+	// 实例层：每个独立 MontageInstanceId 新增条目均须派发，确保跨动画/连段重叠时不漏发新实例 Begin。
+	DispatchInstanceWindowOpened(NewEntry);
 }
 
 void UCombatWindowComponent::EndWindowExplicit(const FGameplayTag& WindowTag, int32 MontageInstanceId)
@@ -144,15 +197,18 @@ void UCombatWindowComponent::EndWindowExplicit(const FGameplayTag& WindowTag, in
 		const FActiveCombatWindowEntry RemovedEntry = Entry;
 		const bool bWasLastForTag = !HasOtherEntryWithTag(ActiveWindows, RemovedEntry.WindowTag, Index);
 		ActiveWindows.RemoveAtSwap(Index);
+
+		DispatchInstanceWindowClosed(RemovedEntry, bWasLastForTag);
 		if (bWasLastForTag)
 		{
-			DispatchWindowClosed(RemovedEntry);
+			DispatchTagWindowClosed(RemovedEntry.WindowTag);
 		}
 	}
 }
 
 void UCombatWindowComponent::ForceCloseAllWindows(bool bEndAttackRuntime)
 {
+	bool bNeedsAttackRuntimeFallback = bEndAttackRuntime;
 	if (ActiveWindows.Num() > 0)
 	{
 		TArray<FActiveCombatWindowEntry> RemovedEntries = MoveTemp(ActiveWindows);
@@ -161,22 +217,26 @@ void UCombatWindowComponent::ForceCloseAllWindows(bool bEndAttackRuntime)
 		TSet<FGameplayTag> ClosedTags;
 		for (const FActiveCombatWindowEntry& Entry : RemovedEntries)
 		{
-			if (!ClosedTags.Contains(Entry.WindowTag))
+			if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_MeleeDetection &&
+				(!IsValid(Entry.SourceMesh.Get()) || !Entry.SourceAnimation.IsValid() || Entry.MontageInstanceId == INDEX_NONE))
 			{
-				ClosedTags.Add(Entry.WindowTag);
-				DispatchWindowClosed(Entry);
+				bNeedsAttackRuntimeFallback = true;
 			}
+			// 统一交由函数尾部单次调用 EndAllAttacks()，避免逐条目重复关闭。
+			DispatchInstanceWindowClosed(Entry, false);
+			ClosedTags.Add(Entry.WindowTag);
+		}
+		for (const FGameplayTag& ClosedTag : ClosedTags)
+		{
+			DispatchTagWindowClosed(ClosedTag);
 		}
 	}
 
-	if (bEndAttackRuntime)
+	if (bNeedsAttackRuntimeFallback)
 	{
-		if (AActor* Owner = GetOwner())
+		if (UEscapeAttackRuntimeComponent* AttackRuntime = ResolveOwnerAttackRuntime())
 		{
-			if (UEscapeAttackRuntimeComponent* AttackRuntime = Owner->FindComponentByClass<UEscapeAttackRuntimeComponent>())
-			{
-				AttackRuntime->EndAllAttacks();
-			}
+			AttackRuntime->EndAllAttacks();
 		}
 	}
 }
@@ -195,9 +255,11 @@ void UCombatWindowComponent::ForceCloseWindowsForMontage(int32 MontageInstanceId
 			const FActiveCombatWindowEntry RemovedEntry = ActiveWindows[Index];
 			const bool bWasLastForTag = !HasOtherEntryWithTag(ActiveWindows, RemovedEntry.WindowTag, Index);
 			ActiveWindows.RemoveAtSwap(Index);
+
+			DispatchInstanceWindowClosed(RemovedEntry, bWasLastForTag);
 			if (bWasLastForTag)
 			{
-				DispatchWindowClosed(RemovedEntry);
+				DispatchTagWindowClosed(RemovedEntry.WindowTag);
 			}
 		}
 	}
@@ -206,6 +268,7 @@ void UCombatWindowComponent::ForceCloseWindowsForMontage(int32 MontageInstanceId
 void UCombatWindowComponent::RefreshAndPruneWindows(float DeltaTime)
 {
 	const float SafeDelta = FMath::Max(0.f, DeltaTime);
+	const float SafeTimeout = FMath::Max(0.05f, StaleWindowTimeoutSeconds);
 
 	for (int32 Index = ActiveWindows.Num() - 1; Index >= 0; --Index)
 	{
@@ -230,15 +293,28 @@ void UCombatWindowComponent::RefreshAndPruneWindows(float DeltaTime)
 				// 来源 Montage 已停播、被打断或被切换，窗口立即消亡。
 				bShouldRemove = true;
 			}
-			else if (bMontageAdvanced && Entry.PulsedEpoch < CurrentHeartbeatEpoch)
+			else if (Entry.PulsedEpoch < CurrentHeartbeatEpoch)
 			{
-				// 动画播放位置在前进但 NotifyTick 连续缺脉，说明已越过通知区间或被跳切。
-				++Entry.MissedPulseAdvanceCount;
-				if (Entry.MissedPulseAdvanceCount >= 2)
+				if (bMontageAdvanced)
+				{
+					// 动画播放位置在前进但 NotifyTick 连续缺脉，说明已越过通知区间或被跳切。
+					++Entry.MissedPulseAdvanceCount;
+					if (Entry.MissedPulseAdvanceCount >= 2)
+					{
+						bShouldRemove = true;
+					}
+				}
+				// 断脉超时兜底：即使 Montage 暂停或未推进，超过超时阈值无续脉仍自动回收防残留。
+				if (!bShouldRemove && Entry.SecondsSinceLastPulse >= SafeTimeout)
 				{
 					bShouldRemove = true;
 				}
 			}
+		}
+		else if (Entry.PulsedEpoch < CurrentHeartbeatEpoch && Entry.SecondsSinceLastPulse >= SafeTimeout)
+		{
+			// 非 Montage 来源且未显式关闭的脉冲窗口，超过断脉超时阈值自动回收。
+			bShouldRemove = true;
 		}
 
 		if (bShouldRemove)
@@ -246,9 +322,11 @@ void UCombatWindowComponent::RefreshAndPruneWindows(float DeltaTime)
 			const FActiveCombatWindowEntry RemovedEntry = Entry;
 			const bool bWasLastForTag = !HasOtherEntryWithTag(ActiveWindows, RemovedEntry.WindowTag, Index);
 			ActiveWindows.RemoveAtSwap(Index);
+
+			DispatchInstanceWindowClosed(RemovedEntry, bWasLastForTag);
 			if (bWasLastForTag)
 			{
-				DispatchWindowClosed(RemovedEntry);
+				DispatchTagWindowClosed(RemovedEntry.WindowTag);
 			}
 		}
 	}
@@ -331,73 +409,78 @@ bool UCombatWindowComponent::EvaluateEntryValidity(FActiveCombatWindowEntry& Ent
 	return bAdvanced;
 }
 
-void UCombatWindowComponent::DispatchWindowOpened(const FActiveCombatWindowEntry& Entry)
+void UCombatWindowComponent::DispatchTagWindowOpened(const FGameplayTag& WindowTag)
 {
-	OnCombatWindowOpened.Broadcast(Entry.WindowTag);
+	OnCombatWindowOpened.Broadcast(WindowTag);
 
-	AActor* Owner = GetOwner();
-	if (!IsValid(Owner))
+	if (UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC())
+	{
+		ASC->BeginCombatWindow(WindowTag);
+	}
+}
+
+void UCombatWindowComponent::DispatchTagWindowClosed(const FGameplayTag& WindowTag)
+{
+	OnCombatWindowClosed.Broadcast(WindowTag);
+
+	if (UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC())
+	{
+		ASC->EndCombatWindow(WindowTag);
+	}
+}
+
+void UCombatWindowComponent::DispatchInstanceWindowOpened(const FActiveCombatWindowEntry& Entry)
+{
+	UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC();
+	if (!ASC)
 	{
 		return;
 	}
 
-	if (UEscapeAbilitySystemComponent* ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
+	if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_Combo)
 	{
-		ASC->BeginCombatWindow(Entry.WindowTag);
-
-		if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_Combo)
+		if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
 		{
-			if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
-			{
-				ASC->NotifyComboWindowBegin(
-					Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
-			}
+			ASC->NotifyComboWindowBegin(
+				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
 		}
-		else if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_MeleeDetection)
+	}
+	else if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_MeleeDetection)
+	{
+		if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
 		{
-			if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
-			{
-				ASC->NotifyMeleeDetectionBegin(
-					Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
-			}
+			ASC->NotifyMeleeDetectionBegin(
+				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
 		}
 	}
 }
 
-void UCombatWindowComponent::DispatchWindowClosed(const FActiveCombatWindowEntry& Entry)
+void UCombatWindowComponent::DispatchInstanceWindowClosed(
+	const FActiveCombatWindowEntry& Entry, bool bAllowAttackRuntimeFallback)
 {
-	OnCombatWindowClosed.Broadcast(Entry.WindowTag);
-
-	AActor* Owner = GetOwner();
-	if (!IsValid(Owner))
+	UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC();
+	if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_Combo)
 	{
-		return;
-	}
-
-	if (UEscapeAbilitySystemComponent* ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
-	{
-		if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_Combo)
+		if (ASC && IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
 		{
-			if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
-			{
-				ASC->NotifyComboWindowEnd(
-					Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
-			}
+			ASC->NotifyComboWindowEnd(
+				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
 		}
-		else if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_MeleeDetection)
+	}
+	else if (Entry.WindowTag == EscapeGameplayTags::Window_Combat_MeleeDetection)
+	{
+		if (ASC && IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
 		{
-			if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
+			ASC->NotifyMeleeDetectionEnd(
+				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
+		}
+		else if (bAllowAttackRuntimeFallback)
+		{
+			if (UEscapeAttackRuntimeComponent* AttackRuntime = ResolveOwnerAttackRuntime())
 			{
-				ASC->NotifyMeleeDetectionEnd(
-					Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
-			}
-			else if (UEscapeAttackRuntimeComponent* AttackRuntime = Owner->FindComponentByClass<UEscapeAttackRuntimeComponent>())
-			{
-				// 非具名 Montage 或强制清空时兜底终止残余攻击轨。
+				// 非具名 Montage 关闭时兜底终止残余攻击轨。
 				AttackRuntime->EndAllAttacks();
 			}
 		}
-
-		ASC->EndCombatWindow(Entry.WindowTag);
 	}
 }

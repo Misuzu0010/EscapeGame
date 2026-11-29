@@ -50,28 +50,29 @@ void AEscapeMeleeEnemyCharacter::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	Super::EndPlay(EndPlayReason);
 }
 
+UMeshComponent* AEscapeMeleeEnemyCharacter::GetCombatWeaponMesh() const
+{
+	return MeleeWeaponMesh.Get();
+}
+
 void AEscapeMeleeEnemyCharacter::InitializeMeleeEquipment()
 {
-	if (!MeleeWeaponDefinition || !MeleeWeaponDefinition->WeaponMesh || !GetMesh() ||
-		!GetMesh()->DoesSocketExist(MeleeWeaponDefinition->AttachSocketName))
+	FString FailReason;
+	if (!FEscapeWeaponAttachmentHelper::ApplyWeaponAndSheathMeshes(
+		GetMesh(),
+		MeleeWeaponMesh,
+		MeleeSheathMesh,
+		MeleeWeaponDefinition,
+		FAttachmentTransformRules::KeepRelativeTransform,
+		false,
+		false,
+		&FailReason))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("小怪武器装配失败：%s 缺少武器定义、网格或有效挂点。"), *GetName());
-		return;
+		UE_LOG(LogTemp, Warning, TEXT("小怪武器装配失败：%s（%s）。"), *GetName(), *FailReason);
 	}
-	MeleeWeaponMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform,
-		MeleeWeaponDefinition->AttachSocketName);
-	MeleeWeaponMesh->SetStaticMesh(MeleeWeaponDefinition->WeaponMesh);
-	if (MeleeWeaponDefinition->SheathMesh)
+	else if (!FailReason.IsEmpty())
 	{
-		if (!GetMesh()->DoesSocketExist(MeleeWeaponDefinition->SheathAttachSocketName))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("小怪剑鞘未装配：%s 缺少挂点 %s。"),
-				*GetName(), *MeleeWeaponDefinition->SheathAttachSocketName.ToString());
-			return;
-		}
-		MeleeSheathMesh->AttachToComponent(GetMesh(), FAttachmentTransformRules::KeepRelativeTransform,
-			MeleeWeaponDefinition->SheathAttachSocketName);
-		MeleeSheathMesh->SetStaticMesh(MeleeWeaponDefinition->SheathMesh);
+		UE_LOG(LogTemp, Warning, TEXT("小怪剑鞘未装配：%s（%s）。"), *GetName(), *FailReason);
 	}
 }
 

@@ -47,7 +47,6 @@
 #include "Abilities/GameplayAbility.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 
 #include "Character/Components/StateMachineComponent.h"
 
@@ -448,7 +447,6 @@ void AEscapeGameCharacter::Jump()
 	{
 		return;
 	}
-	LastDodgeInputTime = -1.0;
 	Super::Jump();
 }
 
@@ -468,11 +466,7 @@ void AEscapeGameCharacter::DoJumpStart()
 		return;
 	}
 
-	if (CombatArbiterComp ? CombatArbiterComp->IsHardControlledOrDead() :
-		(StateMachineComp && (StateMachineComp->GetCurrentState() == ECharacterState::Dead ||
-			StateMachineComp->GetCurrentState() == ECharacterState::Stunned ||
-			StateMachineComp->GetCurrentState() == ECharacterState::HitReact ||
-			StateMachineComp->GetCurrentState() == ECharacterState::KnockDown)))
+	if (CombatArbiterComp && CombatArbiterComp->IsHardControlledOrDead())
 	{
 		return;
 	}
@@ -487,8 +481,6 @@ void AEscapeGameCharacter::DoJumpStart()
 		}
 		return;
 	}
-
-	Jump();
 }
 
 void AEscapeGameCharacter::DoJumpEnd()
@@ -675,11 +667,6 @@ FCombatDamageResult AEscapeGameCharacter::ApplyDamage_Implementation(const FComb
 	{
 		CombatArbiterComp->EnterCombatMode();
 	}
-	
-	if (result.bApplied && GetCharacterMovement())
-	{
-		GetCharacterMovement()->AddImpulse(DamageContext.HitImpulse);
-	}
 	return result;
 }
 
@@ -687,6 +674,20 @@ void AEscapeGameCharacter::RequestDamageReaction_Implementation(
 	const FCombatDamageContext& DamageContext,
 	const FCombatDamageResult& DamageResult)
 {
+	const bool bDamageOrPostureApplied = DamageResult.bApplied || DamageResult.bPostureDamageApplied;
+	if (!DamageResult.bKilled && bDamageOrPostureApplied && CombatArbiterComp)
+	{
+		CombatArbiterComp->EnterCombatMode();
+	}
+	// 受击物理击退/浮空冲量统一归位到现役 RequestDamageReaction 管线，使 AttackHitResolver 命中具备完整物理反馈。
+	if (!DamageResult.bKilled && bDamageOrPostureApplied &&
+		!DamageContext.HitImpulse.ContainsNaN() && !DamageContext.HitImpulse.IsNearlyZero())
+	{
+		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+		{
+			MoveComp->AddImpulse(DamageContext.HitImpulse, true);
+		}
+	}
 	if (StateMachineComp)
 	{
 		StateMachineComp->RequestDamageReaction(DamageContext, DamageResult);
@@ -718,28 +719,13 @@ void AEscapeGameCharacter::HandleCombatModeChanged(EExplorationCombatMode NewMod
 
 void AEscapeGameCharacter::RefreshWeaponAttachmentForCombatMode()
 {
-	if (!CurrentWeaponDefinition || !EquippedWeaponMesh || !GetMesh())
-	{
-		return;
-	}
-
-	const bool bUseSheathedSocket =
-		CombatArbiterComp &&
-		!CombatArbiterComp->IsInCombat() &&
-		CurrentWeaponDefinition->bSheatheWeaponOutOfCombat &&
-		CurrentWeaponDefinition->SheathedWeaponSocketName != NAME_None &&
-		GetMesh()->DoesSocketExist(CurrentWeaponDefinition->SheathedWeaponSocketName);
-
-	const FName DesiredSocket = bUseSheathedSocket
-		? CurrentWeaponDefinition->SheathedWeaponSocketName
-		: CurrentWeaponDefinition->AttachSocketName;
-	if (DesiredSocket != NAME_None && GetMesh()->DoesSocketExist(DesiredSocket))
-	{
-		EquippedWeaponMesh->AttachToComponent(
-			GetMesh(),
-			FAttachmentTransformRules::SnapToTargetNotIncludingScale,
-			DesiredSocket);
-	}
+	const bool bUseSheathedSocket = CombatArbiterComp && !CombatArbiterComp->IsInCombat();
+	FEscapeWeaponAttachmentHelper::RefreshWeaponSocketAttachment(
+		GetMesh(),
+		EquippedWeaponMesh,
+		CurrentWeaponDefinition,
+		FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+		bUseSheathedSocket);
 }
 
 void AEscapeGameCharacter::ResetForRespawn()
@@ -754,6 +740,10 @@ void AEscapeGameCharacter::ResetForRespawn()
 		AbilityAttributeSet->SetHealth(AbilityAttributeSet->GetMaxHealth());
 		AbilityAttributeSet->SetStamina(AbilityAttributeSet->GetMaxStamina());
 		AbilityAttributeSet->SetPosture(AbilityAttributeSet->GetMaxPosture());
+	}
+	if (SprintComp)
+	{
+		SprintComp->ResetForRespawn();
 	}
 	if (CombatTargetingComp)
 	{
@@ -795,27 +785,14 @@ bool AEscapeGameCharacter::EquipWeapon(UWeaponDefinition* WeaponDef)
 		return true;
 	}
 
-	if (!WeaponDef->WeaponMesh || !EquippedWeaponMesh || !GetMesh())
+	// 先对挂点与剑鞘做预检，失败时不中止当前攻击生命周期；通过后再作废旧攻击并统一经辅助装配。
+	if (!WeaponDef->WeaponMesh || !EquippedWeaponMesh || !GetMesh() ||
+		WeaponDef->AttachSocketName.IsNone() || !GetMesh()->DoesSocketExist(WeaponDef->AttachSocketName) ||
+		(WeaponDef->SheathMesh && (!EquippedSheathMesh || WeaponDef->SheathAttachSocketName.IsNone() ||
+			!GetMesh()->DoesSocketExist(WeaponDef->SheathAttachSocketName))))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：WeaponDef=%s, WeaponMesh=%s, EquippedWeaponMesh=%s, CharacterMesh=%s。"),
-			*GetNameSafe(WeaponDef),
-			*GetNameSafe(WeaponDef->WeaponMesh),
-			*GetNameSafe(EquippedWeaponMesh),
-			*GetNameSafe(GetMesh()));
-		return false;
-	}
-
-	if (!GetMesh()->DoesSocketExist(WeaponDef->AttachSocketName))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：角色缺少挂载 Socket [%s]"), *WeaponDef->AttachSocketName.ToString());
-		return false;
-	}
-
-	// 先完整验证可选剑鞘，失败时保留当前装备及其攻击生命周期。
-	if (WeaponDef->SheathMesh && (!EquippedSheathMesh || !GetMesh()->DoesSocketExist(WeaponDef->SheathAttachSocketName)))
-	{
-		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：剑鞘组件不可用或角色缺少剑鞘插槽 [%s]。"),
-			*WeaponDef->SheathAttachSocketName.ToString());
+		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：WeaponDef=%s，角色骨骼网格或武器/剑鞘插槽配置无效。"),
+			*GetNameSafe(WeaponDef));
 		return false;
 	}
 
@@ -824,25 +801,24 @@ bool AEscapeGameCharacter::EquipWeapon(UWeaponDefinition* WeaponDef)
 	{
 		AttackRuntimeComp->EndAllAttacks();
 	}
-	EquippedWeaponMesh->SetStaticMesh(WeaponDef->WeaponMesh);
-	EquippedWeaponMesh->AttachToComponent(
-		GetMesh(),
-		FAttachmentTransformRules::SnapToTargetNotIncludingScale,
-		WeaponDef->AttachSocketName
-	);
 
-	if (EquippedSheathMesh)
+	const bool bUseSheathedSocket = CombatArbiterComp && !CombatArbiterComp->IsInCombat();
+	FString FailReason;
+	if (!FEscapeWeaponAttachmentHelper::ApplyWeaponAndSheathMeshes(
+		GetMesh(),
+		EquippedWeaponMesh,
+		EquippedSheathMesh,
+		WeaponDef,
+		FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+		bUseSheathedSocket,
+		true,
+		&FailReason))
 	{
-		EquippedSheathMesh->SetStaticMesh(WeaponDef->SheathMesh);
-		if (WeaponDef->SheathMesh)
-		{
-			EquippedSheathMesh->AttachToComponent(
-				GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponDef->SheathAttachSocketName);
-		}
+		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：WeaponDef=%s（%s）。"), *GetNameSafe(WeaponDef), *FailReason);
+		return false;
 	}
 
 	CurrentWeaponDefinition = WeaponDef;
-	RefreshWeaponAttachmentForCombatMode();
 	return true;
 }
 
@@ -854,14 +830,5 @@ void AEscapeGameCharacter::UnequipWeapon()
 		AttackRuntimeComp->EndAllAttacks();
 	}
 	CurrentWeaponDefinition = nullptr;
-
-	if (EquippedWeaponMesh)
-	{
-		EquippedWeaponMesh->SetStaticMesh(nullptr);
-	}
-
-	if (EquippedSheathMesh)
-	{
-		EquippedSheathMesh->SetStaticMesh(nullptr);
-	}
+	FEscapeWeaponAttachmentHelper::ClearWeaponAndSheathMeshes(EquippedWeaponMesh, EquippedSheathMesh);
 }

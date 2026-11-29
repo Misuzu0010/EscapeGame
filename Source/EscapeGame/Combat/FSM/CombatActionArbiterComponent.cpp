@@ -9,12 +9,15 @@
 #include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Combat/GAS/EscapeGameplayAbility.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Inventory/InventoryComponent.h"
+#include "Inventory/ItemDefinition.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace
 {
@@ -99,12 +102,14 @@ void UCombatActionArbiterComponent::OnRegister()
 void UCombatActionArbiterComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	// BeginPlay 时刷新一次组件缓存以吸收动态挂载组件，之后运行期不再每帧重扫。
+	bOwnerComponentsCached = false;
 	EnsureComponentsCached();
 }
 
 void UCombatActionArbiterComponent::EnsureComponentsCached()
 {
-	if (!CachedASC.IsValid() || !CachedWindowComp.IsValid() || !CachedActionRequestComp.IsValid())
+	if (!bOwnerComponentsCached)
 	{
 		CacheOwnerComponents();
 	}
@@ -200,6 +205,8 @@ void UCombatActionArbiterComponent::CacheOwnerComponents()
 		AbilityEndedDelegateHandle = ASC->OnAbilityEnded.AddUObject(
 			this, &UCombatActionArbiterComponent::HandleASCAbilityEnded);
 	}
+
+	bOwnerComponentsCached = true;
 }
 
 void UCombatActionArbiterComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -498,6 +505,7 @@ void UCombatActionArbiterComponent::ResetForRespawn()
 	}
 
 	CurrentMasterState = EMasterCombatState::Idle;
+	SetComponentTickEnabled(true);
 	if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
 	{
 		StateMachine->ResetForRespawn();
@@ -525,11 +533,9 @@ void UCombatActionArbiterComponent::ComputeFrameWindowMasks(uint32& OutLatchMask
 	OutEmitMask = 0u;
 
 	const UCombatWindowComponent* WindowComp = CachedWindowComp.Get();
-	const UEscapeAbilitySystemComponent* ASC = CachedASC.Get();
-	auto IsWindowOpen = [WindowComp, ASC](const FGameplayTag& Tag) -> bool
+	auto IsWindowOpen = [WindowComp](const FGameplayTag& Tag) -> bool
 	{
-		return (WindowComp && WindowComp->IsWindowOpen(Tag)) ||
-			(ASC && ASC->HasMatchingGameplayTag(Tag));
+		return WindowComp && WindowComp->IsWindowOpen(Tag);
 	};
 
 	const ACharacter* OwnerChar = CachedCharacter.Get();
@@ -738,15 +744,16 @@ void UCombatActionArbiterComponent::EvaluateActiveTransitions(float DeltaTime)
 	// 若之前在非架势态（或刚脱离攻击后摇），检查 Stance 按住退出逻辑
 	if (CurrentMasterState == EMasterCombatState::Stance && !ActionRequest->IsActionHeld(ECombatActionRequest::Stance))
 	{
-		// 松开 L2 退出架势（若尚未被派生的 R1/R2 接管）
+		// 松开 L2 退出架势（先清空活跃句柄并开启过渡守卫，避免 CancelAbilities 回调重入重复收敛）
+		TGuardValue<bool> ExitGuard(bInAtomicAbilityTransition, true);
+		ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
+		ActiveMasterAbilityPtr.Reset();
 		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
 		{
 			FGameplayTagContainer StanceTags;
 			StanceTags.AddTag(EscapeGameplayTags::Ability_Combat_Stance);
 			ASC->CancelAbilities(&StanceTags);
 		}
-		ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
-		ActiveMasterAbilityPtr.Reset();
 		SyncNeutralLocomotionState();
 	}
 
@@ -762,18 +769,15 @@ void UCombatActionArbiterComponent::EvaluateActiveTransitions(float DeltaTime)
 	}
 
 	// 按照魂系动作优先级严格短路仲裁：
-	// 1. 处决（显式请求；或近身可执行目标下按 R1 自动升级为处决）
+	// 1. 处决（显式请求；失败时不短路同帧其余动作请求，仅在真正激活成功时消费并结束本帧仲裁）
 	if (ActionRequest->HasActiveRequest(ECombatActionRequest::Execution))
 	{
 		if (TryExecuteExecutionRequest())
 		{
 			ActionRequest->ConsumeRequest(ECombatActionRequest::Execution);
+			return;
 		}
-		else
-		{
-			ActionRequest->RejectRequest(ECombatActionRequest::Execution, EActionRejectReason::ResourceOrStateBlocked);
-		}
-		return;
+		ActionRequest->RejectRequest(ECombatActionRequest::Execution, EActionRejectReason::ResourceOrStateBlocked);
 	}
 
 	// 2. 翻滚 / 闪避（最高机动防卫取消权）
@@ -962,6 +966,12 @@ void UCombatActionArbiterComponent::SetMasterState(EMasterCombatState NewState, 
 
 	CurrentMasterState = NewState;
 
+	if (NewState == EMasterCombatState::Dead)
+	{
+		// 死亡终态关闭每帧无意义轮询，在 ResetForRespawn 时恢复。
+		SetComponentTickEnabled(false);
+	}
+
 	if (IsNeutralLocomotionState())
 	{
 		bActiveActionInBlendOut = false;
@@ -985,6 +995,13 @@ void UCombatActionArbiterComponent::SetMasterState(EMasterCombatState NewState, 
 
 void UCombatActionArbiterComponent::CancelActiveCombatActionsForPreemption(bool bClearBuffers)
 {
+	// 先置空主干引用再取消能力，防止 CancelAbilities 同步触发 HandleASCAbilityEnded 产生二次收敛。
+	TGuardValue<bool> CancelGuard(bInAtomicAbilityTransition, true);
+	ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
+	ActiveMasterAbilityPtr.Reset();
+	bActiveActionInBlendOut = false;
+	bParrySucceededThisAction = false;
+
 	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
 	{
 		FGameplayTagContainer CancelTags;
@@ -992,18 +1009,14 @@ void UCombatActionArbiterComponent::CancelActiveCombatActionsForPreemption(bool 
 		ASC->CancelAbilities(&CancelTags);
 	}
 
-	ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
-	ActiveMasterAbilityPtr.Reset();
-	bActiveActionInBlendOut = false;
-	bParrySucceededThisAction = false;
-
+	if (UCombatWindowComponent* WindowComp = CachedWindowComp.Get())
+	{
+		// 窗口关闭后统一单次调用 AttackRuntime->EndAllAttacks()，避免重复扫尾。
+		WindowComp->ForceCloseAllWindows(false);
+	}
 	if (UEscapeAttackRuntimeComponent* AttackRuntime = CachedAttackRuntimeComp.Get())
 	{
 		AttackRuntime->EndAllAttacks();
-	}
-	if (UCombatWindowComponent* WindowComp = CachedWindowComp.Get())
-	{
-		WindowComp->ForceCloseAllWindows(true);
 	}
 	if (bClearBuffers && CachedActionRequestComp.IsValid())
 	{
@@ -1084,23 +1097,7 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 		return false;
 	}
 
-	// 1. 处决或转阶段锁定期间免疫外部打断
-	if (ASC && (ASC->IsExecutionLocked() || ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition)))
-	{
-		return false;
-	}
-
-	// 2. 霸体 / 韧性保护下承受常规受击：不打断当前主动能力，分流至叠加受击反馈！
-	if (ReactionType == EDamageReactionType::Hit && ASC &&
-		(ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_SuperArmor) ||
-		 ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_HyperArmor)))
-	{
-		++AdditiveReactionCount;
-		OnAdditiveHitReactionRequested.Broadcast(IncomingAttackTag, InstigatorActor, PostureDamageRatio);
-		return false;
-	}
-
-	// 3. 确定目标主态与原子清理
+	// 1. 先映射目标被动主态，再按严格单调优先级表判定抢占合法性。
 	EMasterCombatState NewPassiveState = EMasterCombatState::HitReact;
 	switch (ReactionType)
 	{
@@ -1121,6 +1118,45 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 		break;
 	}
 
+	// 2. 延迟死亡锁拦截提前死亡；处决或转阶段锁定期间免疫常规被动打断。
+	if (NewPassiveState == EMasterCombatState::Dead && ASC &&
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred))
+	{
+		bDeathPending = true;
+		return false;
+	}
+	if (NewPassiveState != EMasterCombatState::Dead && ASC &&
+		(ASC->IsExecutionLocked() || ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition)))
+	{
+		return false;
+	}
+
+	// 3. 被动单调优先级守卫：Dead(4) > Execution(3) > KnockDown(2) > Stunned(1) > HitReact(0)。
+	// 严禁低等级 Hit 降级覆盖 KnockDown/Stunned 导致硬控标签被剥离，也不重入覆写同等级硬控。
+	const int32 CurrentPriority = CombatFSMHelpers::GetPassiveReactionPriority(CurrentMasterState);
+	const int32 IncomingPriority = CombatFSMHelpers::GetPassiveReactionPriority(NewPassiveState);
+	if (CurrentPriority >= 0)
+	{
+		if (IncomingPriority < CurrentPriority)
+		{
+			return false;
+		}
+		if (IncomingPriority == CurrentPriority && CurrentMasterState != EMasterCombatState::HitReact)
+		{
+			return false;
+		}
+	}
+
+	// 4. 霸体 / 韧性保护下承受常规受击：不打断当前主动能力，分流至叠加受击反馈。
+	if (ReactionType == EDamageReactionType::Hit && ASC &&
+		(ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_SuperArmor) ||
+		 ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_HyperArmor)))
+	{
+		++AdditiveReactionCount;
+		OnAdditiveHitReactionRequested.Broadcast(IncomingAttackTag, InstigatorActor, PostureDamageRatio);
+		return false;
+	}
+
 	ComboContext.LastIncomingAttackTag = IncomingAttackTag;
 	if (NewPassiveState == EMasterCombatState::HitReact)
 	{
@@ -1129,6 +1165,7 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 	}
 	else if (NewPassiveState == EMasterCombatState::Dead)
 	{
+		bDeathPending = false;
 		ComboContext.ResetAll();
 	}
 
@@ -1141,7 +1178,17 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Status_Blocking, ReactionType == EDamageReactionType::Block);
 	}
 	SetMasterState(NewPassiveState, bSyncMirrorState);
-	if (NewPassiveState != EMasterCombatState::Dead)
+	if (NewPassiveState == EMasterCombatState::Dead)
+	{
+		if (bSyncMirrorState)
+		{
+			if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
+			{
+				StateMachine->ApplyDeath();
+			}
+		}
+	}
+	else
 	{
 		EnterCombatMode();
 	}
@@ -1150,15 +1197,48 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 	return true;
 }
 
+bool UCombatActionArbiterComponent::EnterExecutionVictimState(AActor* InstigatorActor)
+{
+	EnsureComponentsCached();
+	UEscapeAbilitySystemComponent* ASC = CachedASC.Get();
+	if (CurrentMasterState == EMasterCombatState::Dead)
+	{
+		return false;
+	}
+	if (ASC && (ASC->IsExecutionLocked() || ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition)))
+	{
+		return false;
+	}
+
+	const int32 CurrentPriority = CombatFSMHelpers::GetPassiveReactionPriority(CurrentMasterState);
+	const int32 ExecutionPriority = CombatFSMHelpers::GetPassiveReactionPriority(EMasterCombatState::Execution);
+	if (CurrentPriority >= ExecutionPriority)
+	{
+		return false;
+	}
+
+	ComboContext.LastIncomingAttackTag = EscapeGameplayTags::Ability_Combat_Execution;
+	ComboContext.ResetAttackCombo();
+	EnsureStandingFromCrouch();
+	CancelActiveCombatActionsForPreemption(true);
+	if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
+	{
+		StateMachine->CancelActivePassiveReactions();
+	}
+	if (ASC)
+	{
+		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Status_Blocking, false);
+	}
+	SetMasterState(EMasterCombatState::Execution);
+	EnterCombatMode();
+	OnPassivePreempted.Broadcast(EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_Execution);
+	return true;
+}
+
 void UCombatActionArbiterComponent::ExitPassiveReactionState(EMasterCombatState ExpectedLeavingState)
 {
 	EnsureComponentsCached();
-	if (CurrentMasterState == EMasterCombatState::Dead)
-	{
-		return;
-	}
-	if (CurrentMasterState != ExpectedLeavingState &&
-		!(ExpectedLeavingState == EMasterCombatState::Stunned && CurrentMasterState == EMasterCombatState::HitReact))
+	if (CurrentMasterState == EMasterCombatState::Dead || CurrentMasterState != ExpectedLeavingState)
 	{
 		return;
 	}
@@ -1174,6 +1254,119 @@ void UCombatActionArbiterComponent::ExitPassiveReactionState(EMasterCombatState 
 	{
 		SyncNeutralLocomotionState();
 	}
+}
+
+void UCombatActionArbiterComponent::EvaluatePendingPassiveTransitions()
+{
+	EnsureComponentsCached();
+	if (!EvaluatePassiveTransitions(0.f) && !IsInCombatActionState() && !IsHardControlledOrDead())
+	{
+		SyncNeutralLocomotionState();
+	}
+}
+
+void UCombatActionArbiterComponent::GetPrecheckIgnoredTags(
+	FGameplayTagContainer& OutIgnoredOwnedTags,
+	FGameplayTagContainer& OutIgnoredBlockedAbilityTags) const
+{
+	if (!IsInCombatActionState() ||
+		CurrentMasterState == EMasterCombatState::Execution ||
+		CurrentMasterState == EMasterCombatState::Interacting)
+	{
+		return;
+	}
+
+	// 优先读取当前活跃主干能力的实际 ActivationOwnedTags / BlockAbilitiesWithTag，做到精确忽略待取消动作。
+	const UGameplayAbility* ActiveAbility = ActiveMasterAbilityPtr.Get();
+	if (!ActiveAbility)
+	{
+		if (const UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && ActiveMasterAbilityHandle.IsValid())
+		{
+			if (const FGameplayAbilitySpec* Spec = ASC->FindAbilitySpecFromHandle(ActiveMasterAbilityHandle))
+			{
+				ActiveAbility = Spec->GetPrimaryInstance() ? Spec->GetPrimaryInstance() : Spec->Ability.Get();
+			}
+		}
+	}
+
+	if (const UEscapeGameplayAbility* EscapeAbility = Cast<UEscapeGameplayAbility>(ActiveAbility))
+	{
+		OutIgnoredOwnedTags.AppendTags(EscapeAbility->GetActivationOwnedTagsForArbiter());
+		OutIgnoredBlockedAbilityTags.AppendTags(EscapeAbility->GetBlockAbilitiesWithTagForArbiter());
+		return;
+	}
+
+	// 若主态由外部通知写入而无具体 Ability 指针，仅忽略对应同层主动动作状态标签。
+	switch (CurrentMasterState)
+	{
+	case EMasterCombatState::Stance:
+		OutIgnoredOwnedTags.AddTag(EscapeGameplayTags::Action_State_Stance);
+		break;
+	case EMasterCombatState::Attacking:
+		OutIgnoredOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
+		break;
+	case EMasterCombatState::Dodging:
+		OutIgnoredOwnedTags.AddTag(EscapeGameplayTags::Action_State_Dodging);
+		OutIgnoredOwnedTags.AddTag(EscapeGameplayTags::Action_State_Rolling);
+		break;
+	case EMasterCombatState::Parrying:
+		OutIgnoredOwnedTags.AddTag(EscapeGameplayTags::Action_State_Parrying);
+		break;
+	case EMasterCombatState::UsingItem:
+		OutIgnoredOwnedTags.AddTag(EscapeGameplayTags::Action_State_UsingItem);
+		break;
+	default:
+		break;
+	}
+}
+
+bool UCombatActionArbiterComponent::CanActivateCombatAbilityByTag(const FGameplayTag& AbilityTag) const
+{
+	const UEscapeAbilitySystemComponent* ASC = CachedASC.Get();
+	if (!ASC)
+	{
+		if (const AActor* Owner = GetOwner())
+		{
+			ASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		}
+	}
+	if (!ASC || !AbilityTag.IsValid() || !ASC->AbilityActorInfo.IsValid())
+	{
+		return false;
+	}
+	if (ASC->GetUserAbilityActivationInhibited() || ASC->IsExecutionLocked())
+	{
+		return false;
+	}
+
+	const bool bCanIgnoreCancellableActionTags =
+		IsInCombatActionState() &&
+		CurrentMasterState != EMasterCombatState::Execution &&
+		CurrentMasterState != EMasterCombatState::Interacting;
+	TGuardValue<bool> PrecheckGuard(bEvaluatingTransitionPrecheck, bCanIgnoreCancellableActionTags);
+
+	const FGameplayAbilityActorInfo* ActorInfo = ASC->AbilityActorInfo.Get();
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		if (!Spec.Ability || !Spec.Ability->GetAssetTags().HasTag(AbilityTag))
+		{
+			continue;
+		}
+		if (ASC->IsAbilityInputBlocked(Spec.InputID))
+		{
+			continue;
+		}
+		const UGameplayAbility* Ability = Spec.GetPrimaryInstance() ? Spec.GetPrimaryInstance() : Spec.Ability.Get();
+		if (!Ability)
+		{
+			continue;
+		}
+		if (Ability->CanActivateAbility(Spec.Handle, ActorInfo))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UCombatActionArbiterComponent::RequestCombatAbilityByTag(
@@ -1208,32 +1401,80 @@ bool UCombatActionArbiterComponent::TryActivateTaggedAbility(
 		return false;
 	}
 
+	// Phase 1（原子预检）：先校验目标能力已授予且满足资源/目标/非同层可取消动作硬前置，不通过直接拒绝且不误断当前招式。
+	if (!CanActivateCombatAbilityByTag(AbilityTag))
+	{
+		return false;
+	}
+
+	// Phase 2（原子过渡）：在 CancelAbilityHandle 前先清空活跃主干引用并开启过渡守卫，
+	// 屏蔽旧能力结束回调触发伪 Idle 与 ResetAttackCombo() 抹除刚置位的 bDerivedFromStance。
+	TGuardValue<bool> TransitionGuard(bInAtomicAbilityTransition, true);
+	TransitionTargetAbilityTag = AbilityTag;
+	bTransitionNewAbilityCancelled = false;
+
+	bool bCancelledOldAction = false;
 	if (bCancelCurrentAction && ActiveMasterAbilityHandle.IsValid())
 	{
-		// 在无阻塞切招时先取消旧主动能力，释放 FullBody 动画槽与标签。
-		ASC->CancelAbilityHandle(ActiveMasterAbilityHandle);
+		const FGameplayAbilitySpecHandle OldHandle = ActiveMasterAbilityHandle;
 		ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
 		ActiveMasterAbilityPtr.Reset();
+		bActiveActionInBlendOut = false;
+		bParrySucceededThisAction = false;
+
+		ASC->CancelAbilityHandle(OldHandle);
 		if (UCombatWindowComponent* WindowComp = CachedWindowComp.Get())
 		{
 			WindowComp->ForceCloseAllWindows(true);
 		}
+		bCancelledOldAction = true;
 	}
 
 	FGameplayTagContainer AbilityTags;
 	AbilityTags.AddTag(AbilityTag);
 	const bool bActivated = ASC->TryActivateAbilitiesByTag(AbilityTags, true);
+	TransitionTargetAbilityTag = FGameplayTag::EmptyTag;
+
 	if (bActivated)
 	{
-		bActiveActionInBlendOut = false;
-		// 若能力本身在 ActivateAbility 中未手动上报，由仲裁器兜底收敛状态标签。
-		if (CurrentMasterState != ExpectedState)
+		// 激活成功后兜底从 ASC 反查活跃 Spec 绑定句柄，避免能力未手动上报时主态与句柄脱节。
+		if (!ActiveMasterAbilityHandle.IsValid() || !HasActiveMasterAbility())
 		{
-			SetMasterState(ExpectedState);
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (Spec.IsActive() && Spec.Ability && Spec.Ability->GetAssetTags().HasTag(AbilityTag))
+				{
+					ActiveMasterAbilityHandle = Spec.Handle;
+					ActiveMasterAbilityPtr = Spec.GetPrimaryInstance() ? Spec.GetPrimaryInstance() : Spec.Ability.Get();
+					break;
+				}
+			}
 		}
-		ComboContext.CurrentActionTag = AbilityTag;
+
+		// 仅当目标能力确为 Active 时兜底写入 ExpectedState；若能力在 ActivateAbility 内同步自取消则不伪造主态。
+		if (HasActiveMasterAbility())
+		{
+			bActiveActionInBlendOut = false;
+			if (CurrentMasterState != ExpectedState)
+			{
+				SetMasterState(ExpectedState);
+			}
+			ComboContext.CurrentActionTag = AbilityTag;
+			return true;
+		}
+
+		if (bCancelledOldAction && IsInCombatActionState() && CurrentMasterState != EMasterCombatState::Interacting)
+		{
+			SyncNeutralLocomotionState();
+		}
+		return !bTransitionNewAbilityCancelled;
 	}
-	return bActivated;
+
+	if (bCancelledOldAction && IsInCombatActionState() && CurrentMasterState != EMasterCombatState::Interacting && !HasActiveMasterAbility())
+	{
+		SyncNeutralLocomotionState();
+	}
+	return false;
 }
 
 AActor* UCombatActionArbiterComponent::FindCurrentExecutableTarget() const
@@ -1280,30 +1521,36 @@ bool UCombatActionArbiterComponent::TryExecuteDodgeOrRollRequest(bool bForceRoll
 		return false;
 	}
 
-	const bool bNeedsCancel = IsInCombatActionState() || CurrentMasterState == EMasterCombatState::HitReact;
-	// HitReact 脱出取消状态机受击蒙太奇
-	if (CurrentMasterState == EMasterCombatState::HitReact)
+	const bool bWasHitReact = (CurrentMasterState == EMasterCombatState::HitReact);
+	const bool bNeedsCancel = IsInCombatActionState();
+	bool bActivated = false;
+
+	if (bForceRoll)
+	{
+		// RollAbility 本身会取消激活态的 DodgeAbility（或没有授予 Roll 时回退成普通 Dodge）。
+		bActivated = TryActivateTaggedAbility(
+			EscapeGameplayTags::Ability_Combat_Roll,
+			EMasterCombatState::Dodging,
+			bNeedsCancel && CurrentMasterState != EMasterCombatState::Dodging);
+	}
+
+	if (!bActivated)
+	{
+		bActivated = TryActivateTaggedAbility(
+			EscapeGameplayTags::Ability_Combat_Dodge,
+			EMasterCombatState::Dodging,
+			bNeedsCancel);
+	}
+
+	// 仅在闪避/翻滚真正激活成功后才清理受击硬直计时与受击蒙太奇，避免缺精失败导致受击永久卡死。
+	if (bActivated && bWasHitReact)
 	{
 		if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
 		{
 			StateMachine->ClearHitReaction();
 		}
-		if (ACharacter* MutableChar = CachedCharacter.Get())
-		{
-			MutableChar->StopAnimMontage();
-		}
 	}
-
-	if (bForceRoll)
-	{
-		// RollAbility 本身会取消激活态的 DodgeAbility（或没有授予 Roll 时回退成普通 Dodge）。
-		if (TryActivateTaggedAbility(EscapeGameplayTags::Ability_Combat_Roll, EMasterCombatState::Dodging, bNeedsCancel && CurrentMasterState != EMasterCombatState::Dodging))
-		{
-			return true;
-		}
-	}
-
-	return TryActivateTaggedAbility(EscapeGameplayTags::Ability_Combat_Dodge, EMasterCombatState::Dodging, bNeedsCancel);
+	return bActivated;
 }
 
 bool UCombatActionArbiterComponent::TryExecuteParryRequest()
@@ -1327,11 +1574,39 @@ bool UCombatActionArbiterComponent::TryExecuteUseItemRequest()
 		return false;
 	}
 
+	const int32 SlotIndex = GetOwnerSelectedSlotIndex();
+	if (!Inventory->Items.IsValidIndex(SlotIndex))
+	{
+		return false;
+	}
+
+	const FItemStack& Stack = Inventory->Items[SlotIndex];
+	UItemDefinition* ItemLogic = Stack.ItemData.ItemLogic;
+	if (Stack.Count <= 0 || Stack.ItemData.ID.IsNone() || !IsValid(ItemLogic) || !ItemLogic->CanUse(GetOwner()))
+	{
+		return false;
+	}
+
+	if (Stack.ItemData.ItemType == EItemType::Consumable)
+	{
+		// 消耗品需先校验未预留库存与喝药能力前置，不通过直接返回 false 绝不误断当前招式。
+		if (Inventory->GetDiscardableCount(SlotIndex) <= 0 ||
+			!CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_DrinkPotion))
+		{
+			return false;
+		}
+		if (IsInCombatActionState() && CurrentMasterState != EMasterCombatState::UsingItem)
+		{
+			CancelActiveCombatActionsForPreemption(false);
+		}
+		return Inventory->StartConsumableUse(SlotIndex);
+	}
+
 	if (IsInCombatActionState() && CurrentMasterState != EMasterCombatState::UsingItem)
 	{
 		CancelActiveCombatActionsForPreemption(false);
 	}
-	Inventory->UseItem(GetOwnerSelectedSlotIndex());
+	Inventory->UseItem(SlotIndex);
 	return true;
 }
 
@@ -1439,12 +1714,14 @@ bool UCombatActionArbiterComponent::TryExecuteJumpRequest()
 	// 处于非跳跃动作的 MoveCancel / BlendOut 收招窗口时允许起跳取消收招
 	if (IsInCombatActionState())
 	{
-		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && ActiveMasterAbilityHandle.IsValid())
-		{
-			ASC->CancelAbilityHandle(ActiveMasterAbilityHandle);
-		}
+		TGuardValue<bool> CancelGuard(bInAtomicAbilityTransition, true);
+		const FGameplayAbilitySpecHandle OldHandle = ActiveMasterAbilityHandle;
 		ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
 		ActiveMasterAbilityPtr.Reset();
+		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && OldHandle.IsValid())
+		{
+			ASC->CancelAbilityHandle(OldHandle);
+		}
 		if (UCombatWindowComponent* WindowComp = CachedWindowComp.Get())
 		{
 			WindowComp->ForceCloseAllWindows(true);
@@ -1464,15 +1741,19 @@ bool UCombatActionArbiterComponent::TryExecuteMoveCancelRequest()
 		return false;
 	}
 
-	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && ActiveMasterAbilityHandle.IsValid())
 	{
-		ASC->CancelAbilityHandle(ActiveMasterAbilityHandle);
-	}
-	ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
-	ActiveMasterAbilityPtr.Reset();
-	if (UCombatWindowComponent* WindowComp = CachedWindowComp.Get())
-	{
-		WindowComp->ForceCloseAllWindows(true);
+		TGuardValue<bool> CancelGuard(bInAtomicAbilityTransition, true);
+		const FGameplayAbilitySpecHandle OldHandle = ActiveMasterAbilityHandle;
+		ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
+		ActiveMasterAbilityPtr.Reset();
+		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get(); ASC && OldHandle.IsValid())
+		{
+			ASC->CancelAbilityHandle(OldHandle);
+		}
+		if (UCombatWindowComponent* WindowComp = CachedWindowComp.Get())
+		{
+			WindowComp->ForceCloseAllWindows(true);
+		}
 	}
 	SyncNeutralLocomotionState();
 	return true;
@@ -1501,6 +1782,23 @@ void UCombatActionArbiterComponent::HandleASCAbilityEnded(const FAbilityEndedDat
 		EndedData.AbilitySpecHandle == ActiveMasterAbilityHandle;
 	const bool bMatchesPtr = EndedData.AbilityThatEnded &&
 		EndedData.AbilityThatEnded == ActiveMasterAbilityPtr.Get();
+
+	if (bInAtomicAbilityTransition)
+	{
+		if (EndedData.AbilityThatEnded && TransitionTargetAbilityTag.IsValid() &&
+			EndedData.AbilityThatEnded->GetAssetTags().HasTag(TransitionTargetAbilityTag))
+		{
+			bTransitionNewAbilityCancelled = bTransitionNewAbilityCancelled || EndedData.bWasCancelled;
+		}
+		if (bMatchesHandle || bMatchesPtr)
+		{
+			ActiveMasterAbilityHandle = FGameplayAbilitySpecHandle();
+			ActiveMasterAbilityPtr.Reset();
+		}
+		// 原子切招期间严格屏蔽旧能力结束导致的伪 Idle 转换与连段/架势上下文清空。
+		return;
+	}
+
 	if (!bMatchesHandle && !bMatchesPtr)
 	{
 		return;

@@ -38,10 +38,11 @@ public:
 		const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 protected:
+	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 		const FGameplayEventData* TriggerEventData) override;
-	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle,
+	virtual void OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle,
 		const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 		bool bReplicateEndAbility, bool bWasCancelled) override;
 private:
@@ -77,8 +78,6 @@ private:
 	double AirDeadline = 0.0;
 	/** 已切换到 End，防止重复跳 Section。 */
 	bool bLandingCommitted = false;
-	/** 收尾重入门禁。 */
-	bool bEnding = false;
 	/** 仅覆盖朝向运动方向的转身开关，结束后归还。 */
 	bool bSavedOrientToMovement = false;
 	/** 是否已取得转身设置，校验失败时不覆盖移动配置。 */

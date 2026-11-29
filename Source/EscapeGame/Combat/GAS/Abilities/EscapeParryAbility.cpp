@@ -11,9 +11,7 @@
 
 UEscapeParryAbility::UEscapeParryAbility()
 {
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_Parry);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_Parry);
 
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Parrying);
 
@@ -26,6 +24,11 @@ UEscapeParryAbility::UEscapeParryAbility()
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
+}
+
+void UEscapeParryAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, ParryMontage);
 }
 
 bool UEscapeParryAbility::CanActivateAbility(
@@ -71,7 +74,7 @@ void UEscapeParryAbility::ActivateAbility(
 	bParryReady = false;
 	bParrySucceeded = false;
 
-	UAnimMontage* Montage = ParryMontage.LoadSynchronous();
+	UAnimMontage* Montage = ResolvePreloadedMontage(ParryMontage);
 	if (!Montage || Montage->GetPlayLength() <= 0.f || !ActorInfo->GetAnimInstance())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Parry 激活失败：ParryMontage 无效、无有效时长或 Avatar 没有 AnimInstance。"));
@@ -80,8 +83,7 @@ void UEscapeParryAbility::ActivateAbility(
 		return;
 	}
 
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
+	MontageTask = CreateAbilityMontageTask(Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
 	if (!MontageTask)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -111,10 +113,9 @@ void UEscapeParryAbility::ActivateAbility(
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	const float StaminaBeforeCost = Attributes->GetStamina();
 	if (StaminaCost > 0.f &&
-		(!ASC->ApplyAttackEffectToTarget(ASC, 0.f, 0.f, StaminaCost) ||
+		(!ASC->ConsumeStamina(StaminaCost) ||
 		 Attributes->GetStamina() > StaminaBeforeCost - StaminaCost + KINDA_SMALL_NUMBER))
 	{
-		// 统一 Effect 可能被无敌门禁拦截数值输出；应用成功不等于实际支付成功。
 		UE_LOG(LogTemp, Warning, TEXT("Parry 激活失败：耐力消耗未成功提交，Cost=%.2f。"), StaminaCost);
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
@@ -127,21 +128,14 @@ void UEscapeParryAbility::ActivateAbility(
 	}
 	bParryReady = true;
 	ASC->RegisterActiveParryAbility(this);
-	if (AActor* AvatarActor = GetEscapeAvatarActor())
-	{
-		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyCombatAbilityActivated(
-				this, EMasterCombatState::Parrying, EscapeGameplayTags::Ability_Combat_Parry);
-		}
-	}
+	NotifyArbiterAbilityActivated(EMasterCombatState::Parrying);
 	if (bParryWindowActive)
 	{
 		ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Parrying);
 	}
 }
 
-void UEscapeParryAbility::EndAbility(
+void UEscapeParryAbility::OnEscapeAbilityEnd(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo,
@@ -149,21 +143,8 @@ void UEscapeParryAbility::EndAbility(
 	bool bWasCancelled)
 {
 	UnbindCombatDelegates();
-
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeParryAbility::HandleMontageCompleted);
-		MontageTask->OnBlendOut.RemoveDynamic(this, &UEscapeParryAbility::HandleMontageBlendOut);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeParryAbility::HandleMontageInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeParryAbility::HandleMontageCancelled);
-		// 激活回调内部失败时 Task 还未加入 Ability 的 ActiveTasks，需显式走拥有者结束路径。
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
-
-	// TaskOwnerEnded 使 Montage 按 bStopWhenAbilityEnds 停播，基类继续完成 GAS 收尾。
-	// 提前 EndTask 会走 OnDestroy(false)，反而跳过引擎的停播逻辑。
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+	// 走基类统一停播路径（解绑回调 + TaskOwnerEnded），避免 EndTask 跳过停播逻辑。
+	StopAbilityMontageTask(MontageTask);
 }
 
 bool UEscapeParryAbility::NotifyParrySuccess(AActor* AttackerActor, const FGameplayTag& IncomingAttackTag)
@@ -277,13 +258,7 @@ void UEscapeParryAbility::HandleMontageCompleted()
 
 void UEscapeParryAbility::HandleMontageBlendOut()
 {
-	if (AActor* AvatarActor = GetEscapeAvatarActor())
-	{
-		if (UCombatActionArbiterComponent* Arbiter = AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->NotifyActiveActionBlendOut(this);
-		}
-	}
+	NotifyArbiterBlendOut();
 }
 
 void UEscapeParryAbility::HandleMontageInterrupted()

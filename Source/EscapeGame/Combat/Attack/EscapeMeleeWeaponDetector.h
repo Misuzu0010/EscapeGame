@@ -6,7 +6,7 @@
 
 class UMeshComponent;
 
-/** 按武器两个 Socket 的刚体轨迹采样；只生成候选，不负责伤害。 */
+/** 按武器两个 Socket 的刚体轨迹沿刀身胶囊体插值 Sweep；只生成候选，不负责伤害。 */
 UCLASS()
 class ESCAPEGAME_API UEscapeMeleeWeaponDetector : public UEscapeAttackDetector
 {
@@ -24,12 +24,16 @@ protected:
 private:
 	/** 当前 Mesh 变换下的刀身端点。 */
 	bool ReadCurrentPose(FVector& OutStart, FVector& OutEnd, FTransform& OutComponentTransform) const;
-	/** 查询姿态间连续插值并沿刀身取样，超软预算时记录警告但不降采样。 */
+	/** 在相邻两帧姿态间做连续时间切片，每个切片用沿刀身对齐的单次胶囊体 Sweep 覆盖整段刀锋。 */
 	void SweepPoseInterval(const FTransform& FromTransform, const FVector& FromStartLocal,
 		const FVector& FromEndLocal, const FTransform& ToTransform, const FVector& ToStartLocal,
 		const FVector& ToEndLocal);
-	/** 对一个球形采样点的帧间路径执行 Sweep。 */
-	void SweepPointPath(const FVector& From, const FVector& To);
+	/** 执行一次沿刀身胶囊体（退化为点时回退球体）的帧间 Sweep 查询并上报命中候选。 */
+	void SweepBladeCapsule(const FVector& PrevStart, const FVector& PrevEnd,
+		const FVector& CurrStart, const FVector& CurrEnd);
+
+	/** 单帧近战物理查询硬上限，防止极端卡顿帧或异常缩放触发物理引擎雪崩。 */
+	static constexpr int32 MaxFrameQueryHardCap = 64;
 
 	/** 装备提供的真实武器 Mesh，不回退到角色骨骼或前向线段。 */
 	TWeakObjectPtr<UMeshComponent> WeaponMesh;
@@ -37,11 +41,11 @@ private:
 	FName StartSocket;
 	/** 沿刀身靠近刀尖一端的 Socket。 */
 	FName EndSocket;
-	/** 刀身轨迹球形查询半径。 */
+	/** 刀身胶囊体查询半径。 */
 	float Radius = 8.f;
-	/** 轨迹任意相邻采样点最大间距，单位 Unreal Units。 */
+	/** 相邻时间切片最大弧长间距，单位 Unreal Units。 */
 	float MaxSampleSpacing = 10.f;
-	/** 每帧建议查询预算；超过时仅告警，不截断覆盖。 */
+	/** 每帧建议查询预算；超过时仅告警，超硬上限时截断保护。 */
 	int32 SoftQueryBudget = 256;
 	/** 上一帧武器 Mesh 刚体变换。 */
 	FTransform PreviousTransform = FTransform::Identity;
@@ -56,6 +60,8 @@ private:
 	int32 PeakFrameQueryCount = 0;
 	/** 当前窗口是否曾超过软预算。 */
 	bool bWindowExceededSoftBudget = false;
+	/** 当前窗口是否曾触及单帧硬上限保护。 */
+	bool bWindowHitHardCap = false;
 	/** 当前攻击者，用于忽略自身碰撞。 */
 	TWeakObjectPtr<AActor> Attacker;
 };

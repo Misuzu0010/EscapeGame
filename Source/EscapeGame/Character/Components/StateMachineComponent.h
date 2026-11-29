@@ -278,6 +278,12 @@ public:
 	/** 中断当前 Hit/Hit Break Montage 并清理其计时器（开放给仲裁器躲避脱出调用）。 */
 	void ClearHitReaction();
 
+	/** 中止当前所有非死亡被动反应计时器与受击蒙太奇（供处决等高优接管清理残留硬控）。 */
+	void CancelActivePassiveReactions();
+
+	/** 查询是否已经完成物理停机与输入锁定的真实死亡收尾（与只读 AnimBP 镜像解耦）。 */
+	bool IsDeathApplied() const { return bDeathApplied; }
+
 	// 申请进入眩晕（外部调用，比如被怪打了）
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	void ApplyStun(float Duration);
@@ -339,8 +345,24 @@ private:
 	/** 后摇只能由本组件到期解除；死亡、倒地和眩晕不受此限制。 */
 	void SetStateInternal(ECharacterState NewState, bool bFinishedBlockRecovery);
 
+	/** 执行死亡时的移动停机与输入锁定收尾（内部由 ApplyDeath/SetStateInternal 幂等调用）。 */
+	void ExecuteDeathShutdown();
+
+	/** 面向 AnimBP 的只读状态镜像；被动反应执行生命周期改由下方独立标志位维护。 */
 	UPROPERTY(VisibleAnywhere, Category = "State Machine", meta = (AllowPrivateAccess = "true", DisplayName = "当前状态"))
 	ECharacterState CurrentState;
+
+	/** 是否已执行完整死亡物理停机与计时清理；与只读镜像 CurrentState 解耦，仅在 ResetForRespawn 中复位。 */
+	bool bDeathApplied = false;
+
+	/** 当前是否处于由本组件驱动的普通受击、破势或被弹反后摇生命周期。 */
+	bool bHitReactionActive = false;
+
+	/** 当前是否处于由本组件计时驱动的独立眩晕生命周期。 */
+	bool bStunActive = false;
+
+	/** 当前是否处于由本组件驱动的倒地 Start/Loop/End 生命周期。 */
+	bool bKnockDownActive = false;
 
 	/** 当前架势触发轮次中是否已使用 Hit Break；阈值上方恢复后重置。 */
 	bool bHitBreakTriggered = false;

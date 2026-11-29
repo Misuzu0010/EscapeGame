@@ -110,6 +110,9 @@ public:
 	/** 由 EncounterDirector 写入阶段、波次和活跃敌人数快照。 */
 	void UpdateEncounterState(const FString& PhaseName, int32 WaveIndex, int32 ActiveActorCount);
 
+	/** Shipping 构建下禁止创建调试子系统，消除发布版本计时器与世界扫描开销。 */
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+
 protected:
 	/** WorldSubsystem 初始化时启动低频性能采样。 */
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;

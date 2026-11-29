@@ -22,6 +22,31 @@ UEscapeAbilitySystemComponent::UEscapeAbilitySystemComponent()
 	SetIsReplicatedByDefault(false);
 }
 
+bool UEscapeAbilitySystemComponent::ConsumeStamina(float StaminaCost)
+{
+	if (!FMath::IsFinite(StaminaCost) || StaminaCost <= 0.f || !GetSet<UEscapeAttributeSet>())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("耐力消耗 Effect 应用失败：消耗量必须为有限正数且 ASC 必须拥有 EscapeAttributeSet。"));
+		return false;
+	}
+
+	FGameplayEffectContextHandle Context = MakeEffectContext();
+	Context.AddSourceObject(GetAvatarActor());
+	FGameplayEffectSpecHandle SpecHandle = MakeOutgoingSpec(
+		UEscapeStaminaCostEffect::StaticClass(), 1.f, Context);
+	if (!SpecHandle.IsValid() || !SpecHandle.Data.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("耐力消耗 Effect 应用失败：无法创建 GameplayEffectSpec。"));
+		return false;
+	}
+
+	SpecHandle.Data->SetSetByCallerMagnitude(
+		EscapeGameplayTags::Data_SetByCaller_StaminaCost,
+		-StaminaCost);
+	const FActiveGameplayEffectHandle AppliedHandle = ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+	return AppliedHandle.WasSuccessfullyApplied();
+}
+
 bool UEscapeAbilitySystemComponent::ApplyStaminaChange(float Delta)
 {
 	if (!FMath::IsFinite(Delta) || !GetSet<UEscapeAttributeSet>())
@@ -47,6 +72,14 @@ bool UEscapeAbilitySystemComponent::ApplyMaxStaminaChange(float Delta)
 
 void UEscapeAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ActiveExecutionAbility = nullptr;
+	ActiveParryAbility = nullptr;
+	ActiveLightComboAbility = nullptr;
+	PendingExecutionTarget = nullptr;
+	PendingBuffDefinition = nullptr;
+	ActiveBuffAbility = nullptr;
+	PendingBuffActionId = INDEX_NONE;
+	ActiveBuffActionId = INDEX_NONE;
 	OnPotionCommitRequested.Unbind();
 	PendingPotionInventory.Reset();
 	PendingPotionReservationId.Invalidate();
@@ -198,6 +231,7 @@ void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& Window
 	// 事件供当前 Ability 更新本地状态，Loose Tag 供其他 Ability 的激活条件查询。
 	OnCombatWindowBegin.Broadcast(WindowTag);
 	AddLooseGameplayTag(WindowTag);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -205,6 +239,7 @@ void UEscapeAbilitySystemComponent::BeginCombatWindow(const FGameplayTag& Window
 			DebugSubsystem->RecordCombatEvent(FString::Printf(TEXT("WindowBegin:%s"), *WindowTag.ToString()), GetAvatarActor(), nullptr);
 		}
 	}
+#endif
 }
 
 void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTag)
@@ -218,6 +253,7 @@ void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTa
 	// 先通知监听者关闭局部窗口，再移除 ASC 上对外可见的窗口标签。
 	OnCombatWindowEnd.Broadcast(WindowTag);
 	RemoveLooseGameplayTag(WindowTag);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -225,6 +261,7 @@ void UEscapeAbilitySystemComponent::EndCombatWindow(const FGameplayTag& WindowTa
 			DebugSubsystem->RecordCombatEvent(FString::Printf(TEXT("WindowEnd:%s"), *WindowTag.ToString()), GetAvatarActor(), nullptr);
 		}
 	}
+#endif
 }
 
 void UEscapeAbilitySystemComponent::NotifyAttackTrace(FName DamageSourceBone)
@@ -259,6 +296,7 @@ void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatH
 	}
 
 	OnCombatHitResolved.Broadcast(HitData);
+#if !UE_BUILD_SHIPPING
 	if (UWorld* World = GetWorld())
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
@@ -266,6 +304,7 @@ void UEscapeAbilitySystemComponent::NotifyCombatHitResolved(const FEscapeCombatH
 			DebugSubsystem->RecordCombatEvent(TEXT("HitResolved"), GetAvatarActor(), HitData.TargetActor);
 		}
 	}
+#endif
 }
 
 void UEscapeAbilitySystemComponent::RegisterActiveParryAbility(UEscapeParryAbility* ParryAbility)

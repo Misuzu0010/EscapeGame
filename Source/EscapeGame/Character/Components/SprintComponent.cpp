@@ -26,12 +26,14 @@ USprintComponent::USprintComponent()
 }
 void USprintComponent::SetSpeedBuffMultiplier(float NewMultiplier)
 {
+	if (!FMath::IsFinite(NewMultiplier) || NewMultiplier <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("设置速度倍率失败：NewMultiplier 必须为有限正数，当前值=%.3f。"), NewMultiplier);
+		return;
+	}
+
 	CurrentBuffMultiplier = NewMultiplier;
-
-	// 每次 Buff 改变，立刻更新当前速度
-	//UpdateMovementSpeed();
-
-	UE_LOG(LogTemp, Log, TEXT("喵！速度倍率变了: %f"), CurrentBuffMultiplier);
+	UE_LOG(LogTemp, Verbose, TEXT("速度倍率已更新: %.3f"), CurrentBuffMultiplier);
 }
 
 void USprintComponent::UpdateMovementSpeed() 
@@ -109,16 +111,45 @@ void USprintComponent::RecalculateSpeedBuffMultiplier()
 
 void USprintComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UEscapeAttributeSet* BoundSet = BoundStaminaAttributeSet.Get())
+	{
+		BoundSet->OnStaminaChanged.RemoveDynamic(this, &USprintComponent::HandleStaminaChanged);
+	}
+	BoundStaminaAttributeSet.Reset();
 	if (UWorld* World = GetWorld())
 	{
 		for (TPair<TSubclassOf<UObject>, FActiveSpeedBuff>& Entry : ActiveSpeedBuffs)
 		{
 			World->GetTimerManager().ClearTimer(Entry.Value.ExpirationTimer);
 		}
-		World->GetTimerManager().ClearTimer(TimerHandle_Buff);
 	}
 	ActiveSpeedBuffs.Reset();
 	Super::EndPlay(EndPlayReason);
+}
+
+void USprintComponent::HandleStaminaChanged(float CurrentStamina, float MaxStamina)
+{
+	if (LastObservedStamina >= 0.f && CurrentStamina < LastObservedStamina - KINDA_SMALL_NUMBER)
+	{
+		// 无论来自冲刺、闪避、弹反还是重击/跳劈，负向扣耐统一刷新体力恢复延迟。
+		StaminaRegenDelay = FMath::Max(0.f, MaxStaminaRegenDelay);
+	}
+	LastObservedStamina = CurrentStamina;
+}
+
+void USprintComponent::ResetForRespawn()
+{
+	bStaminaDrained = false;
+	bSprintRequested = false;
+	bSprintAfterDodge = false;
+	bIsActurallySprinting = false;
+	StaminaRegenDelay = 0.0f;
+	LastObservedStamina = AbilityAttributeSet ? AbilityAttributeSet->GetStamina() : -1.f;
+	if (MovementComp)
+	{
+		CurrentSmoothedSpeed = WalkSpeed * CurrentBuffMultiplier;
+		MovementComp->MaxWalkSpeed = CurrentSmoothedSpeed;
+	}
 }
 // Called when the component is registered
 void USprintComponent::OnRegister()
@@ -169,6 +200,10 @@ void USprintComponent::BeginPlay()
 			SetComponentTickEnabled(false);
 			return;
 		}
+
+		BoundStaminaAttributeSet = AbilityAttributeSet;
+		LastObservedStamina = AbilityAttributeSet->GetStamina();
+		AbilityAttributeSet->OnStaminaChanged.AddUniqueDynamic(this, &USprintComponent::HandleStaminaChanged);
 
 		if (MovementComp)
 		{
@@ -251,55 +286,59 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	CurrentSmoothedSpeed = FMath::FInterpTo(CurrentSmoothedSpeed, TargetSpeed, DeltaTime, SpeedInterpRate);
 	MovementComp->MaxWalkSpeed = CurrentSmoothedSpeed;
 	
-	if (bIsActurallySprinting) 
+	const bool bConsumingStamina = bIsActurallySprinting && !bFreeExploreSprint;
+	if (bConsumingStamina)
 	{
-		if (!bFreeExploreSprint)
+		StaminaChange(-StaminaConsumeRate * DeltaTime);
+		StaminaRegenDelay = FMath::Max(0.f, MaxStaminaRegenDelay);
+	}
+	else
+	{
+		// 只要当前未处于实际耗耐冲刺（含按住 Shift 静止/攻防受阻，或脱战免耐跑图），均允许走延迟并恢复耐力。
+		if (StaminaRegenDelay > 0.0f)
 		{
-			StaminaChange(-StaminaConsumeRate * DeltaTime);
-			StaminaRegenDelay = MaxStaminaRegenDelay;
+			StaminaRegenDelay = FMath::Max(0.0f, StaminaRegenDelay - DeltaTime);
 		}
 		else
 		{
-			if (StaminaRegenDelay > 0.0f) StaminaRegenDelay -= DeltaTime;
-			else
+			if (GetCurrentStamina() < GetMaxStamina())
 			{
-				if (GetCurrentStamina() < GetMaxStamina()) StaminaChange(StaminaRegenRate * DeltaTime);
-				if (GetCurrentStamina() > 10.0f) bStaminaDrained = false;
+				StaminaChange(StaminaRegenRate * DeltaTime);
+			}
+			if (GetCurrentStamina() > 10.0f || GetCurrentStamina() >= GetMaxStamina())
+			{
+				bStaminaDrained = false;
 			}
 		}
-		
+	}
+
+	if (bIsActurallySprinting)
+	{
 		if (!bHasArbiter && CurrentState != ECharacterState::Sprinting)
 		{
 			StateMachine->SetState(ECharacterState::Sprinting);
 		}
 	}
-	else 
+	else if (!bHasArbiter)
 	{
-		if (!bWantsSprint)
+		// 有仲裁器时由仲裁器统一维护 Idle/Moving/Sprinting，不再直接覆写 StateMachine。
+		if (CurrentState == ECharacterState::Sprinting)
 		{
-			if (StaminaRegenDelay > 0.0f) StaminaRegenDelay -= DeltaTime;
-			else 
+			if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f)
 			{
-				if (GetCurrentStamina() < GetMaxStamina()) StaminaChange(StaminaRegenRate * DeltaTime);
-				if (GetCurrentStamina() > 10.0f) bStaminaDrained = false;
+				StateMachine->SetState(ECharacterState::Idle);
+			}
+			else
+			{
+				StateMachine->SetState(ECharacterState::Moving);
 			}
 		}
-
-		// 有仲裁器时由仲裁器统一维护 Idle/Moving/Sprinting，不再直接覆写 StateMachine。
-		if (!bHasArbiter)
+		else if (CurrentState == ECharacterState::Moving)
 		{
-			if (CurrentState == ECharacterState::Sprinting)
+			// 兜底逻辑：如果处于物理静止，C++状态自动切回 Idle
+			if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f)
 			{
-				if (!bIsActurallySprinting)
-				{
-					if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f) StateMachine->SetState(ECharacterState::Idle);
-					else StateMachine->SetState(ECharacterState::Moving);
-				}
-			}
-			else if (CurrentState == ECharacterState::Moving)
-			{
-				// 兜底逻辑：如果处于物理静止，C++状态自动切回 Idle
-				if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f) StateMachine->SetState(ECharacterState::Idle);
+				StateMachine->SetState(ECharacterState::Idle);
 			}
 		}
 	}
@@ -338,8 +377,15 @@ void USprintComponent::SetMovementInputActive(bool bActive)
 bool USprintComponent::CanStartSprintingAfterDodge() const
 {
 	const float AvailableStamina = GetCurrentStamina();
-	if (!OwnerCharacter || !MovementComp || !StateMachine || !bMovementInputActive ||
-		bStaminaDrained || AvailableStamina <= 0.f || !MovementComp->IsMovingOnGround() || OwnerCharacter->bIsCrouched)
+	const bool bHasArbiter = CombatArbiterComp.IsValid();
+	const bool bFreeExploreSprint = bFreeSprintOutOfCombat && bHasArbiter && !CombatArbiterComp->IsInCombat();
+	const bool bStaminaBlocked = !bFreeExploreSprint && (bStaminaDrained || AvailableStamina <= 0.f);
+	if (!OwnerCharacter || !MovementComp || !bMovementInputActive ||
+		bStaminaBlocked || !MovementComp->IsMovingOnGround() || OwnerCharacter->bIsCrouched)
+	{
+		return false;
+	}
+	if (bHasArbiter && !CombatArbiterComp->CanSprint())
 	{
 		return false;
 	}
@@ -347,6 +393,14 @@ bool USprintComponent::CanStartSprintingAfterDodge() const
 	if (!Controller || Controller->IsMoveInputIgnored() || (AbilitySystemComponent &&
 		(AbilitySystemComponent->IsExecutionLocked() ||
 		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking))))
+	{
+		return false;
+	}
+	if (bHasArbiter)
+	{
+		return true;
+	}
+	if (!StateMachine)
 	{
 		return false;
 	}

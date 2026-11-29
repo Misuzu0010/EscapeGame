@@ -4,29 +4,33 @@
 #include "AbilitySystemInterface.h"
 #include "AI/Enemies/EscapeMeleeEnemyCharacter.h"
 #include "AIController.h"
-#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/WeaponDefinition.h"
+#include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "GameFramework/Character.h"
 #include "Interfaces/EscapeCombatDamageable.h"
+#include "Interfaces/EscapeCombatWeaponProvider.h"
 
 UEscapeEnemyMeleeAbility::UEscapeEnemyMeleeAbility()
 {
-	AbilityTag = EscapeGameplayTags::Ability_Combat_EnemyMelee;
-	FGameplayTagContainer AssetTags;
-	AssetTags.AddTag(EscapeGameplayTags::Ability_Combat_EnemyMelee);
-	SetAssetTags(AssetTags);
+	InitializeEscapeAbilityTags(EscapeGameplayTags::Ability_Combat_EnemyMelee);
 	ActivationOwnedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Attacking);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
+}
+
+void UEscapeEnemyMeleeAbility::GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const
+{
+	AddPreloadMontagePath(OutPaths, AttackMontage);
 }
 
 AActor* UEscapeEnemyMeleeAbility::GetValidAttackTarget(AActor* Avatar) const
@@ -66,52 +70,72 @@ bool UEscapeEnemyMeleeAbility::CanActivateAbility(const FGameplayAbilitySpecHand
 	{
 		return false;
 	}
-	const AEscapeMeleeEnemyCharacter* Enemy = ActorInfo ? Cast<AEscapeMeleeEnemyCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
-	return Enemy && Enemy->CanRunCombatActions() && !AttackMontage.IsNull() && Enemy->AttackRuntimeComp &&
-		Enemy->MeleeWeaponDefinition && Enemy->MeleeWeaponMesh && Enemy->MeleeWeaponMesh->GetStaticMesh() &&
-		GetValidAttackTarget(ActorInfo->AvatarActor.Get());
+	AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	const IEscapeCombatWeaponProvider* WeaponProvider = GetEscapeWeaponProvider(ActorInfo);
+	if (!Avatar || !WeaponProvider || AttackMontage.IsNull() ||
+		!WeaponProvider->GetCombatAttackRuntimeComponent() || !WeaponProvider->GetCombatWeaponDefinition())
+	{
+		return false;
+	}
+	UMeshComponent* WeaponMesh = WeaponProvider->GetCombatWeaponMesh();
+	const UStaticMeshComponent* StaticWeaponMesh = Cast<UStaticMeshComponent>(WeaponMesh);
+	if (!IsValid(WeaponMesh) || (StaticWeaponMesh && !StaticWeaponMesh->GetStaticMesh()))
+	{
+		return false;
+	}
+	if (const AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(Avatar);
+		Enemy && !Enemy->CanRunCombatActions())
+	{
+		return false;
+	}
+	return GetValidAttackTarget(Avatar) != nullptr;
 }
 
 void UEscapeEnemyMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 	const FGameplayEventData* TriggerEventData)
 {
-	bEndingAttack = false;
 	DetectionMontageInstanceId = INDEX_NONE;
-	AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(GetEscapeAvatarActor());
+	ACharacter* AvatarCharacter = Cast<ACharacter>(GetEscapeAvatarActor());
+	const IEscapeCombatWeaponProvider* WeaponProvider = GetEscapeWeaponProvider();
 	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
-	UAnimMontage* Montage = AttackMontage.LoadSynchronous();
-	AActor* Target = Enemy ? GetValidAttackTarget(Enemy) : nullptr;
-	if (!Enemy || !Enemy->CanRunCombatActions() || !ASC || !Montage || !Target || !Enemy->AttackRuntimeComp ||
-		!Enemy->MeleeWeaponDefinition || !Enemy->MeleeWeaponMesh || !Enemy->MeleeWeaponMesh->GetStaticMesh())
+	UAnimMontage* Montage = ResolvePreloadedMontage(AttackMontage);
+	AActor* Target = AvatarCharacter ? GetValidAttackTarget(AvatarCharacter) : nullptr;
+	const UWeaponDefinition* WeaponDef = WeaponProvider ? WeaponProvider->GetCombatWeaponDefinition() : nullptr;
+	UMeshComponent* WeaponMesh = WeaponProvider ? WeaponProvider->GetCombatWeaponMesh() : nullptr;
+	const UStaticMeshComponent* StaticWeaponMesh = Cast<UStaticMeshComponent>(WeaponMesh);
+	UEscapeAttackRuntimeComponent* Runtime = WeaponProvider ? WeaponProvider->GetCombatAttackRuntimeComponent() : nullptr;
+	const AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(AvatarCharacter);
+	if (!AvatarCharacter || (Enemy && !Enemy->CanRunCombatActions()) || !ASC || !Montage || !Target ||
+		!Runtime || !WeaponDef || !IsValid(WeaponMesh) || (StaticWeaponMesh && !StaticWeaponMesh->GetStaticMesh()))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("小怪攻击启动失败：角色、武器、目标或 Montage 未就绪。"));
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	if (AAIController* Controller = Cast<AAIController>(Enemy->GetController()))
+	if (AAIController* Controller = Cast<AAIController>(AvatarCharacter->GetController()))
 	{
 		Controller->StopMovement();
 	}
 	// 停止寻路可同步触发树分支取消，不能在已经结束的 Ability 上继续创建攻击。
-	if (!IsActive() || bEndingAttack)
+	if (!IsActive() || IsEndingEscapeAbility())
 	{
 		return;
 	}
 
 	FEscapeAttackContext Context;
-	Context.Attacker = Enemy;
-	Context.DamageCauser = Enemy;
+	Context.Attacker = AvatarCharacter;
+	Context.DamageCauser = AvatarCharacter;
 	Context.SourceASC = ASC;
 	Context.ActionTag = AbilityTag;
 	Context.IncomingAttackTag = EscapeGameplayTags::Ability_Combat_EnemyMelee;
-	Context.DamageTypeTag = Enemy->MeleeWeaponDefinition->DamageTypeTag;
+	Context.DamageTypeTag = WeaponDef->DamageTypeTag;
 	Context.DamageMultiplier = DamageMultiplier;
 	Context.PostureDamage = PostureDamage;
 	// 一次出手锁定行为树提交的目标，挥刀过程中不会因换目标扩大伤害范围。
 	Context.bRestrictToTarget = true;
 	Context.RestrictedTarget = Target;
-	AttackHandle = Enemy->AttackRuntimeComp->CreateAttack(Context, 0);
+	AttackHandle = Runtime->CreateAttack(Context, 0);
 	if (!AttackHandle.IsValid())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("小怪攻击启动失败：攻击实例创建失败。"));
@@ -121,8 +145,7 @@ void UEscapeEnemyMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
 	ActiveMontage = Montage;
 	ASC->OnMeleeDetectionWindowBegin.AddDynamic(this, &UEscapeEnemyMeleeAbility::HandleDetectionBegin);
 	ASC->OnMeleeDetectionWindowEnd.AddDynamic(this, &UEscapeEnemyMeleeAbility::HandleDetectionEnd);
-	MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-		this, NAME_None, Montage, FMath::Max(0.1f, PlayRate), NAME_None, true, 1.f, 0.f, true);
+	MontageTask = CreateAbilityMontageTask(Montage, FMath::Max(0.1f, PlayRate), NAME_None, true, 1.f, 0.f, true);
 	if (!MontageTask)
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -132,70 +155,41 @@ void UEscapeEnemyMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
 	MontageTask->OnInterrupted.AddDynamic(this, &UEscapeEnemyMeleeAbility::HandleMontageInterrupted);
 	MontageTask->OnCancelled.AddDynamic(this, &UEscapeEnemyMeleeAbility::HandleMontageInterrupted);
 	MontageTask->ReadyForActivation();
+	if (IsActive() && !IsEndingEscapeAbility())
+	{
+		NotifyArbiterAbilityActivated(EMasterCombatState::Attacking);
+	}
 }
 
-void UEscapeEnemyMeleeAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
+void UEscapeEnemyMeleeAbility::OnEscapeAbilityEnd(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility, bool bWasCancelled)
 {
-	if (ScopeLockCount > 0)
-	{
-		Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-		return;
-	}
-	if (bEndingAttack)
-	{
-		return;
-	}
-	bEndingAttack = true;
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
 		ASC->OnMeleeDetectionWindowBegin.RemoveDynamic(this, &UEscapeEnemyMeleeAbility::HandleDetectionBegin);
 		ASC->OnMeleeDetectionWindowEnd.RemoveDynamic(this, &UEscapeEnemyMeleeAbility::HandleDetectionEnd);
 	}
-	if (AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(GetEscapeAvatarActor()))
-	{
-		if (Enemy->AttackRuntimeComp && AttackHandle.IsValid())
-		{
-			Enemy->AttackRuntimeComp->EndAttack(AttackHandle);
-		}
-	}
-	AttackHandle = FEscapeAttackHandle();
+	EndWeaponAttack(AttackHandle);
 	DetectionMontageInstanceId = INDEX_NONE;
-	if (MontageTask)
-	{
-		MontageTask->OnCompleted.RemoveDynamic(this, &UEscapeEnemyMeleeAbility::HandleMontageCompleted);
-		MontageTask->OnInterrupted.RemoveDynamic(this, &UEscapeEnemyMeleeAbility::HandleMontageInterrupted);
-		MontageTask->OnCancelled.RemoveDynamic(this, &UEscapeEnemyMeleeAbility::HandleMontageInterrupted);
-		MontageTask->TaskOwnerEnded();
-		MontageTask = nullptr;
-	}
+	StopAbilityMontageTask(MontageTask);
 	ActiveMontage = nullptr;
-	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
 void UEscapeEnemyMeleeAbility::HandleDetectionBegin(USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(GetEscapeAvatarActor());
-	UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent();
-	if (!IsActive() || bEndingAttack || !Enemy || !Enemy->CanRunCombatActions() || !ASC ||
-		!Enemy->AttackRuntimeComp || !IsValid(SourceMesh) || SourceMesh != Enemy->GetMesh() ||
-		Animation != ActiveMontage.Get() || MontageInstanceId == INDEX_NONE ||
-		ASC->GetAnimatingAbility() != this || ASC->GetCurrentMontage() != ActiveMontage.Get())
+	if (DetectionMontageInstanceId != INDEX_NONE ||
+		!ValidateActiveMontageDetectionWindow(SourceMesh, Animation, ActiveMontage.Get(), MontageInstanceId))
 	{
 		return;
 	}
-	const UAnimInstance* AnimInstance = SourceMesh->GetAnimInstance();
-	const FAnimMontageInstance* Instance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(ActiveMontage.Get()) : nullptr;
-	if (!Instance || Instance->GetInstanceID() != MontageInstanceId || DetectionMontageInstanceId != INDEX_NONE)
+	if (const AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(GetEscapeAvatarActor());
+		Enemy && !Enemy->CanRunCombatActions())
 	{
 		return;
 	}
-	const UWeaponDefinition* Weapon = Enemy->MeleeWeaponDefinition;
-	if (Weapon && Enemy->AttackRuntimeComp->BeginMeleeWeaponDetection(AttackHandle, Enemy->MeleeWeaponMesh,
-		Weapon->TraceStartSocketName, Weapon->TraceEndSocketName, Weapon->TraceRadius,
-		Weapon->TraceMaxSampleSpacing, Weapon->TraceSoftQueryBudget))
+	if (BeginWeaponMeleeDetection(AttackHandle))
 	{
 		DetectionMontageInstanceId = MontageInstanceId;
 	}
@@ -204,22 +198,19 @@ void UEscapeEnemyMeleeAbility::HandleDetectionBegin(USkeletalMeshComponent* Sour
 void UEscapeEnemyMeleeAbility::HandleDetectionEnd(USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
-	AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(GetEscapeAvatarActor());
-	if (!Enemy || SourceMesh != Enemy->GetMesh() || Animation != ActiveMontage.Get() ||
+	const ACharacter* AvatarCharacter = Cast<ACharacter>(GetEscapeAvatarActor());
+	if (!AvatarCharacter || SourceMesh != AvatarCharacter->GetMesh() || Animation != ActiveMontage.Get() ||
 		MontageInstanceId == INDEX_NONE || MontageInstanceId != DetectionMontageInstanceId)
 	{
 		return;
 	}
 	DetectionMontageInstanceId = INDEX_NONE;
-	if (Enemy->AttackRuntimeComp)
-	{
-		Enemy->AttackRuntimeComp->EndDetection(AttackHandle);
-	}
+	EndWeaponMeleeDetection(AttackHandle);
 }
 
 void UEscapeEnemyMeleeAbility::HandleMontageCompleted()
 {
-	if (IsActive() && !bEndingAttack && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 	}
@@ -227,7 +218,7 @@ void UEscapeEnemyMeleeAbility::HandleMontageCompleted()
 
 void UEscapeEnemyMeleeAbility::HandleMontageInterrupted()
 {
-	if (IsActive() && !bEndingAttack && CurrentActorInfo)
+	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
 	{
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
 	}

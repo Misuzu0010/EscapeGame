@@ -4,7 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "CombatTargetingComponent.generated.h"
 
-class AAICharacter_1;
+class AActor;
 class APlayerController;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCombatTargetChanged, AActor*, NewTarget);
@@ -75,23 +75,23 @@ private:
 	/** 不依赖视口的既有重击契约测试直接布置目标，不向运行时代码开放设置权限。 */
 	friend class FEscapeGASEnemyContractTest;
 
-	/** 从当前本地玩家画面内选取优先级最高的可见敌人。 */
-	AAICharacter_1* FindBestInitialTarget() const;
-	/** 在玩家周围查询 Pawn 碰撞并按敌人去重，不遍历全场景。 */
-	TSet<AAICharacter_1*> GatherValidTargets() const;
-	/** 获取当前以所属角色为第三人称视点的本地控制器。 */
+	/** 从当前本地玩家画面内选取优先级最高的可见可锁定目标。 */
+	AActor* FindBestInitialTarget() const;
+	/** 在持有者周围查询 Pawn 碰撞并按可锁定目标去重，不遍历全场景。 */
+	TSet<AActor*> GatherValidTargets() const;
+	/** 获取当前以所属 Pawn 为第三人称视点的本地控制器。 */
 	const APlayerController* GetViewingPlayer() const;
-	/** 校验敌人的可锁定配置、存活标签和锁定距离。 */
-	bool IsValidTarget(const AAICharacter_1* Candidate) const;
-	/** 从实际镜头向锁定点检测遮挡，忽略玩家和被检查的敌人本身。 */
-	bool IsTargetOccluded(const AAICharacter_1* Candidate, const FVector& ViewLocation, const FVector& LockPoint) const;
+	/** 通过 IEscapeCombatTargetable 与 IAbilitySystemInterface 校验目标可锁定性、存活与距离。 */
+	bool IsValidTarget(const AActor* Candidate) const;
+	/** 从实际镜头向锁定点检测遮挡，忽略持有者和被检查的目标本身。 */
+	bool IsTargetOccluded(const AActor* Candidate, const FVector& ViewLocation, const FVector& LockPoint) const;
 	/** 周期检查当前目标的存活、距离与持续遮挡状态。 */
 	void ValidateCurrentTarget();
 	/** 更新锁定目标、记录调试事件并广播变化。 */
-	void SetCurrentTarget(AAICharacter_1* NewTarget);
+	void SetCurrentTarget(AActor* NewTarget);
 
-	/** 当前锁定目标的弱引用；不会延长敌人生命周期。 */
-	TWeakObjectPtr<AAICharacter_1> CurrentTarget;
+	/** 当前锁定目标的弱引用；面向领域接口而不绑定具体敌人类。 */
+	TWeakObjectPtr<AActor> CurrentTarget;
 
 	/** 最近一次锁定校验的可见性，区分隐藏标记和真正解锁。 */
 	bool bCurrentTargetVisible = false;

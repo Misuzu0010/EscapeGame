@@ -131,9 +131,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCombatLockMarkerWidget> CombatLockMarker;
 
-	/** 切换 Pawn 时解绑旧组件，并监听新角色的锁定变化与 FSM 被动中断事件。 */
+	/** 切换 Pawn 时统一协调控制器侧仲裁器委托绑定与相机锁定绑定。 */
 	UFUNCTION()
 	void HandleCombatLockPawnChanged(APawn* PreviousPawn, APawn* NewPawn);
+
+	/** 相机锁定边界：只负责绑定/解绑新旧 Pawn 的 CombatTargetingComponent 与锁定标记。 */
+	void BindCombatLockForPawn(APawn* PreviousPawn, APawn* NewPawn);
 
 	/** 被动受击或死亡抢占时关闭阻塞菜单与非强制对话，交还操作权。 */
 	UFUNCTION()

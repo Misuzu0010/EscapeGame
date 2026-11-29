@@ -1,58 +1,38 @@
 #include "Combat/Animation/ANS_ComboWindow.h"
 
-#include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimMontage.h"
-#include "Combat/FSM/CombatWindowComponent.h"
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
-#include "Components/SkeletalMeshComponent.h"
+#include "Combat/Animation/CombatAnimNotifyHelpers.h"
 #include "Core/EscapeGameplayTags.h"
 
 namespace
 {
-	/** 普通通知保留队列中的 Montage 实例上下文，优先走 CombatWindowComponent 心跳托管。 */
-	void DispatchComboWindow(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
-		const FAnimNotifyEventReference& EventReference, bool bBeginOrPulse, bool bIsBegin)
+	void DispatchComboWindow(
+		USkeletalMeshComponent* MeshComp,
+		UAnimSequenceBase* Animation,
+		int32 MontageInstanceId,
+		bool bBeginOrPulse,
+		bool bIsBegin)
 	{
-		const UE::Anim::FAnimNotifyMontageInstanceContext* Context =
-			EventReference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
-		if (!IsValid(MeshComp) || !IsValid(MeshComp->GetOwner()) || !Cast<UAnimMontage>(Animation) ||
-			!Context || Context->MontageInstanceID == INDEX_NONE)
+		if (!Cast<UAnimMontage>(Animation) || MontageInstanceId == INDEX_NONE)
 		{
 			return;
 		}
 
-		AActor* Owner = MeshComp->GetOwner();
-		if (UCombatWindowComponent* WindowComp = Owner->FindComponentByClass<UCombatWindowComponent>())
-		{
-			if (bBeginOrPulse)
+		EscapeCombatAnimNotifyHelpers::DispatchCombatWindowPulse(
+			MeshComp,
+			Animation,
+			MontageInstanceId,
+			EscapeGameplayTags::Window_Combat_Combo,
+			bBeginOrPulse,
+			bIsBegin,
+			[MeshComp, Animation, MontageInstanceId](UEscapeAbilitySystemComponent& ASC)
 			{
-				WindowComp->PulseWindow(
-					EscapeGameplayTags::Window_Combat_Combo,
-					Context->MontageInstanceID,
-					MeshComp,
-					Animation);
-			}
-			else
+				ASC.NotifyComboWindowBegin(MeshComp, Animation, MontageInstanceId);
+			},
+			[MeshComp, Animation, MontageInstanceId](UEscapeAbilitySystemComponent& ASC)
 			{
-				WindowComp->EndWindowExplicit(
-					EscapeGameplayTags::Window_Combat_Combo,
-					Context->MontageInstanceID);
-			}
-			return;
-		}
-
-		if (UEscapeAbilitySystemComponent* ASC =
-			Owner->FindComponentByClass<UEscapeAbilitySystemComponent>())
-		{
-			if (bIsBegin)
-			{
-				ASC->NotifyComboWindowBegin(MeshComp, Animation, Context->MontageInstanceID);
-			}
-			else if (!bBeginOrPulse)
-			{
-				ASC->NotifyComboWindowEnd(MeshComp, Animation, Context->MontageInstanceID);
-			}
-		}
+				ASC.NotifyComboWindowEnd(MeshComp, Animation, MontageInstanceId);
+			});
 	}
 }
 
@@ -65,19 +45,52 @@ UANS_ComboWindow::UANS_ComboWindow()
 void UANS_ComboWindow::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
-	DispatchComboWindow(MeshComp, Animation, EventReference, true, true);
+	DispatchComboWindow(
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), true, true);
 }
 
 void UANS_ComboWindow::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
-	DispatchComboWindow(MeshComp, Animation, EventReference, true, false);
+	DispatchComboWindow(
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), true, false);
 }
 
 void UANS_ComboWindow::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 	const FAnimNotifyEventReference& EventReference)
 {
-	DispatchComboWindow(MeshComp, Animation, EventReference, false, false);
+	DispatchComboWindow(
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), false, false);
+}
+
+void UANS_ComboWindow::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	DispatchComboWindow(
+		BranchingPointPayload.SkelMeshComponent,
+		BranchingPointPayload.SequenceAsset,
+		BranchingPointPayload.MontageInstanceID,
+		true,
+		true);
+}
+
+void UANS_ComboWindow::BranchingPointNotifyTick(FBranchingPointNotifyPayload& BranchingPointPayload, float FrameDeltaTime)
+{
+	DispatchComboWindow(
+		BranchingPointPayload.SkelMeshComponent,
+		BranchingPointPayload.SequenceAsset,
+		BranchingPointPayload.MontageInstanceID,
+		true,
+		false);
+}
+
+void UANS_ComboWindow::BranchingPointNotifyEnd(FBranchingPointNotifyPayload& BranchingPointPayload)
+{
+	DispatchComboWindow(
+		BranchingPointPayload.SkelMeshComponent,
+		BranchingPointPayload.SequenceAsset,
+		BranchingPointPayload.MontageInstanceID,
+		false,
+		false);
 }
 
 FString UANS_ComboWindow::GetNotifyName_Implementation() const

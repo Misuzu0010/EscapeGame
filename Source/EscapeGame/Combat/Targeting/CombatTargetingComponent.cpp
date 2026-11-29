@@ -1,18 +1,31 @@
 #include "Combat/Targeting/CombatTargetingComponent.h"
 
-#include "AI/AICharacter_1.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemInterface.h"
 #include "Camera/CombatLockView.h"
-#include "Character/EscapeGameCharacter.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
-#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/Targeting/CombatTargetingMath.h"
 #include "Core/EscapeGameplayTags.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Interfaces/EscapeCombatTargetable.h"
 #include "TimerManager.h"
+
+namespace
+{
+	FVector ResolveTargetLockWorldLocation(const AActor* Candidate)
+	{
+		if (const IEscapeCombatTargetable* Targetable = Cast<const IEscapeCombatTargetable>(Candidate))
+		{
+			return Targetable->GetCombatLockWorldLocation();
+		}
+		return Candidate ? Candidate->GetActorLocation() : FVector::ZeroVector;
+	}
+}
 
 UCombatTargetingComponent::UCombatTargetingComponent()
 {
@@ -32,9 +45,9 @@ AActor* UCombatTargetingComponent::GetCurrentTarget() const
 
 bool UCombatTargetingComponent::GetCurrentLockPoint(FVector& OutWorldPoint) const
 {
-	if (const AAICharacter_1* Target = CurrentTarget.Get())
+	if (const AActor* Target = CurrentTarget.Get())
 	{
-		OutWorldPoint = Target->GetCombatLockPoint();
+		OutWorldPoint = ResolveTargetLockWorldLocation(Target);
 		return true;
 	}
 	return false;
@@ -66,21 +79,23 @@ void UCombatTargetingComponent::CycleTarget(float Direction)
 
 	const APlayerController* Player = GetViewingPlayer();
 	FCombatLockView View;
-	if (!Player || !View.Capture(*Player) || FMath::IsNearlyZero(Direction))
+	const AActor* OwnerActor = GetOwner();
+	const AActor* ActiveTarget = CurrentTarget.Get();
+	if (!Player || !OwnerActor || !ActiveTarget || !View.Capture(*Player) || FMath::IsNearlyZero(Direction))
 	{
 		return;
 	}
 
 	// 保留原有的角色相对左右方向与夹角优先级；第一版不绑定鼠标切换输入。
-	const FVector OwnerLocation = GetOwner()->GetActorLocation();
-	const FVector Forward = (CurrentTarget->GetActorLocation() - OwnerLocation).GetSafeNormal2D();
+	const FVector OwnerLocation = OwnerActor->GetActorLocation();
+	const FVector Forward = (ActiveTarget->GetActorLocation() - OwnerLocation).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const float Sign = FMath::Sign(Direction);
-	AAICharacter_1* BestTarget = nullptr;
+	AActor* BestTarget = nullptr;
 	double BestScore = TNumericLimits<double>::Max();
-	for (AAICharacter_1* Candidate : GatherValidTargets())
+	for (AActor* Candidate : GatherValidTargets())
 	{
-		if (Candidate == CurrentTarget.Get())
+		if (Candidate == ActiveTarget)
 		{
 			continue;
 		}
@@ -92,7 +107,7 @@ void UCombatTargetingComponent::CycleTarget(float Direction)
 			continue;
 		}
 
-		const FVector LockPoint = Candidate->GetCombatLockPoint();
+		const FVector LockPoint = ResolveTargetLockWorldLocation(Candidate);
 		FVector2D Pixel;
 		if (View.ProjectVisiblePoint(LockPoint, Pixel) && !IsTargetOccluded(Candidate, View.Origin, LockPoint))
 		{
@@ -122,24 +137,25 @@ FVector UCombatTargetingComponent::GetTargetRelativeDirection(const FVector& Wor
 	return FVector(FVector::DotProduct(Direction, ToTarget), FVector::DotProduct(Direction, Right), 0.f);
 }
 
-AAICharacter_1* UCombatTargetingComponent::FindBestInitialTarget() const
+AActor* UCombatTargetingComponent::FindBestInitialTarget() const
 {
 	const APlayerController* Player = GetViewingPlayer();
+	const AActor* OwnerActor = GetOwner();
 	FCombatLockView View;
-	if (!Player || !View.Capture(*Player))
+	if (!Player || !OwnerActor || !View.Capture(*Player))
 	{
 		return nullptr;
 	}
 
-	const FVector OwnerLocation = GetOwner()->GetActorLocation();
+	const FVector OwnerLocation = OwnerActor->GetActorLocation();
 	const FVector2D ScreenCenter = (FVector2D(View.ViewRect.Min) + FVector2D(View.ViewRect.Max)) * 0.5;
 	const double BandWidth = View.ViewRect.Height() * FMath::Clamp(ScreenCenterBandFraction, 0.001f, 0.25f);
-	AAICharacter_1* BestTarget = nullptr;
+	AActor* BestTarget = nullptr;
 	int32 BestBand = TNumericLimits<int32>::Max();
 	double BestPlayerDistanceSq = TNumericLimits<double>::Max();
-	for (AAICharacter_1* Candidate : GatherValidTargets())
+	for (AActor* Candidate : GatherValidTargets())
 	{
-		const FVector LockPoint = Candidate->GetCombatLockPoint();
+		const FVector LockPoint = ResolveTargetLockWorldLocation(Candidate);
 		FVector2D Pixel;
 		if (!View.ProjectVisiblePoint(LockPoint, Pixel))
 		{
@@ -154,7 +170,7 @@ AAICharacter_1* UCombatTargetingComponent::FindBestInitialTarget() const
 			continue;
 		}
 
-		// 只有能胜过当前最优候选的敌人才需要射线，不给所有候选排序。
+		// 只有能胜过当前最优候选的目标才需要可见性射线，不给所有候选排序。
 		if (!IsTargetOccluded(Candidate, View.Origin, LockPoint))
 		{
 			BestTarget = Candidate;
@@ -165,9 +181,9 @@ AAICharacter_1* UCombatTargetingComponent::FindBestInitialTarget() const
 	return BestTarget;
 }
 
-TSet<AAICharacter_1*> UCombatTargetingComponent::GatherValidTargets() const
+TSet<AActor*> UCombatTargetingComponent::GatherValidTargets() const
 {
-	TSet<AAICharacter_1*> Targets;
+	TSet<AActor*> Targets;
 	const UWorld* World = GetWorld();
 	const AActor* OwnerActor = GetOwner();
 	if (!World || !OwnerActor || MaxLockDistance <= 0.f)
@@ -181,10 +197,10 @@ TSet<AAICharacter_1*> UCombatTargetingComponent::GatherValidTargets() const
 		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(MaxLockDistance), Params);
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		AAICharacter_1* Enemy = Cast<AAICharacter_1>(Overlap.GetActor());
-		if (!Targets.Contains(Enemy) && IsValidTarget(Enemy))
+		AActor* Candidate = Overlap.GetActor();
+		if (Candidate && !Targets.Contains(Candidate) && IsValidTarget(Candidate))
 		{
-			Targets.Add(Enemy);
+			Targets.Add(Candidate);
 		}
 	}
 	return Targets;
@@ -192,29 +208,32 @@ TSet<AAICharacter_1*> UCombatTargetingComponent::GatherValidTargets() const
 
 const APlayerController* UCombatTargetingComponent::GetViewingPlayer() const
 {
-	const AEscapeGameCharacter* Character = Cast<AEscapeGameCharacter>(GetOwner());
-	const APlayerController* Player = Character ? Cast<APlayerController>(Character->GetController()) : nullptr;
-	return Player && Player->IsLocalPlayerController() && Player->GetPawn() == Character &&
-		Player->GetViewTarget() == Character ? Player : nullptr;
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APlayerController* Player = OwnerPawn ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+	return Player && Player->IsLocalPlayerController() && Player->GetPawn() == OwnerPawn &&
+		Player->GetViewTarget() == OwnerPawn ? Player : nullptr;
 }
 
-bool UCombatTargetingComponent::IsValidTarget(const AAICharacter_1* Candidate) const
+bool UCombatTargetingComponent::IsValidTarget(const AActor* Candidate) const
 {
 	const AActor* OwnerActor = GetOwner();
-	if (!OwnerActor || !IsValid(Candidate) || !Candidate->bCanBeCombatLocked)
+	const IEscapeCombatTargetable* Targetable = Cast<const IEscapeCombatTargetable>(Candidate);
+	if (!OwnerActor || !IsValid(Candidate) || Candidate == OwnerActor ||
+		!Targetable || !Targetable->CanBeCombatTargeted())
 	{
 		return false;
 	}
 
-	const UEscapeAbilitySystemComponent* ASC = Candidate->GetEscapeAbilitySystemComponent();
-	const UEscapeAttributeSet* Attributes = Candidate->GetAbilityAttributeSet();
+	const IAbilitySystemInterface* AbilityInterface = Cast<const IAbilitySystemInterface>(Candidate);
+	const UAbilitySystemComponent* ASC = AbilityInterface ? AbilityInterface->GetAbilitySystemComponent() : nullptr;
+	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
 	return ASC && Attributes && Attributes->GetHealth() > 0.f &&
 		!ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) &&
 		EscapeCombatTargetingMath::IsWithinMaxDistanceSquared(
 			FVector::DistSquared(Candidate->GetActorLocation(), OwnerActor->GetActorLocation()), MaxLockDistance);
 }
 
-bool UCombatTargetingComponent::IsTargetOccluded(const AAICharacter_1* Candidate,
+bool UCombatTargetingComponent::IsTargetOccluded(const AActor* Candidate,
 	const FVector& ViewLocation, const FVector& LockPoint) const
 {
 	const UWorld* World = GetWorld();
@@ -230,7 +249,7 @@ bool UCombatTargetingComponent::IsTargetOccluded(const AAICharacter_1* Candidate
 
 void UCombatTargetingComponent::ValidateCurrentTarget()
 {
-	const AAICharacter_1* Target = CurrentTarget.Get();
+	const AActor* Target = CurrentTarget.Get();
 	const APlayerController* Player = GetViewingPlayer();
 	const UWorld* World = GetWorld();
 	if (!Player || !World || !IsValidTarget(Target))
@@ -243,7 +262,7 @@ void UCombatTargetingComponent::ValidateCurrentTarget()
 	FRotator ViewRotation;
 	Player->GetPlayerViewPoint(ViewLocation, ViewRotation);
 	const double Now = World->GetTimeSeconds();
-	bCurrentTargetVisible = !IsTargetOccluded(Target, ViewLocation, Target->GetCombatLockPoint());
+	bCurrentTargetVisible = !IsTargetOccluded(Target, ViewLocation, ResolveTargetLockWorldLocation(Target));
 	if (bCurrentTargetVisible)
 	{
 		LastVisibleTime = Now;
@@ -254,9 +273,9 @@ void UCombatTargetingComponent::ValidateCurrentTarget()
 	}
 }
 
-void UCombatTargetingComponent::SetCurrentTarget(AAICharacter_1* NewTarget)
+void UCombatTargetingComponent::SetCurrentTarget(AActor* NewTarget)
 {
-	// 敌人被销毁后 Get() 会变为 nullptr，但仍要清理计时器并通知 HUD 解锁。
+	// 目标被销毁后 Get() 会变为 nullptr，但仍要清理计时器并通知 HUD 解锁。
 	if (NewTarget ? CurrentTarget.Get() == NewTarget : CurrentTarget.IsExplicitlyNull())
 	{
 		return;
@@ -278,14 +297,17 @@ void UCombatTargetingComponent::SetCurrentTarget(AAICharacter_1* NewTarget)
 			Timers.ClearTimer(ValidationTimerHandle);
 		}
 
+#if !UE_BUILD_SHIPPING
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
 		{
 			DebugSubsystem->RecordCombatEvent(TEXT("TargetChanged"), GetOwner(), NewTarget);
-			if (DebugSubsystem->bDrawTargeting && NewTarget)
+			if (DebugSubsystem->bDrawTargeting && NewTarget && GetOwner())
 			{
-				DrawDebugLine(World, GetOwner()->GetActorLocation(), NewTarget->GetCombatLockPoint(), FColor::Green, false, 0.2f, 0, 2.f);
+				DrawDebugLine(World, GetOwner()->GetActorLocation(), ResolveTargetLockWorldLocation(NewTarget),
+					FColor::Green, false, 0.2f, 0, 2.f);
 			}
 		}
+#endif
 	}
 	OnTargetChanged.Broadcast(NewTarget);
 }

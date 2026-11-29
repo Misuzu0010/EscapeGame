@@ -150,6 +150,22 @@ public:
 	/** 由 UStateMachineComponent 在受击/眩晕/倒地起身完毕后通知归还中立控制权。 */
 	void ExitPassiveReactionState(EMasterCombatState ExpectedLeavingState);
 
+	/** 使目标角色在挂起处决双人锁前进入高优先级受控执行态（Execution 优先级 3，覆盖倒地/眩晕/普通受击）。 */
+	bool EnterExecutionVictimState(AActor* InstigatorActor);
+
+	/** 立即执行一次被动栈评估（用于处决释锁等场景立刻兑现 State.Lock.DeathDeferred）。 */
+	void EvaluatePendingPassiveTransitions();
+
+	/** 预检目标 Tag 对应的战斗能力是否已授予且满足自身资源/目标/非同层可取消动作硬前置（不提前打断当前动作）。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
+	bool CanActivateCombatAbilityByTag(const FGameplayTag& AbilityTag) const;
+
+	/** 查询仲裁器当前是否正处于两阶段原子切招的预检作用域。 */
+	bool IsEvaluatingTransitionPrecheck() const { return bEvaluatingTransitionPrecheck; }
+
+	/** 导出两阶段预检期间允许临时忽略的同层可取消主动动作标签与阻止标签。 */
+	void GetPrecheckIgnoredTags(FGameplayTagContainer& OutIgnoredOwnedTags, FGameplayTagContainer& OutIgnoredBlockedAbilityTags) const;
+
 	/** 请求显式通过 Tag 触发一次 AI/Boss 或玩家能力（统一经由仲裁检查并同步主态）。 */
 	bool RequestCombatAbilityByTag(const FGameplayTag& AbilityTag, EMasterCombatState DesiredMasterState = EMasterCombatState::Attacking);
 
@@ -290,6 +306,21 @@ private:
 
 	/** 是否已向 ASC 添加 State.Master.* 初始标签。 */
 	bool bMasterTagInitialized = false;
+
+	/** 是否已完成宿主组件缓存；避免缺失可选组件时每帧重复扫描宿主组件列表。 */
+	bool bOwnerComponentsCached = false;
+
+	/** 是否正处于两阶段原子切招的预检作用域，用于让能力标签检查忽略待取消的同层动作标签。 */
+	mutable bool bEvaluatingTransitionPrecheck = false;
+
+	/** 是否正处于取消旧能力并激活新能力的原子切招过渡期，期间屏蔽旧能力结束回调触发伪 Idle 与清连段上下文。 */
+	bool bInAtomicAbilityTransition = false;
+
+	/** 原子切招期间正在尝试激活的目标能力标签，用于识别新能力在 ActivateAbility 内同步自取消。 */
+	FGameplayTag TransitionTargetAbilityTag;
+
+	/** 标记原子切招期间新激活的能力是否在其 ActivateAbility 内部即刻以取消状态结束。 */
+	bool bTransitionNewAbilityCancelled = false;
 
 	/** 中立状态下累计的未再次受击时长（用于自动归零连击脱出计数）。 */
 	float IdleSinceLastHitSeconds = 0.f;

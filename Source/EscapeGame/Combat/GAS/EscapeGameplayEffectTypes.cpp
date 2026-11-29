@@ -146,3 +146,16 @@ UEscapeHealthRecoveryEffect::UEscapeHealthRecoveryEffect()
 	RecoveryMagnitude.DataTag = EscapeGameplayTags::Data_SetByCaller_HealthRecovery;
 	RecoveryModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(RecoveryMagnitude);
 }
+
+UEscapeStaminaCostEffect::UEscapeStaminaCostEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Instant;
+
+	FGameplayModifierInfo& CostModifier = Modifiers.AddDefaulted_GetRef();
+	CostModifier.Attribute = UEscapeAttributeSet::GetStaminaAttribute();
+	CostModifier.ModifierOp = EGameplayModOp::Additive;
+
+	FSetByCallerFloat CostMagnitude;
+	CostMagnitude.DataTag = EscapeGameplayTags::Data_SetByCaller_StaminaCost;
+	CostModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(CostMagnitude);
+}

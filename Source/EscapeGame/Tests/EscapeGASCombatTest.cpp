@@ -1,5 +1,6 @@
 #include "Misc/AutomationTest.h"
 
+#include <limits>
 #include "AI/AICharacter_1.h"
 #include "AbilitySystemInterface.h"
 #include "Components/ActorComponent.h"
@@ -8,11 +9,13 @@
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/Abilities/EscapeDodgeAbility.h"
 #include "Combat/GAS/Abilities/EscapeParryAbility.h"
 #include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
+#include "Combat/GAS/Abilities/EscapeRollAbility.h"
 #include "Combat/GAS/Abilities/EscapeExecutionAbility.h"
 #include "Combat/Animation/AN_ExecutionHit.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
@@ -599,5 +602,225 @@ bool FEscapeCombatGameplayTagsContractTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("GameplayTag [%s] 必须有效。"), *Tag.ToString()), Tag.IsValid());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeGASRespawnAttributeInvariantTest,
+	"EscapeGame.GAS.RespawnAndSecondDeathInvariant",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeGASRespawnAttributeInvariantTest::RunTest(const FString& Parameters)
+{
+	if (!TestNotNull(TEXT("复活不变量测试需要 GEngine。"), GEngine))
+	{
+		return false;
+	}
+
+	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("复活不变量测试应能创建临时 World。"), TestWorld))
+	{
+		return false;
+	}
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	WorldContext.SetCurrentWorld(TestWorld);
+
+	AActor* TestAttacker = nullptr;
+	AAICharacter_1* TestVictim = nullptr;
+	bool bBegunPlay = false;
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestVictim))
+		{
+			TestVictim->Destroy();
+		}
+		if (IsValid(TestAttacker))
+		{
+			TestAttacker->Destroy();
+		}
+		if (bBegunPlay)
+		{
+			TestWorld->EndPlay(EEndPlayReason::Quit);
+		}
+		GEngine->DestroyWorldContext(TestWorld);
+		TestWorld->DestroyWorld(false);
+	};
+
+	const FURL WorldUrl;
+	TestWorld->InitializeActorsForPlay(WorldUrl);
+	TestWorld->BeginPlay();
+	bBegunPlay = true;
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	TestAttacker = TestWorld->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
+	TestVictim = TestWorld->SpawnActor<AAICharacter_1>(AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("攻击者夹具有效"), TestAttacker) ||
+		!TestNotNull(TEXT("受击者夹具有效"), TestVictim))
+	{
+		return false;
+	}
+
+	UEscapeAbilitySystemComponent* AttackerASC = NewObject<UEscapeAbilitySystemComponent>(TestAttacker, NAME_None, RF_Transient);
+	UEscapeAttributeSet* AttackerAttributes = NewObject<UEscapeAttributeSet>(TestAttacker, NAME_None, RF_Transient);
+	TestAttacker->AddOwnedComponent(AttackerASC);
+	AttackerASC->RegisterComponent();
+	AttackerASC->AddAttributeSetSubobject(AttackerAttributes);
+	AttackerASC->InitializeAbilityActorInfo(TestAttacker, TestAttacker);
+	AttackerAttributes->InitAttackPower(150.f);
+	AttackerAttributes->InitCriticalChance(0.f);
+	AttackerAttributes->InitCriticalDamage(150.f);
+
+	UEscapeAbilitySystemComponent* VictimASC = TestVictim->GetEscapeAbilitySystemComponent();
+	UEscapeAttributeSet* VictimAttributes = TestVictim->GetAbilityAttributeSet();
+	UCombatActionArbiterComponent* VictimArbiter = TestVictim->CombatArbiterComp;
+	if (!TestNotNull(TEXT("受击者 ASC 有效"), VictimASC) ||
+		!TestNotNull(TEXT("受击者 AttributeSet 有效"), VictimAttributes) ||
+		!TestNotNull(TEXT("受击者 Arbiter 有效"), VictimArbiter))
+	{
+		return false;
+	}
+
+	VictimAttributes->InitMaxHealth(100.f);
+	VictimAttributes->InitHealth(100.f);
+	VictimAttributes->InitMaxStamina(100.f);
+	VictimAttributes->InitStamina(100.f);
+	VictimAttributes->InitMaxPosture(50.f);
+	VictimAttributes->InitPosture(50.f);
+	VictimAttributes->InitDefense(0.f);
+
+	// 1. 首次击破架势并致死：应挂起 State.Status.Executable 且首次广播 OnDeathRequested 驱动进入 Dead。
+	TestTrue(TEXT("首次致命攻击 Effect 应成功应用。"),
+		AttackerASC->ApplyAttackEffectToTarget(VictimASC, 1.0f, 60.0f, 0.0f));
+	TestEqual(TEXT("首次受击后 Posture 应钳制归零。"), VictimAttributes->GetPosture(), 0.f);
+	TestTrue(TEXT("Posture 归零后必须自动同步 State.Status.Executable 标签。"),
+		VictimASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
+	TestEqual(TEXT("首次致死后 Health 应归零。"), VictimAttributes->GetHealth(), 0.f);
+	TestTrue(TEXT("首次致死后 AttributeSet 必须标记死亡广播已完成。"),
+		VictimAttributes->HasBroadcastDeathRequested());
+	TestEqual(TEXT("首次 OnDeathRequested 广播应驱动仲裁器进入 Dead 主态。"),
+		VictimArbiter->GetMasterState(), EMasterCombatState::Dead);
+
+	// 2. 模拟 ResetForRespawn 直接恢复满属性并复位状态机：PostAttributeChange 必须立刻清 Executable 与死亡广播锁。
+	VictimAttributes->SetHealth(VictimAttributes->GetMaxHealth());
+	VictimAttributes->SetStamina(VictimAttributes->GetMaxStamina());
+	VictimAttributes->SetPosture(VictimAttributes->GetMaxPosture());
+	VictimArbiter->ResetForRespawn();
+
+	TestEqual(TEXT("复活后 Health 应恢复至 MaxHealth。"), VictimAttributes->GetHealth(), 100.f);
+	TestEqual(TEXT("复活后 Posture 应恢复至 MaxPosture。"), VictimAttributes->GetPosture(), 50.f);
+	TestFalse(TEXT("ResetForRespawn 调 SetPosture 后必须立即清除 State.Status.Executable 标签。"),
+		VictimASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
+	TestFalse(TEXT("ResetForRespawn 调 SetHealth(>0) 后必须复位死亡广播锁。"),
+		VictimAttributes->HasBroadcastDeathRequested());
+	TestEqual(TEXT("ResetForRespawn 后主态应回归 Idle。"),
+		VictimArbiter->GetMasterState(), EMasterCombatState::Idle);
+
+	// 3. 二次致死验证：OnDeathRequested 必须再次正常广播并驱动仲裁器重新进入 Dead。
+	TestTrue(TEXT("二次致命攻击 Effect 应成功应用。"),
+		AttackerASC->ApplyAttackEffectToTarget(VictimASC, 1.0f, 0.0f, 0.0f));
+	TestEqual(TEXT("二次致死后 Health 应再次归零。"), VictimAttributes->GetHealth(), 0.f);
+	TestTrue(TEXT("二次致死后死亡广播锁应再次置位。"), VictimAttributes->HasBroadcastDeathRequested());
+	TestEqual(TEXT("二次致死 OnDeathRequested 必须正常广播并再次驱动仲裁器进入 Dead。"),
+		VictimArbiter->GetMasterState(), EMasterCombatState::Dead);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeGASInvincibleStaminaCostTest,
+	"EscapeGame.GAS.InvincibleStaminaConsumption",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeGASInvincibleStaminaCostTest::RunTest(const FString& Parameters)
+{
+	if (!TestNotNull(TEXT("无敌扣耐测试需要 GEngine。"), GEngine))
+	{
+		return false;
+	}
+
+	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("无敌扣耐测试应能创建临时 World。"), TestWorld))
+	{
+		return false;
+	}
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	WorldContext.SetCurrentWorld(TestWorld);
+
+	AActor* TestActor = nullptr;
+	bool bBegunPlay = false;
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestActor))
+		{
+			TestActor->Destroy();
+		}
+		if (bBegunPlay)
+		{
+			TestWorld->EndPlay(EEndPlayReason::Quit);
+		}
+		GEngine->DestroyWorldContext(TestWorld);
+		TestWorld->DestroyWorld(false);
+	};
+
+	const FURL WorldUrl;
+	TestWorld->InitializeActorsForPlay(WorldUrl);
+	TestWorld->BeginPlay();
+	bBegunPlay = true;
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	TestActor = TestWorld->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("测试夹具 Actor 有效"), TestActor))
+	{
+		return false;
+	}
+
+	UEscapeAbilitySystemComponent* ASC = NewObject<UEscapeAbilitySystemComponent>(TestActor, NAME_None, RF_Transient);
+	UEscapeAttributeSet* Attributes = NewObject<UEscapeAttributeSet>(TestActor, NAME_None, RF_Transient);
+	TestActor->AddOwnedComponent(ASC);
+	ASC->RegisterComponent();
+	ASC->AddAttributeSetSubobject(Attributes);
+	ASC->InitializeAbilityActorInfo(TestActor, TestActor);
+
+	Attributes->InitMaxHealth(100.f);
+	Attributes->InitHealth(100.f);
+	Attributes->InitMaxStamina(100.f);
+	Attributes->InitStamina(80.f);
+	Attributes->InitMaxPosture(100.f);
+	Attributes->InitPosture(100.f);
+	Attributes->InitAttackPower(40.f);
+	Attributes->InitDefense(0.f);
+	Attributes->InitCriticalChance(0.f);
+	Attributes->InitCriticalDamage(150.f);
+
+	// 1. 挂起 State.Status.Invincible：验证攻击伤害与架势伤害仍严格被无敌标签拦截。
+	ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+	ASC->ApplyAttackEffectToTarget(ASC, 1.0f, 30.f, 0.f);
+	TestEqual(TEXT("无敌状态下攻击 Effect 不得扣除 Health。"), Attributes->GetHealth(), 100.f);
+	TestEqual(TEXT("无敌状态下攻击 Effect 不得扣除 Posture。"), Attributes->GetPosture(), 100.f);
+
+	// 2. 独立 UEscapeStaminaCostEffect 管线：在 State.Status.Invincible 下必须准确扣减耐力。
+	TestTrue(TEXT("无敌帧内 ConsumeStamina(15) 必须返回 true。"), ASC->ConsumeStamina(15.f));
+	TestTrue(TEXT("无敌帧内耐力必须准确从 80 扣至 65。"),
+		FMath::IsNearlyEqual(Attributes->GetStamina(), 65.f, KINDA_SMALL_NUMBER));
+
+	TestTrue(TEXT("连续第二次 ConsumeStamina(20) 必须返回 true。"), ASC->ConsumeStamina(20.f));
+	TestTrue(TEXT("连续扣耐后耐力必须准确扣至 45。"),
+		FMath::IsNearlyEqual(Attributes->GetStamina(), 45.f, KINDA_SMALL_NUMBER));
+
+	// 3. 边界参数校验与 Roll 正交状态标签校验。
+	TestTrue(TEXT("ConsumeStamina(0) 应为安全空操作并返回 true。"), ASC->ConsumeStamina(0.f));
+	TestFalse(TEXT("负数耐力消耗必须被拒绝。"), ASC->ConsumeStamina(-10.f));
+	TestFalse(TEXT("NaN 耐力消耗必须被拒绝。"), ASC->ConsumeStamina(std::numeric_limits<float>::quiet_NaN()));
+	TestTrue(TEXT("非法扣耐不得改动当前耐力值（仍为 45）。"),
+		FMath::IsNearlyEqual(Attributes->GetStamina(), 45.f, KINDA_SMALL_NUMBER));
+
+	const UEscapeRollAbility* RollCDO = GetDefault<UEscapeRollAbility>();
+	TestTrue(TEXT("Roll 能力必须持有 Action.State.Rolling。"),
+		RollCDO->GetActivationOwnedTagsForArbiter().HasTagExact(EscapeGameplayTags::Action_State_Rolling));
+	TestFalse(TEXT("Roll 能力不得混入 Action.State.Dodging（保持状态标签正交）。"),
+		RollCDO->GetActivationOwnedTagsForArbiter().HasTagExact(EscapeGameplayTags::Action_State_Dodging));
+
 	return true;
 }

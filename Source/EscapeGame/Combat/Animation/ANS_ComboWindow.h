@@ -22,6 +22,12 @@ public:
 	/** 转发原播放实例的窗口结束，由 WindowComp/Ability 关闭匹配窗口。 */
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		const FAnimNotifyEventReference& EventReference) override;
+	/** 兼容轨道被切换为 BranchingPoint 时，仍从 Payload 携带真实 MontageInstanceID 开始窗口。 */
+	virtual void BranchingPointNotifyBegin(FBranchingPointNotifyPayload& BranchingPointPayload) override;
+	/** BranchingPoint 模式每帧发送连段窗口心跳脉冲。 */
+	virtual void BranchingPointNotifyTick(FBranchingPointNotifyPayload& BranchingPointPayload, float FrameDeltaTime) override;
+	/** BranchingPoint 模式关闭与开始同实例的连段窗口。 */
+	virtual void BranchingPointNotifyEnd(FBranchingPointNotifyPayload& BranchingPointPayload) override;
 	/** 在通知轨道显示中文名称。 */
 	virtual FString GetNotifyName_Implementation() const override;
 
