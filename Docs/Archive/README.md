@@ -20,6 +20,7 @@
 
 ## Plans
 
+- [cute_arpg_demo_roadmap](Plans/cute_arpg_demo_roadmap.md)：早期萌系 ARPG Demo 路线图（原位于源码目录 .cursor/plans）
 - [dialogue_select_option_execution_plan](Plans/Dialogue/dialogue_select_option_execution_plan.md)：Dialogue SelectOption Implementation Plan
 - [minimum_mission_and_dialogue_request](Plans/Dialogue/minimum_mission_and_dialogue_request.md)：minimum_mission_and_dialogue_request
 - [mission_and_dialogue](Plans/Dialogue/mission_and_dialogue.md)：Mission_And_dialogue 实现计划

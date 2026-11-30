@@ -8,6 +8,8 @@
 
 # Local tool/editor state
 .cursor/
+.superpowers/
+.claudiaideconfig
 
 # Visual Studio files
 /.vs/

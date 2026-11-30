@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot = 'D:\ue5.7\UE_5.7',
-    [string]$ProjectRoot = $PSScriptRoot,
+    [string]$ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')),
     [string]$BackupRoot = 'D:\EpicLauncherResetBackup'
 )
 

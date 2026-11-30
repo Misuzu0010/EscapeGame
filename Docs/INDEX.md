@@ -43,6 +43,10 @@
 
 - [2026-11-13-source-docs-readme](Archive/Navigation/2026-11-13-source-docs-readme.md)：EscapeGame 文档导航
 
+## Archive/Plans
+
+- [cute_arpg_demo_roadmap](Archive/Plans/cute_arpg_demo_roadmap.md)：早期萌系 ARPG Demo 路线图（原位于源码目录 .cursor/plans）
+
 ## Archive/Plans/Dialogue
 
 - [dialogue_select_option_execution_plan](Archive/Plans/Dialogue/dialogue_select_option_execution_plan.md)：Dialogue SelectOption Implementation Plan
@@ -138,6 +142,7 @@
 - [2026-11-12-yuno-skirt-layers](DevelopmentLogs/2026-11-12-yuno-skirt-layers.md)：尤诺前后裙分层与腿部碰撞修正
 - [2026-11-13](DevelopmentLogs/2026-11-13.md)：2026-11-13：角色属性迁移与编译错误复盘
 - [2026-11-27](DevelopmentLogs/2026-11-27.md)：2026-11-27：参照《艾尔登法环》重构四层状态机、魂系输入与非战斗闭环
+- [2026-11-29](DevelopmentLogs/2026-11-29.md)：2026-11-29：双 Worktree 两波全域架构重构、战斗手感/翻滚与蒙太奇轨道统一、UI 拼接优化与后端接入收尾
 - [README](DevelopmentLogs/README.md)：开发日志
 
 ## 根目录
