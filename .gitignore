@@ -7,7 +7,9 @@
 /Backup/
 
 # Local tool/editor state
-/.cursor/
+.cursor/
+.superpowers/
+.claudiaideconfig
 
 # Visual Studio files
 /.vs/
@@ -17,7 +19,7 @@
 *.vcxproj.user
 
 # Visual Studio Code
-/.vscode/
+.vscode/
 
 # Rider
 /.idea/
@@ -68,3 +70,46 @@ Thumbs.db
 *.log
 *.jpch
 *.pch
+ue-mcp.local.yml
+
+# UE 插件生成文件（放在插件白名单之后，避免被白名单重新纳入）
+**/Binaries/
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+
+# UE 打包暂存目录、自动化临时资产与本地编辑器布局
+/StagedBuilds/
+/Config/Layouts/
+/Content/Automation/
+
+# IDE 生成文件、索引及升级日志
+*.slnx
+*.VC.opendb
+*.VC.VC.opendb
+*.ipch
+*.sln.docstates
+/UpgradeLog*.htm
+/UpgradeLog*.xml
+
+# Python 工具缓存与本地虚拟环境
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# JavaScript 工具的本地依赖
+node_modules/
+
+# 编辑备份、交换文件及崩溃转储
+*.bak
+*.orig
+*.rej
+*.swp
+*.swo
+*.dmp
+Desktop.ini

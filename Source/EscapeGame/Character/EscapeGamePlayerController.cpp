@@ -12,11 +12,39 @@
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "Inventory/UI/InventoryMenuWidget.h"
 #include "UI/DialogueWidget.h"
+#include "UI/GameHUDWidget.h"
 #include "UI/QuestJournalWidget.h"
+#include "UI/CharacterAttributesMenuWidget.h"
+#include "Character/EscapeGameCharacter.h"
+#include "Combat/Debug/CombatPlayerDebugWidget.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Dialogue/DialogueParticipantComponent.h"
+#include "Interaction/InteractComponent.h"
+
+namespace EscapeUIZOrder
+{
+	constexpr int32 MainHUD = 0;
+	constexpr int32 GameplayMenu = 20;
+	constexpr int32 Dialogue = 30;
+	constexpr int32 DebugHUD = 100;
+}
 
 void AEscapeGamePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (IsLocalPlayerController())
+	{
+		OnPossessedPawnChanged.AddUniqueDynamic(this, &ThisClass::HandleCombatLockPawnChanged);
+		HandleCombatLockPawnChanged(nullptr, GetPawn());
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (bShowCombatDebugHUD && IsLocalPlayerController())
+	{
+		ToggleCombatDebugHUD();
+	}
+#endif
 
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -37,7 +65,7 @@ void AEscapeGamePlayerController::BeginPlay()
 	}
 
 	// only spawn touch controls on local player controllers
-	if (SVirtualJoystick::ShouldDisplayTouchInterface() && IsLocalPlayerController())
+	if (SVirtualJoystick::ShouldDisplayTouchInterface() && IsLocalPlayerController() && MobileControlsWidgetClass)
 	{
 		// spawn the mobile controls widget
 		MobileControlsWidget = CreateWidget<UUserWidget>(this, MobileControlsWidgetClass);
@@ -54,6 +82,213 @@ void AEscapeGamePlayerController::BeginPlay()
 		}
 
 	}
+}
+
+void AEscapeGamePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::HandleCombatLockPawnChanged);
+	HandleCombatLockPawnChanged(GetPawn(), nullptr);
+	RemoveCombatLockMarker();
+
+	// 控制器销毁前对称解绑对话子系统委托，避免切图或重建控制器残留悬空回调。
+	if (DialogueSubsystem)
+	{
+		DialogueSubsystem->OnConversationStarted.RemoveDynamic(this, &AEscapeGamePlayerController::HandleDialogueConversationStarted);
+		DialogueSubsystem->OnConversationEnded.RemoveDynamic(this, &AEscapeGamePlayerController::HandleDialogueConversationEnded);
+		DialogueSubsystem = nullptr;
+	}
+
+	if (HUDWidgetInstance)
+	{
+		HUDWidgetInstance->RemoveFromParent();
+		HUDWidgetInstance = nullptr;
+	}
+	if (CombatDebugHUDInstance)
+	{
+		CombatDebugHUDInstance->RemoveFromParent();
+		CombatDebugHUDInstance = nullptr;
+	}
+	if (InventoryMenuInstance)
+	{
+		if (UInventoryMenuWidget* MenuWidget = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
+		{
+			MenuWidget->OnRequestCloseMenu.RemoveAll(this);
+			MenuWidget->OnRequestToggleAttributesMenu.RemoveAll(this);
+			MenuWidget->OnRequestToggleQuestJournal.RemoveAll(this);
+		}
+		InventoryMenuInstance->RemoveFromParent();
+		InventoryMenuInstance = nullptr;
+	}
+	if (DialogueWidgetInstance)
+	{
+		DialogueWidgetInstance->RemoveFromParent();
+		DialogueWidgetInstance = nullptr;
+	}
+	if (QuestJournalWidgetInstance)
+	{
+		QuestJournalWidgetInstance->OnCloseRequested.RemoveDynamic(
+			this, &AEscapeGamePlayerController::HandleQuestJournalCloseRequested);
+		QuestJournalWidgetInstance->RemoveFromParent();
+		QuestJournalWidgetInstance = nullptr;
+	}
+	if (CharacterAttributesMenuInstance)
+	{
+		CharacterAttributesMenuInstance->OnCloseRequested.RemoveDynamic(
+			this, &AEscapeGamePlayerController::HandleCharacterAttributesMenuCloseRequested);
+		CharacterAttributesMenuInstance->RemoveFromParent();
+		CharacterAttributesMenuInstance = nullptr;
+	}
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->RemoveFromParent();
+		MobileControlsWidget = nullptr;
+	}
+	bDialogueCursorActive = false;
+	if (bModalGameplayInput)
+	{
+		bModalGameplayInput = false;
+		SetIgnoreMoveInput(false);
+		SetIgnoreLookInput(false);
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void AEscapeGamePlayerController::EnsureHUDForPawn(APawn* NewPawn)
+{
+	if (!IsLocalPlayerController())
+	{
+		return;
+	}
+
+	AEscapeGameCharacter* CharacterPawn = Cast<AEscapeGameCharacter>(NewPawn);
+	if (!CharacterPawn)
+	{
+		if (HUDWidgetInstance)
+		{
+			HUDWidgetInstance->BindInteractComponent(nullptr);
+			HUDWidgetInstance->BindHotbarCharacter(nullptr);
+		}
+		return;
+	}
+
+	if (!HUDWidgetInstance)
+	{
+		TSubclassOf<UUserWidget> EffectiveHUDClass = HUDWidgetClass ? HUDWidgetClass : CharacterPawn->GetHUDWidgetClass();
+		if (!EffectiveHUDClass)
+		{
+			UE_LOG(LogEscapeGame, Warning, TEXT("跳过 HUD 创建：PlayerController 与角色 %s 均未配置 HUDWidgetClass。"),
+				*GetNameSafe(CharacterPawn));
+			return;
+		}
+
+		HUDWidgetInstance = CreateWidget<UGameHUDWidget>(this, EffectiveHUDClass);
+		if (!HUDWidgetInstance)
+		{
+			UE_LOG(LogEscapeGame, Error, TEXT("HUD 创建失败：请检查 HUDWidgetClass 是否继承自 UGameHUDWidget。Class=%s。"),
+				*GetNameSafe(EffectiveHUDClass.Get()));
+			return;
+		}
+
+		HUDWidgetInstance->AddToViewport(EscapeUIZOrder::MainHUD);
+	}
+	else if (!HUDWidgetInstance->IsInViewport())
+	{
+		HUDWidgetInstance->AddToViewport(EscapeUIZOrder::MainHUD);
+	}
+
+	HUDWidgetInstance->InitializeGASWidget(CharacterPawn->GetAbilityAttributeSet(), CharacterPawn->InventoryComp);
+	HUDWidgetInstance->BindInteractComponent(CharacterPawn->InteractComp);
+	HUDWidgetInstance->BindHotbarCharacter(CharacterPawn);
+}
+
+void AEscapeGamePlayerController::HandleCombatLockPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
+{
+	// 相机锁定子模块仅维护 Targeting 与锁定标记；控制器本侧负责维护 UI/对话抢占所需的 Arbiter 与交互委托。
+	BindCombatLockForPawn(PreviousPawn, NewPawn);
+
+	if (UCombatActionArbiterComponent* OldArbiter = BoundCombatArbiter.Get())
+	{
+		OldArbiter->OnPassivePreempted.RemoveDynamic(this, &ThisClass::HandlePawnPassivePreempted);
+		OldArbiter->OnCombatModeChanged.RemoveDynamic(this, &ThisClass::HandlePawnCombatModeChanged);
+	}
+	BoundCombatArbiter.Reset();
+
+	if (UInteractComponent* OldInteract = BoundInteractComponent.Get())
+	{
+		OldInteract->OnRequestToggleInventory.RemoveDynamic(this, &ThisClass::ToggleInventoryUI);
+	}
+	BoundInteractComponent.Reset();
+
+	if (NewPawn)
+	{
+		if (UCombatActionArbiterComponent* NewArbiter = NewPawn->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			NewArbiter->OnPassivePreempted.AddUniqueDynamic(this, &ThisClass::HandlePawnPassivePreempted);
+			NewArbiter->OnCombatModeChanged.AddUniqueDynamic(this, &ThisClass::HandlePawnCombatModeChanged);
+			BoundCombatArbiter = NewArbiter;
+		}
+		if (UInteractComponent* NewInteract = NewPawn->FindComponentByClass<UInteractComponent>())
+		{
+			NewInteract->OnRequestToggleInventory.AddUniqueDynamic(this, &ThisClass::ToggleInventoryUI);
+			BoundInteractComponent = NewInteract;
+		}
+	}
+
+	EnsureHUDForPawn(NewPawn);
+
+	// 更换或销毁 Pawn 时同步关闭或重绑已打开的菜单，防止界面停留在失效角色的组件引用上。
+	if (PreviousPawn != NewPawn)
+	{
+		if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
+		{
+			if (UInventoryMenuWidget* Menu = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
+			{
+				UInventoryComponent* NewInv = NewPawn ? NewPawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+				if (NewInv)
+				{
+					Menu->InitializeInventory(NewInv);
+				}
+				else
+				{
+					SetInventoryVisibility(false);
+				}
+			}
+		}
+		if (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance->IsInViewport())
+		{
+			if (AEscapeGameCharacter* NewCharacter = Cast<AEscapeGameCharacter>(NewPawn))
+			{
+				CharacterAttributesMenuInstance->InitializeForCharacter(NewCharacter);
+			}
+			else
+			{
+				CloseCharacterAttributesMenu(true);
+			}
+		}
+	}
+}
+
+void AEscapeGamePlayerController::ToggleCombatDebugHUD()
+{
+#if !UE_BUILD_SHIPPING
+	if (!IsLocalPlayerController())
+	{
+		return;
+	}
+	if (!CombatDebugHUDInstance)
+	{
+		CombatDebugHUDInstance = CreateWidget<UCombatPlayerDebugWidget>(this, UCombatPlayerDebugWidget::StaticClass());
+		if (CombatDebugHUDInstance)
+		{
+			CombatDebugHUDInstance->AddToPlayerScreen(EscapeUIZOrder::DebugHUD);
+		}
+		return;
+	}
+	// 隐藏时保留订阅和三条历史，不影响战斗状态和游戏输入。
+	CombatDebugHUDInstance->SetVisibility(CombatDebugHUDInstance->GetVisibility() == ESlateVisibility::Collapsed
+		? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+#endif
 }
 
 void AEscapeGamePlayerController::SetupInputComponent()
@@ -104,29 +339,29 @@ void AEscapeGamePlayerController::ToggleInventoryUI()
     {
         InventoryMenuInstance = CreateWidget<UUserWidget>(this, InventoryMenuClass);
 
-        // --- 初始化 UI 数据 ---
-        // 控制器要去问控制的 Pawn：“你身上有背包组件吗？”
-        APawn* ControlledPawn = GetPawn();
-        if (ControlledPawn && InventoryMenuInstance)
+        // 通过解耦委托连接背包菜单与控制器跨菜单切换，避免 UI 强耦合控制器实现。
+        if (UInventoryMenuWidget* MenuWidget = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
         {
-            UInventoryComponent* InvComp = ControlledPawn->FindComponentByClass<UInventoryComponent>();
-            UInventoryMenuWidget* MenuWidget = Cast<UInventoryMenuWidget>(InventoryMenuInstance);
-            if (MenuWidget && InvComp)
+            MenuWidget->OnRequestCloseMenu.AddUObject(this, &AEscapeGamePlayerController::ToggleInventoryUI);
+            MenuWidget->OnRequestToggleAttributesMenu.AddUObject(this, &AEscapeGamePlayerController::ToggleCharacterAttributesUI);
+            MenuWidget->OnRequestToggleQuestJournal.AddUObject(this, &AEscapeGamePlayerController::ToggleQuestJournalUI);
+
+            APawn* ControlledPawn = GetPawn();
+            UInventoryComponent* InvComp = ControlledPawn ? ControlledPawn->FindComponentByClass<UInventoryComponent>() : nullptr;
+            if (InvComp)
             {
                 MenuWidget->InitializeInventory(InvComp);
             }
             else
             {
-                UE_LOG(LogTemp, Warning, TEXT("背包 UI 初始化警告：MenuWidget=%s, InventoryComponent=%s, Pawn=%s。"),
-                    *GetNameSafe(MenuWidget),
+                UE_LOG(LogEscapeGame, Warning, TEXT("背包 UI 初始化警告：InventoryComponent=%s, Pawn=%s。"),
                     *GetNameSafe(InvComp),
                     *GetNameSafe(ControlledPawn));
             }
         }
-        else
+        else if (InventoryMenuInstance)
         {
-            UE_LOG(LogTemp, Warning, TEXT("背包 UI 初始化警告：ControlledPawn=%s, InventoryMenuInstance=%s。"),
-                *GetNameSafe(ControlledPawn),
+            UE_LOG(LogEscapeGame, Warning, TEXT("背包 UI 初始化警告：InventoryMenuInstance=%s 未继承 UInventoryMenuWidget。"),
                 *GetNameSafe(InventoryMenuInstance));
         }
     }
@@ -142,20 +377,21 @@ void AEscapeGamePlayerController::ToggleInventoryUI()
     if (InventoryMenuInstance->IsInViewport())
     {
         // 如果开着，就关掉
-        SetInventoryVisibility(false);
+        SetInventoryVisibility(false, true);
     }
     else
     {
-        // 如果关着，就打开
-		if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
+		if (!CanOpenGameplayMenu())
 		{
-			SetQuestJournalVisibility(false);
+			return;
 		}
-        SetInventoryVisibility(true);
+        // 切页时先静默关闭其他全屏菜单，待本界面打开后再一次性刷新输入模式，避免闪烁。
+        CloseOtherGameplayMenus(InventoryMenuInstance);
+        SetInventoryVisibility(true, true);
     }
 }
 
-void AEscapeGamePlayerController::SetInventoryVisibility(bool bVisible)
+void AEscapeGamePlayerController::SetInventoryVisibility(bool bVisible, bool bRefreshInputMode)
 {
     if (!InventoryMenuInstance)
     {
@@ -164,33 +400,29 @@ void AEscapeGamePlayerController::SetInventoryVisibility(bool bVisible)
         return;
     }
 
+    if (bVisible == InventoryMenuInstance->IsInViewport())
+    {
+        return;
+    }
+
     if (bVisible)
     {
-        InventoryMenuInstance->AddToViewport();
-
-        // === 这里的代码完全是你原来的逻辑，只是换了个地方 ===
-        FInputModeGameAndUI InputMode;
-        InputMode.SetWidgetToFocus(InventoryMenuInstance->TakeWidget());
-        InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-
-        SetInputMode(InputMode);
-        bShowMouseCursor = true;
-
-        // 既然是 Controller，直接设置自己就行，不用 GetController() 了
-        SetIgnoreMoveInput(true);
-        SetIgnoreLookInput(true);
+		// 每次打开重新注入当前 Pawn，兼容重生或更换角色后的组件。
+		if (UInventoryMenuWidget* Menu = Cast<UInventoryMenuWidget>(InventoryMenuInstance))
+		{
+			Menu->InitializeInventory(GetPawn() ? GetPawn()->FindComponentByClass<UInventoryComponent>() : nullptr);
+		}
+        InventoryMenuInstance->AddToViewport(EscapeUIZOrder::GameplayMenu);
     }
     else
     {
         InventoryMenuInstance->RemoveFromParent();
-
-        FInputModeGameOnly InputMode;
-        SetInputMode(InputMode);
-        bShowMouseCursor = false;
-
-        SetIgnoreMoveInput(false);
-        SetIgnoreLookInput(false);
     }
+
+	if (bRefreshInputMode)
+	{
+		RefreshGameplayInputMode();
+	}
 }
 
 void AEscapeGamePlayerController::ToggleQuestJournalUI()
@@ -220,16 +452,23 @@ void AEscapeGamePlayerController::ToggleQuestJournalUI()
 		}
 
 		// 只 AddToViewport 一次，关闭时使用 Collapsed，保留动态行和 Dirty 委托。
-		QuestJournalWidgetInstance->AddToViewport(20);
+		QuestJournalWidgetInstance->AddToViewport(EscapeUIZOrder::GameplayMenu);
+		QuestJournalWidgetInstance->OnCloseRequested.AddUniqueDynamic(
+			this, &AEscapeGamePlayerController::HandleQuestJournalCloseRequested);
 		QuestJournalWidgetInstance->InitializeQuestJournal(DialogueSubsystem);
 		QuestJournalWidgetInstance->HideQuestJournal();
 	}
 
 	// 不能使用 IsInViewport 判断，因为缓存策略要求实例一直留在 Viewport。
-	SetQuestJournalVisibility(!QuestJournalWidgetInstance->IsQuestJournalVisible());
+	const bool bTargetVisible = !QuestJournalWidgetInstance->IsQuestJournalVisible();
+	if (bTargetVisible && !CanOpenGameplayMenu())
+	{
+		return;
+	}
+	SetQuestJournalVisibility(bTargetVisible, true);
 }
 
-void AEscapeGamePlayerController::SetQuestJournalVisibility(const bool bVisible)
+void AEscapeGamePlayerController::SetQuestJournalVisibility(const bool bVisible, const bool bRefreshInputMode)
 {
 	if (!QuestJournalWidgetInstance)
 	{
@@ -239,33 +478,112 @@ void AEscapeGamePlayerController::SetQuestJournalVisibility(const bool bVisible)
 
 	if (bVisible)
 	{
-		// Journal 与背包都是全屏交互界面，打开 Journal 前先关闭背包。
-		if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
-		{
-			SetInventoryVisibility(false);
-		}
+		// Journal 与其他全屏界面互斥，打开前先静默关闭其余界面。
+		CloseOtherGameplayMenus(QuestJournalWidgetInstance);
 
 		// ShowQuestJournal 内部根据 Dirty 决定是否重建；Controller 不参与任务查询。
 		QuestJournalWidgetInstance->ShowQuestJournal();
-
-		FInputModeGameAndUI InputMode;
-		InputMode.SetWidgetToFocus(QuestJournalWidgetInstance->TakeWidget());
-		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		SetInputMode(InputMode);
-		bShowMouseCursor = true;
-		SetIgnoreMoveInput(true);
-		SetIgnoreLookInput(true);
 	}
 	else
 	{
 		// 关闭只切换 Collapsed，不 RemoveFromParent，确保关闭期间仍能接收任务变化事件。
 		QuestJournalWidgetInstance->HideQuestJournal();
+	}
 
-		FInputModeGameOnly InputMode;
-		SetInputMode(InputMode);
-		bShowMouseCursor = false;
-		SetIgnoreMoveInput(false);
-		SetIgnoreLookInput(false);
+	if (bRefreshInputMode)
+	{
+		RefreshGameplayInputMode();
+	}
+}
+
+void AEscapeGamePlayerController::HandleQuestJournalCloseRequested()
+{
+	if (!QuestJournalWidgetInstance || !QuestJournalWidgetInstance->IsQuestJournalVisible())
+	{
+		return;
+	}
+
+	SetQuestJournalVisibility(false, true);
+}
+
+void AEscapeGamePlayerController::ToggleCharacterAttributesUI()
+{
+	if (DialogueSubsystem && DialogueSubsystem->IsConversationActive())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("角色属性菜单打开被拒绝：当前正在进行对话。"));
+		return;
+	}
+
+	if (!CharacterAttributesMenuClass)
+	{
+		UE_LOG(LogTemp, Error, TEXT("角色属性菜单打开失败：请在 PlayerController 蓝图中配置 CharacterAttributesMenuClass。"));
+		return;
+	}
+
+	if (!CharacterAttributesMenuInstance)
+	{
+		CharacterAttributesMenuInstance = CreateWidget<UCharacterAttributesMenuWidget>(this, CharacterAttributesMenuClass);
+		if (!CharacterAttributesMenuInstance)
+		{
+			UE_LOG(LogTemp, Error, TEXT("角色属性菜单 CreateWidget 失败：Class=%s。"), *GetNameSafe(CharacterAttributesMenuClass.Get()));
+			return;
+		}
+
+		CharacterAttributesMenuInstance->OnCloseRequested.AddUniqueDynamic(
+			this,
+			&AEscapeGamePlayerController::HandleCharacterAttributesMenuCloseRequested);
+	}
+
+	if (CharacterAttributesMenuInstance->IsInViewport())
+	{
+		CloseCharacterAttributesMenu(true);
+		return;
+	}
+	if (!CanOpenGameplayMenu())
+	{
+		return;
+	}
+
+	CloseOtherGameplayMenus(CharacterAttributesMenuInstance);
+
+	AEscapeGameCharacter* CharacterPawn = Cast<AEscapeGameCharacter>(GetPawn());
+	CharacterAttributesMenuInstance->InitializeForCharacter(CharacterPawn);
+	CharacterAttributesMenuInstance->AddToViewport(EscapeUIZOrder::GameplayMenu);
+	RefreshGameplayInputMode();
+}
+
+void AEscapeGamePlayerController::CloseCharacterAttributesMenu(bool bRefreshInputMode)
+{
+	if (!CharacterAttributesMenuInstance || !CharacterAttributesMenuInstance->IsInViewport())
+	{
+		return;
+	}
+
+	CharacterAttributesMenuInstance->RemoveFromParent();
+	if (bRefreshInputMode)
+	{
+		RefreshGameplayInputMode();
+	}
+}
+
+void AEscapeGamePlayerController::HandleCharacterAttributesMenuCloseRequested()
+{
+	CloseCharacterAttributesMenu(true);
+}
+
+void AEscapeGamePlayerController::CloseOtherGameplayMenus(const UUserWidget* ExceptWidget)
+{
+	if (InventoryMenuInstance && InventoryMenuInstance != ExceptWidget && InventoryMenuInstance->IsInViewport())
+	{
+		SetInventoryVisibility(false, false);
+	}
+	if (QuestJournalWidgetInstance && QuestJournalWidgetInstance != ExceptWidget && QuestJournalWidgetInstance->IsQuestJournalVisible())
+	{
+		SetQuestJournalVisibility(false, false);
+	}
+	if (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance != ExceptWidget && CharacterAttributesMenuInstance->IsInViewport())
+	{
+		CloseCharacterAttributesMenu(false);
 	}
 }
 
@@ -300,14 +618,7 @@ void AEscapeGamePlayerController::ShowDialogueUI()
 		return;
 	}
 
-	if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
-	{
-		SetQuestJournalVisibility(false);
-	}
-	if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
-	{
-		SetInventoryVisibility(false);
-	}
+	CloseOtherGameplayMenus(nullptr);
 
 	if (!DialogueWidgetInstance)
 	{
@@ -323,17 +634,10 @@ void AEscapeGamePlayerController::ShowDialogueUI()
 
 	if (!DialogueWidgetInstance->IsInViewport())
 	{
-		DialogueWidgetInstance->AddToViewport();
+		DialogueWidgetInstance->AddToViewport(EscapeUIZOrder::Dialogue);
 	}
 
-	FInputModeGameAndUI InputMode;
-	InputMode.SetWidgetToFocus(DialogueWidgetInstance->TakeWidget());
-	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	SetInputMode(InputMode);
-	bShowMouseCursor = true;
-
-	SetIgnoreMoveInput(true);
-	SetIgnoreLookInput(true);
+	RefreshGameplayInputMode();
 }
 
 void AEscapeGamePlayerController::HideDialogueUI()
@@ -343,10 +647,123 @@ void AEscapeGamePlayerController::HideDialogueUI()
 		DialogueWidgetInstance->RemoveFromParent();
 	}
 
-	FInputModeGameOnly InputMode;
-	SetInputMode(InputMode);
-	bShowMouseCursor = false;
+	RefreshGameplayInputMode();
+}
 
-	SetIgnoreMoveInput(false);
-	SetIgnoreLookInput(false);
+void AEscapeGamePlayerController::FlushPressedKeys()
+{
+	if (AEscapeGameCharacter* CharacterPawn = Cast<AEscapeGameCharacter>(GetPawn()))
+	{
+		CharacterPawn->ResetGameplayInput();
+	}
+	Super::FlushPressedKeys();
+}
+
+bool AEscapeGamePlayerController::IsDialogueBlockingCombat() const
+{
+	return bDialogueCursorActive || (DialogueWidgetInstance && DialogueWidgetInstance->IsInViewport());
+}
+
+void AEscapeGamePlayerController::RefreshGameplayInputMode()
+{
+	UUserWidget* FocusWidget = nullptr;
+	bool bDialogueActiveInViewport = false;
+	if (DialogueWidgetInstance && DialogueWidgetInstance->IsInViewport())
+	{
+		FocusWidget = DialogueWidgetInstance;
+		bDialogueActiveInViewport = true;
+	}
+	else if (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance->IsInViewport())
+	{
+		FocusWidget = CharacterAttributesMenuInstance;
+	}
+	else if (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
+	{
+		FocusWidget = QuestJournalWidgetInstance;
+	}
+	else if (InventoryMenuInstance && InventoryMenuInstance->IsInViewport())
+	{
+		FocusWidget = InventoryMenuInstance;
+	}
+
+	// 非锁玩家移动对话（bLockPlayer=false）保持鼠标可选选项且拦截战斗出招，但不锁死移动输入，允许走远触发 LeaveRange。
+	const bool bShouldLockMoveAndLook = FocusWidget != nullptr
+		&& (!bDialogueActiveInViewport || !DialogueSubsystem || DialogueSubsystem->ActiveSession.bLockPlayer);
+	bDialogueCursorActive = bDialogueActiveInViewport && !bShouldLockMoveAndLook;
+
+	if (bModalGameplayInput != bShouldLockMoveAndLook)
+	{
+		// 本控制器只增减自己持有的一层，保留 GAS 等系统叠加的移动和视角锁。
+		bModalGameplayInput = bShouldLockMoveAndLook;
+		SetIgnoreMoveInput(bModalGameplayInput);
+		SetIgnoreLookInput(bModalGameplayInput);
+		FlushPressedKeys();
+	}
+
+	if (FocusWidget)
+	{
+		FInputModeGameAndUI InputMode;
+		InputMode.SetWidgetToFocus(FocusWidget->TakeWidget());
+		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		InputMode.SetHideCursorDuringCapture(false);
+		SetInputMode(InputMode);
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+	}
+	bShowMouseCursor = (FocusWidget != nullptr);
+}
+
+bool AEscapeGamePlayerController::CanOpenGameplayMenu() const
+{
+	const APawn* ControlledPawn = GetPawn();
+	const UCombatActionArbiterComponent* Arbiter = ControlledPawn
+		? ControlledPawn->FindComponentByClass<UCombatActionArbiterComponent>()
+		: nullptr;
+	if (!Arbiter)
+	{
+		return true;
+	}
+	return !Arbiter->IsHardControlledOrDead() && !Arbiter->IsInCombatActionState();
+}
+
+void AEscapeGamePlayerController::HandlePawnPassivePreempted(
+	EDamageReactionType ReactionType,
+	const FGameplayTag& IncomingAttackTag)
+{
+	if (DialogueSubsystem && DialogueSubsystem->IsConversationActive())
+	{
+		if (ReactionType == EDamageReactionType::Death)
+		{
+			DialogueSubsystem->EndConversation(EInterruptReason::Death);
+		}
+		else
+		{
+			DialogueSubsystem->RequestInterruptConversation(EInterruptReason::CombatStart);
+		}
+	}
+	CloseOtherGameplayMenus(nullptr);
+	RefreshGameplayInputMode();
+}
+
+void AEscapeGamePlayerController::HandlePawnCombatModeChanged(
+	EExplorationCombatMode NewMode,
+	EExplorationCombatMode OldMode)
+{
+	if (NewMode != EExplorationCombatMode::InCombat || !DialogueSubsystem || !DialogueSubsystem->IsConversationActive())
+	{
+		return;
+	}
+
+	const UDialogueParticipantComponent* Participant = DialogueSubsystem->GetActiveParticipantComponent();
+	const bool bForcedDialogue = Participant &&
+		(Participant->bForceDialogueBeforeCombat ||
+		 Participant->TriggerMode == EDialogueTriggerMode::ForcedBeforeCombat ||
+		 Participant->TriggerMode == EDialogueTriggerMode::BossIntro ||
+		 Participant->TriggerMode == EDialogueTriggerMode::ScriptedOnly);
+	if (!bForcedDialogue)
+	{
+		DialogueSubsystem->RequestInterruptConversation(EInterruptReason::CombatStart);
+	}
 }

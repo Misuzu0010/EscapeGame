@@ -1,151 +1,355 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
-
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Interaction/InteractComponent.h"
-#include "GameFramework/Actor.h"
-#include "GameFramework/PlayerController.h" // 必须加！不然不认识 PC
-#include "Blueprint/UserWidget.h"           // 必须加！不然不认识 CreateWidget
-#include "Kismet/GameplayStatics.h"
-#include "Interfaces/PickupInterface.h"
-#include "GameFramework/Controller.h"
-#include"Collision.h"
-#include "Engine/World.h"
-#include "Interfaces/InteractableInterface.h"
+
+#include "Character/EscapeGamePlayerController.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "Interfaces/InteractableInterface.h"
+#include "Interfaces/PickupInterface.h"
+#include "TimerManager.h"
 
-// Sets default values for this component's properties
-UInteractComponent::UInteractComponent()
+DEFINE_LOG_CATEGORY(LogEscapeInteraction);
+
+namespace
 {
-	// Set this component to be initialized when the game starts, and to be ticked every frame.  You can turn these features
-	// off to improve performance if you don't need them.
-	PrimaryComponentTick.bCanEverTick = false;
-
-	// ...
+	struct FInteractCandidateScore
+	{
+		AActor* Actor = nullptr;
+		/** 量化到 1 cm² 粒度的距离平方，保证比较器严格满足弱序同时吸收微小浮点抖动。 */
+		int64 QuantizedDistanceSq = 0;
+		/** 交互者正前方与目标方向的点积，用于近乎等距时的朝向决胜。 */
+		float ForwardDot = -1.0f;
+	};
 }
 
+UInteractComponent::UInteractComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
 
-// Called when the game starts
 void UInteractComponent::BeginPlay()
 {
 	Super::BeginPlay();
-
-
+	StartFocusScanTimer();
 }
 
-
-// Called every frame
-void UInteractComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void UInteractComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	//Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-
-	// ...
+	ClearFocusScanTimer();
+	CachedFocusedActor.Reset();
+	CachedFocusedPrompt = FText::GetEmpty();
+	Super::EndPlay(EndPlayReason);
 }
 
-
-void UInteractComponent::OnInteract(const FInputActionValue& Value)
+void UInteractComponent::StartFocusScanTimer()
 {
-	// --- 1. 准备参数 ---
-
-	UE_LOG(LogTemp, Warning, TEXT("香子兰收到指令：正在尝试交互！"));
-
-
-	//必须问 Owner 要坐标！
-	AActor* MyOwner = GetOwner();
-	if (!MyOwner)
+	ClearFocusScanTimer();
+	APawn* PawnOwner = Cast<APawn>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!IsValid(PawnOwner) || !PawnOwner->IsLocallyControlled() || !World)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("交互失败：InteractComponent 没有 Owner，无法执行 Sphere Sweep。"));
 		return;
 	}
 
-	FVector Start = MyOwner->GetActorLocation();
-	FVector End = Start; // 起点和终点一样，就相当于原地生成一个球
+	const float Interval = FMath::Max(0.02f, FocusScanInterval);
+	World->GetTimerManager().SetTimer(
+		FocusScanTimerHandle,
+		this,
+		&UInteractComponent::RefreshFocusedInteractableNow,
+		Interval,
+		true);
+}
 
-	// 创建一个半径 150 的球形
-	FCollisionShape Shape = FCollisionShape::MakeSphere(150.0f);
-
-	// 忽略参数：忽略自己
-	FCollisionQueryParams Params;
-	Params.AddIgnoredActor(MyOwner);
-
-	// 用来存结果的数组（注意这里变成了 HitResult，更常用！）
-	TArray<FHitResult> OutHits;
-
-	// --- 2. 执行扫描 (Sweep) ---
-	// ECC_WorldDynamic 包含了大多数交互物，也可以改成 ECC_Pawn 或 ECC_Visibility 看你的设置
-	bool bHit = GetWorld()->SweepMultiByChannel(
-		OutHits,
-		Start,
-		End,
-		FQuat::Identity,
-		ECC_WorldDynamic,
-		Shape,
-		Params
-	);
-
-	// --- 3. 处理结果 ---
-	if (bHit)
+void UInteractComponent::ClearFocusScanTimer()
+{
+	if (UWorld* World = GetWorld())
 	{
-		for (const FHitResult& Hit : OutHits)
+		World->GetTimerManager().ClearTimer(FocusScanTimerHandle);
+	}
+	FocusScanTimerHandle.Invalidate();
+}
+
+FText UInteractComponent::GetCandidateInteractPrompt(AActor* Candidate, AActor* Interactor)
+{
+	if (!IsValid(Candidate))
+	{
+		return FText::GetEmpty();
+	}
+
+	if (Candidate->Implements<UInteractableInterface>())
+	{
+		const FText InteractText = IInteractableInterface::Execute_GetInteractText(Candidate, Interactor);
+		if (!InteractText.IsEmpty())
 		{
-			// 【重点】FHitResult 的 GetActor() 非常稳定，不容易报错
-			AActor* HitActor = Hit.GetActor();
+			return InteractText;
+		}
+	}
 
-			// 防御性编程：先判空
-			if (!HitActor) continue;
-			UE_LOG(LogTemp, Warning, TEXT("香子兰看到了: %s"), *HitActor->GetName());
+	if (Candidate->Implements<UPickupInterface>())
+	{
+		const FText PickupText = IPickupInterface::Execute_GetPickUpText(Candidate, Interactor);
+		if (!PickupText.IsEmpty())
+		{
+			return PickupText;
+		}
+		return FText::FromString(TEXT("拾取"));
+	}
 
-			// 检查是否实现了接口
-			if (HitActor->Implements<UPickupInterface>())
+	return FText::FromString(TEXT("交互"));
+}
+
+void UInteractComponent::RefreshFocusedInteractableNow()
+{
+	AActor* NewTarget = nullptr;
+	FText NewPrompt = FText::GetEmpty();
+
+	AActor* MyOwner = GetOwner();
+	if (IsValid(MyOwner))
+	{
+		bool bCanShowPrompt = true;
+		if (const UCombatActionArbiterComponent* Arbiter = MyOwner->FindComponentByClass<UCombatActionArbiterComponent>();
+			Arbiter && !Arbiter->CanInteract())
+		{
+			bCanShowPrompt = false;
+		}
+
+		if (bCanShowPrompt)
+		{
+			if (const APawn* PawnOwner = Cast<APawn>(MyOwner))
 			{
-				// 找到了！执行交互
-				APawn* PawnOwner = Cast<APawn>(MyOwner);
-				if (PawnOwner)
+				if (const AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(PawnOwner->GetController());
+					PC && (PC->HasModalGameplayInput() || PC->IsDialogueBlockingCombat()))
 				{
-					// 现在传进去的就是 Pawn* 类型了，报错就会消失！
-					IPickupInterface::Execute_AttemptPickUp(HitActor, PawnOwner);
-
-					UE_LOG(LogTemp, Warning, TEXT("香子兰帮你摸到了: %s"), *HitActor->GetName());
-					break;
-				}
-				else
-				{
-					UE_LOG(LogTemp, Warning, TEXT("拾取交互失败：Owner=%s 不是 Pawn，无法作为拾取发起者。"), *GetNameSafe(MyOwner));
+					bCanShowPrompt = false;
 				}
 			}
-			else if (HitActor->Implements<UInteractableInterface>())
-			{
-				// 这里调用新的通用交互逻辑
-				// 注意：要传入 Pawn，方便门知道是谁开了它
-				APawn* PawnOwner = Cast<APawn>(GetOwner());
-				if(PawnOwner)
-				{
-					IInteractableInterface::Execute_Interact(HitActor, PawnOwner);
-				}
-				else
-				{
-					UE_LOG(LogTemp, Warning, TEXT("通用交互失败：Owner=%s 不是 Pawn，无法传给交互对象 %s。"),
-						*GetNameSafe(MyOwner),
-						*GetNameSafe(HitActor));
-				}
+		}
 
-				break; // 交互通常一次只触发一个
-			}
-			else 
+		if (bCanShowPrompt)
+		{
+			NewTarget = FindBestInteractableActor();
+			if (IsValid(NewTarget))
 			{
-				UE_LOG(LogTemp, Error, TEXT("哎哟我草，啥也没有呀"));
+				NewPrompt = GetCandidateInteractPrompt(NewTarget, MyOwner);
 			}
 		}
 	}
 
-	// --- 调试画线 (可选) ---
-	// 如果你想看见那个球，把下面这行取消注释 (需要 #include "DrawDebugHelpers.h")
-	// DrawDebugSphere(GetWorld(), Start, 150.0f, 12, FColor::Red, false, 2.0f);
+	if (CachedFocusedActor.Get() != NewTarget || !CachedFocusedPrompt.EqualTo(NewPrompt))
+	{
+		CachedFocusedActor = NewTarget;
+		CachedFocusedPrompt = NewPrompt;
+		OnFocusedInteractableChanged.Broadcast(NewTarget, NewPrompt);
+	}
+}
+
+void UInteractComponent::OnInteract(const FInputActionValue& Value)
+{
+	TryInteract();
+}
+
+bool UInteractComponent::IsCandidateInteractable(AActor* Candidate, AActor* Interactor)
+{
+	if (!IsValid(Candidate))
+	{
+		return false;
+	}
+
+	if (Candidate->Implements<UInteractableInterface>())
+	{
+		return IInteractableInterface::Execute_CanInteract(Candidate, Interactor);
+	}
+
+	if (Candidate->Implements<UPickupInterface>())
+	{
+		return IPickupInterface::Execute_CanPickUp(Candidate, Interactor);
+	}
+
+	return false;
+}
+
+void UInteractComponent::SortInteractableCandidates(
+	const FVector& OriginLocation,
+	const FVector& ForwardDirection,
+	TArray<AActor*>& InOutCandidates)
+{
+	if (InOutCandidates.Num() <= 1)
+	{
+		return;
+	}
+
+	const FVector SafeForward = ForwardDirection.GetSafeNormal();
+	TArray<FInteractCandidateScore> ScoredCandidates;
+	ScoredCandidates.Reserve(InOutCandidates.Num());
+
+	for (AActor* Candidate : InOutCandidates)
+	{
+		if (!IsValid(Candidate))
+		{
+			continue;
+		}
+
+		const FVector Delta = Candidate->GetActorLocation() - OriginLocation;
+		const double DistanceSq = Delta.SizeSquared();
+		const FVector Direction = Delta.GetSafeNormal();
+
+		FInteractCandidateScore Entry;
+		Entry.Actor = Candidate;
+		Entry.QuantizedDistanceSq = FMath::RoundToInt64(DistanceSq);
+		Entry.ForwardDot = SafeForward.IsNearlyZero() || Direction.IsNearlyZero()
+			? 0.0f
+			: static_cast<float>(FVector::DotProduct(SafeForward, Direction));
+		ScoredCandidates.Add(Entry);
+	}
+
+	ScoredCandidates.StableSort([](const FInteractCandidateScore& Left, const FInteractCandidateScore& Right)
+	{
+		if (Left.QuantizedDistanceSq != Right.QuantizedDistanceSq)
+		{
+			return Left.QuantizedDistanceSq < Right.QuantizedDistanceSq;
+		}
+		return Left.ForwardDot > Right.ForwardDot;
+	});
+
+	InOutCandidates.Reset(ScoredCandidates.Num());
+	for (const FInteractCandidateScore& Entry : ScoredCandidates)
+	{
+		InOutCandidates.Add(Entry.Actor);
+	}
+}
+
+void UInteractComponent::GatherSortedInteractableCandidates(TArray<AActor*>& OutCandidates) const
+{
+	OutCandidates.Reset();
+
+	AActor* MyOwner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!IsValid(MyOwner) || !World)
+	{
+		return;
+	}
+
+	const FVector OriginLocation = MyOwner->GetActorLocation();
+	const FCollisionShape SweepShape = FCollisionShape::MakeSphere(FMath::Max(10.0f, InteractRadius));
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EscapeInteractSphereSweep), false, MyOwner);
+	TArray<FHitResult> OutHits;
+
+	World->SweepMultiByChannel(
+		OutHits,
+		OriginLocation,
+		OriginLocation,
+		FQuat::Identity,
+		ECC_WorldDynamic,
+		SweepShape,
+		QueryParams);
+
+	if (OutHits.IsEmpty())
+	{
+		return;
+	}
+
+	TSet<AActor*> SeenActors;
+	SeenActors.Reserve(OutHits.Num());
+
+	for (const FHitResult& Hit : OutHits)
+	{
+		AActor* Candidate = Hit.GetActor();
+		if (!IsValid(Candidate) || Candidate == MyOwner || SeenActors.Contains(Candidate))
+		{
+			continue;
+		}
+
+		SeenActors.Add(Candidate);
+		if (IsCandidateInteractable(Candidate, MyOwner))
+		{
+			OutCandidates.Add(Candidate);
+		}
+	}
+
+	SortInteractableCandidates(OriginLocation, MyOwner->GetActorForwardVector(), OutCandidates);
+}
+
+AActor* UInteractComponent::FindBestInteractableActor() const
+{
+	TArray<AActor*> Candidates;
+	GatherSortedInteractableCandidates(Candidates);
+	return Candidates.Num() > 0 ? Candidates[0] : nullptr;
+}
+
+bool UInteractComponent::TryInteract()
+{
+	AActor* MyOwner = GetOwner();
+	if (!IsValid(MyOwner))
+	{
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("交互失败：InteractComponent 缺少有效 Owner。"));
+		return false;
+	}
+
+	if (const UCombatActionArbiterComponent* Arbiter = MyOwner->FindComponentByClass<UCombatActionArbiterComponent>();
+		Arbiter && !Arbiter->CanInteract())
+	{
+		UE_LOG(LogEscapeInteraction, Verbose, TEXT("交互被动作仲裁器拦截：Owner=%s。"), *GetNameSafe(MyOwner));
+		return false;
+	}
+
+	APawn* PawnOwner = Cast<APawn>(MyOwner);
+	if (!PawnOwner)
+	{
+		UE_LOG(LogEscapeInteraction, Warning, TEXT("交互失败：Owner=%s 不是 APawn，无法发起世界交互。"), *GetNameSafe(MyOwner));
+		return false;
+	}
+
+	TArray<AActor*> Candidates;
+	GatherSortedInteractableCandidates(Candidates);
+	if (Candidates.IsEmpty())
+	{
+		UE_LOG(LogEscapeInteraction, Verbose, TEXT("交互扫描未发现可用目标：Owner=%s, Radius=%.1f。"),
+			*GetNameSafe(MyOwner), InteractRadius);
+		return false;
+	}
+
+	for (AActor* Candidate : Candidates)
+	{
+		if (!IsValid(Candidate))
+		{
+			continue;
+		}
+
+		bool bSucceeded = false;
+		if (Candidate->Implements<UInteractableInterface>())
+		{
+			bSucceeded = IInteractableInterface::Execute_Interact(Candidate, PawnOwner);
+		}
+		else if (Candidate->Implements<UPickupInterface>())
+		{
+			bSucceeded = IPickupInterface::Execute_AttemptPickUp(Candidate, PawnOwner);
+		}
+
+		if (bSucceeded)
+		{
+			UE_LOG(LogEscapeInteraction, Log, TEXT("世界交互成功：Owner=%s, Target=%s。"),
+				*GetNameSafe(MyOwner), *GetNameSafe(Candidate));
+			RefreshFocusedInteractableNow();
+			return true;
+		}
+
+		UE_LOG(LogEscapeInteraction, Verbose, TEXT("交互目标未消费交互请求，继续尝试下一候选：Owner=%s, Target=%s。"),
+			*GetNameSafe(MyOwner), *GetNameSafe(Candidate));
+	}
+
+	return false;
 }
 
 void UInteractComponent::RequestToggleInventory()
 {
-	// 我不管UI怎么开，我只管喊一声
-	if (OnRequestToggleInventory.IsBound()) 
+	if (OnRequestToggleInventory.IsBound())
 	{
 		OnRequestToggleInventory.Broadcast();
 	}

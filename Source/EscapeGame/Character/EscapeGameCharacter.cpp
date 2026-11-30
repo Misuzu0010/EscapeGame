@@ -1,19 +1,23 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Character/EscapeGameCharacter.h"
+#include "AbilitySystemGlobals.h"
 
 #include "Character/Components/ClothLODControllerComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/CombatCameraFeedbackComponent.h"
 #include "Combat/WeaponDefinition.h"
-#include "Combat/EscapeCombatComponent.h"
+#include "Combat/FSM/ActionRequestComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/FSM/CombatWindowComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
-#include "EnhancedInputComponent.h"
-#include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "Core/EscapeGame.h"
 #include"Blueprint/UserWidget.h"
@@ -24,11 +28,37 @@
 #include "Engine/World.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Character/Components/WindSimulationComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Combat/Attack/EscapeAttackRuntimeComponent.h"
+#include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
+#include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
+#include "Combat/GAS/Abilities/EscapeDodgeAbility.h"
+#include "Combat/GAS/Abilities/EscapeRollAbility.h"
+#include "Combat/GAS/Abilities/EscapeAirAttackAbility.h"
+#include "Combat/GAS/Abilities/EscapeParryAbility.h"
+#include "Combat/GAS/Abilities/EscapeExecutionAbility.h"
+#include "Combat/GAS/Abilities/EscapeBuffAbility.h"
+#include "Combat/GAS/Abilities/EscapeDrinkPotionAbility.h"
+#include "Combat/GAS/Abilities/EscapeStanceAbility.h"
+#include "Combat/Targeting/CombatTargetingComponent.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
+#include "Abilities/GameplayAbility.h"
+#include "Abilities/GameplayAbilityTypes.h"
+#include "Combat/GAS/EscapeAttributeSet.h"
 
 #include "Character/Components/StateMachineComponent.h"
 
+UMeshComponent* AEscapeGameCharacter::GetEquippedWeaponMesh() const
+{
+	return EquippedWeaponMesh.Get();
+}
+
 AEscapeGameCharacter::AEscapeGameCharacter()
 {
+	RollAbilityClass = UEscapeRollAbility::StaticClass();
+	AirAttackAbilityClass = UEscapeAirAttackAbility::StaticClass();
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 
@@ -61,25 +91,37 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
-	// Create first person camera
-	FirstPersonCameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("FIrstPersonCamera"));
-	FirstPersonCameraComponent->SetupAttachment(GetMesh(),FName("head"));
-	FirstPersonCameraComponent->bUsePawnControlRotation = true;
-	FirstPersonCameraComponent->SetRelativeLocation(FVector(10.0f,0.0f,0.0f));
-	FirstPersonCameraComponent->SetActive(false);
+	// 第一人称功能已废弃；仅保留空指针槽位维持蓝图序列化兼容。
+	FirstPersonCameraComponent = nullptr;
 	bIsFirstPerson = false;
 	// 创建状态机组件
 	StateMachineComp = CreateDefaultSubobject<UStateMachineComponent>(TEXT("StateMachineComp"));
 	// 创建冲刺组件
 	SprintComp = CreateDefaultSubobject<USprintComponent>(TEXT("SprintComp"));
-	// 创建属性组件
-	AttributeComp = CreateDefaultSubobject<UAttributeComponent>(TEXT("AttributeComp"));
+	// 战斗数值、技能与状态统一由项目 ASC/AttributeSet 提供。
+	AbilitySystemComponent = CreateDefaultSubobject<UEscapeAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
+	AttackRuntimeComp = CreateDefaultSubobject<UEscapeAttackRuntimeComponent>(TEXT("AttackRuntimeComp"));
+	AbilityAttributeSet = CreateDefaultSubobject<UEscapeAttributeSet>(TEXT("AbilityAttributeSet"));
+	CameraFeedbackComp = CreateDefaultSubobject<UCombatCameraFeedbackComponent>(TEXT("CameraFeedbackComp"));
+	LightComboAbilityClass = UEscapeLightComboAbility::StaticClass();
+	PowerAttackAbilityClass = UEscapePowerAttackAbility::StaticClass();
+	DodgeAbilityClass = UEscapeDodgeAbility::StaticClass();
+	ParryAbilityClass = UEscapeParryAbility::StaticClass();
+	ExecutionAbilityClass = UEscapeExecutionAbility::StaticClass();
+	StanceAbilityClass = UEscapeStanceAbility::StaticClass();
+	BuffAbilityClass = UEscapeBuffAbility::StaticClass();
+	DrinkPotionAbilityClass = UEscapeDrinkPotionAbility::StaticClass();
 	// 创建背包组件
 	InventoryComp = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComp"));
 
 	InteractComp = CreateDefaultSubobject<UInteractComponent>(TEXT("InteractComp"));
-	
-	EscapeCombatComp=CreateDefaultSubobject<UEscapeCombatComponent>(TEXT("EscapeCombatComp"));
+	CombatTargetingComp = CreateDefaultSubobject<UCombatTargetingComponent>(TEXT("CombatTargetingComp"));
+	PostureRecoveryComp = CreateDefaultSubobject<UCombatPostureRecoveryComponent>(TEXT("PostureRecoveryComp"));
+
+	// 新 4 层 FSM 架构组件：Layer 1 输入请求 -> Layer 2A 心跳窗口 -> Layer 2B 仲裁中枢。
+	ActionRequestComp = CreateDefaultSubobject<UActionRequestComponent>(TEXT("ActionRequestComp"));
+	CombatWindowComp = CreateDefaultSubobject<UCombatWindowComponent>(TEXT("CombatWindowComp"));
+	CombatArbiterComp = CreateDefaultSubobject<UCombatActionArbiterComponent>(TEXT("CombatArbiterComp"));
 	
 	WindSimulationComp=CreateDefaultSubobject<UWindSimulationComponent>(TEXT("WindSimulationComp"));
 	
@@ -89,6 +131,11 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	EquippedWeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EquippedWeaponMesh->SetGenerateOverlapEvents(false);
 
+	EquippedSheathMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("EquippedSheathMesh"));
+	EquippedSheathMesh->SetupAttachment(GetMesh());
+	EquippedSheathMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EquippedSheathMesh->SetGenerateOverlapEvents(false);
+
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 
@@ -97,61 +144,30 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 
 }
 
-void AEscapeGameCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+void AEscapeGameCharacter::SelectHotbarSlot(int32 SlotIndex)
 {
-	// Set up action bindings
-	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent)) {
-
-		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::DoJumpStart);
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-
-		// Moving
-		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AEscapeGameCharacter::Move);
-		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &AEscapeGameCharacter::Look);
-
-		// Looking
-		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEscapeGameCharacter::Look);
-		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Started, SprintComp, &USprintComponent::StartSprinting);
-		EnhancedInputComponent->BindAction(SprintAction, ETriggerEvent::Completed, SprintComp, &USprintComponent::StopSprinting);
-		EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::StartCrouch);
-		EnhancedInputComponent->BindAction(CrouchAction, ETriggerEvent::Completed, this, &AEscapeGameCharacter::StopCrouch);
-		
-		
-		// 注意第三个参数是 InteractComp，第四个参数是组件的函数地址			
-		EnhancedInputComponent->BindAction(InventoryAction, ETriggerEvent::Started, InteractComp, &UInteractComponent::RequestToggleInventory);
-
-		// 交互键也是同理
-		EnhancedInputComponent->BindAction(InteractAction, ETriggerEvent::Started, InteractComp, &UInteractComponent::OnInteract);
-
-		//切换视角
-		EnhancedInputComponent->BindAction(ToggleCameraAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::ToggleCameraMode);
-		//使用物品
-		EnhancedInputComponent->BindAction(UseItemAction, ETriggerEvent::Started, this, &AEscapeGameCharacter::Input_UseItem);
-		//连击函数
-		EnhancedInputComponent->BindAction(AttackAction,ETriggerEvent::Started,EscapeCombatComp,&UEscapeCombatComponent::Input_AttackStarted);
-		//EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Triggered, EscapeCombatComp, &UEscapeCombatComponent::BeginOrUpdateChargedAttack);
-		EnhancedInputComponent->BindAction(AttackAction, ETriggerEvent::Completed, EscapeCombatComp, &UEscapeCombatComponent::Input_AttackCompleted);
-
-		if (QuestAction)
-		{
-			// Character 只转发输入，Journal 的创建、缓存和输入模式由 PlayerController 管理。
-			EnhancedInputComponent->BindAction(
-				QuestAction,
-				ETriggerEvent::Started,
-				this,
-				&AEscapeGameCharacter::Input_ToggleQuestJournal);
-		}
-		else
-		{
-			UE_LOG(LogTemp, Warning, TEXT("QuestJournal 输入未绑定：QuestAction 为空。Character=%s。"),
-				*GetNameSafe(this));
-		}
-	    
-	}
-	else
+	const int32 MaxSlot = InventoryComp && InventoryComp->InventoryCapacity > 0
+		? FMath::Min(5, InventoryComp->InventoryCapacity) - 1
+		: 4;
+	const int32 ClampedIndex = FMath::Clamp(SlotIndex, 0, FMath::Max(0, MaxSlot));
+	if (CurrentSelectedSlotIndex != ClampedIndex)
 	{
-		UE_LOG(LogEscapeGame, Error, TEXT("'%s' Failed to find an Enhanced Input component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
+		CurrentSelectedSlotIndex = ClampedIndex;
+		OnSelectedHotbarSlotChanged.Broadcast(CurrentSelectedSlotIndex);
+	}
+}
+
+void AEscapeGameCharacter::Input_ToggleInventory()
+{
+	if (InteractComp && InteractComp->OnRequestToggleInventory.IsBound())
+	{
+		InteractComp->RequestToggleInventory();
+		return;
+	}
+
+	if (AEscapeGamePlayerController* EscapePlayerController = Cast<AEscapeGamePlayerController>(GetController()))
+	{
+		EscapePlayerController->ToggleInventoryUI();
 	}
 }
 
@@ -170,107 +186,159 @@ void AEscapeGameCharacter::Input_ToggleQuestJournal()
 	EscapePlayerController->ToggleQuestJournalUI();
 }
 
+void AEscapeGameCharacter::Input_ToggleCharacterAttributes()
+{
+	AEscapeGamePlayerController* EscapePlayerController =
+		Cast<AEscapeGamePlayerController>(GetController());
+	if (!EscapePlayerController)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("角色属性菜单输入转发失败：PlayerController 类型不匹配。Character=%s，Controller=%s。"),
+			*GetNameSafe(this),
+			*GetNameSafe(GetController()));
+		return;
+	}
+
+	EscapePlayerController->ToggleCharacterAttributesUI();
+}
+
+void AEscapeGameCharacter::Input_SelectHotbarSlot1() { if (CanRouteGameplayInput()) { SelectHotbarSlot(0); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot2() { if (CanRouteGameplayInput()) { SelectHotbarSlot(1); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot3() { if (CanRouteGameplayInput()) { SelectHotbarSlot(2); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot4() { if (CanRouteGameplayInput()) { SelectHotbarSlot(3); } }
+void AEscapeGameCharacter::Input_SelectHotbarSlot5() { if (CanRouteGameplayInput()) { SelectHotbarSlot(4); } }
+
+void AEscapeGameCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+
+	// PossessedBy 只在服务器调用，确保服务器先建立 Owner/Avatar 和默认 Ability。
+	if (HasAuthority())
+	{
+		InitializeGASActorInfo();
+	}
+}
+
+void AEscapeGameCharacter::InitializeGASActorInfo()
+{
+	if (!AbilitySystemComponent)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GAS ActorInfo 初始化被跳过：AbilitySystemComponent 为空。Character=%s。"),
+			*GetNameSafe(this));
+		return;
+	}
+
+	// BeginPlay 与 PossessedBy 的调用先后不固定；只有 ActorInfo 实际变化时才重新初始化。
+	if (AbilitySystemComponent->GetOwnerActor() != this || AbilitySystemComponent->GetAvatarActor() != this)
+	{
+		AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
+	}
+
+	GrantConfiguredAbilities();
+}
+
 void AEscapeGameCharacter::BeginPlay()
 {
     Super::BeginPlay();
+
+	if (FirstPersonCameraComponent)
+	{
+		// 第一人称已废弃；清理旧蓝图资产中残留的反序列化组件实例。
+		FirstPersonCameraComponent->SetActive(false);
+		FirstPersonCameraComponent->DestroyComponent();
+		FirstPersonCameraComponent = nullptr;
+	}
+	bIsFirstPerson = false;
+
+	// 本地 BeginPlay 保留为非服务器实例的 ActorInfo 兼容路径。
+	InitializeGASActorInfo();
+	if (StateMachineComp)
+	{
+		StateMachineComp->OnStateChanged.AddUniqueDynamic(this, &ThisClass::HandleInputStateChanged);
+	}
+	if (AbilityAttributeSet)
+	{
+		AbilityAttributeSet->OnDeathRequested.AddUniqueDynamic(this, &ThisClass::HandleDeathRequested);
+	}
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->OnCombatModeChanged.AddUniqueDynamic(this, &ThisClass::HandleCombatModeChanged);
+	}
 
 	if (DefaultWeaponDefinition)
 	{
 		EquipWeapon(DefaultWeaponDefinition);
 	}
 
-    // ==========================================
-    // 🛠️ 【基础调试】核心挂载组件状态大排查
-    // ==========================================
-    UE_LOG(LogTemp, Warning, TEXT("=========== 香子兰组件体检开始 ==========="));
+	// 基础组件初始化状态诊断，避免运行时刷屏级 Warning。
+	if (!StateMachineComp)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 StateMachineComp：Character=%s。"), *GetNameSafe(this));
+	}
+	if (!SprintComp)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 SprintComp：Character=%s。"), *GetNameSafe(this));
+	}
+	if (!AbilityAttributeSet)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 AbilityAttributeSet，角色无法读取战斗属性。Character=%s。"), *GetNameSafe(this));
+	}
+	if (!InventoryComp)
+	{
+		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 InventoryComp：Character=%s。"), *GetNameSafe(this));
+	}
 
-    if (StateMachineComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 状态机组件挂载成功！类名: %s"), *StateMachineComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！StateMachineComp 是空指针(nullptr)喵！"));
-    }
+	// HUD 生命周期统一由 AEscapeGamePlayerController 托管与复用，防止角色重生/切换 Pawn 时重复创建泄漏。
+	if (IsLocallyControlled())
+	{
+		if (AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController()))
+		{
+			PC->EnsureHUDForPawn(this);
+		}
+		else if (!HUDWidgetClass)
+		{
+			UE_LOG(LogEscapeGame, Warning, TEXT("跳过 HUD 创建：本地玩家角色未配置 HUDWidgetClass。Character=%s。"),
+				*GetNameSafe(this));
+		}
+	}
+}
 
-    if (SprintComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 冲刺组件挂载成功！类名: %s"), *SprintComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！SprintComp 是空指针(nullptr)喵！"));
-    }
-
-    if (AttributeComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 属性组件挂载成功！类名: %s"), *AttributeComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！AttributeComp 是空指针(nullptr)喵！"));
-    }
-
-    if (InventoryComp)
-    {
-        UE_LOG(LogTemp, Log, TEXT("✅ 背包组件挂载成功！类名: %s"), *InventoryComp->GetClass()->GetName());
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("❌ 警报！InventoryComp 是空指针(nullptr)喵！"));
-    }
-
-    UE_LOG(LogTemp, Warning, TEXT("========================================"));
-
-
-    // ==========================================
-    // 基础业务逻辑层：本地玩家创建 UI
-    // ==========================================
-    UE_LOG(LogTemp, Warning, TEXT("HUD诊断：IsLocallyControlled=%s, HUDWidgetClass=%s, Controller=%s"),
-        IsLocallyControlled() ? TEXT("true") : TEXT("false"),
-        HUDWidgetClass ? *HUDWidgetClass->GetName() : TEXT("None"),
-        GetController() ? *GetController()->GetName() : TEXT("None"));
-
-    if (IsLocallyControlled() && HUDWidgetClass)
-    {
-        AEscapeGamePlayerController* PC = Cast<AEscapeGamePlayerController>(GetController());
-        UGameHUDWidget* HUD = CreateWidget<UGameHUDWidget>(GetWorld(), HUDWidgetClass);
-        if (HUD)
-        {
-            UE_LOG(LogTemp, Warning, TEXT("HUD诊断：CreateWidget 成功，准备 AddToViewport。Widget=%s"), *HUD->GetName());
-            HUD->AddToViewport(); //
-            UE_LOG(LogTemp, Warning, TEXT("HUD诊断：AddToViewport 已执行，准备 InitializeWidget。"));
-            HUD->InitializeWidget(AttributeComp, SprintComp, InventoryComp); //
-        }
-        else
-        {
-            UE_LOG(LogTemp, Error, TEXT("HUD诊断：CreateWidget 失败。请检查 HUDWidgetClass 是否继承自 GameHUDWidget。"));
-        }
-
-        if (PC && InteractComp)
-        {
-            // 当组件喊话时 -> 自动调用控制器的 ToggleInventoryUI
-            InteractComp->OnRequestToggleInventory.AddDynamic(PC, &AEscapeGamePlayerController::ToggleInventoryUI); //
-        }
-    }
-    else
-    {
-        UE_LOG(LogTemp, Error, TEXT("HUD诊断：跳过 HUD 创建。原因可能是非本地控制角色，或 HUDWidgetClass 未配置。"));
-    }
+UAbilitySystemComponent* AEscapeGameCharacter::GetAbilitySystemComponent() const
+{
+	return AbilitySystemComponent;
 }
 void AEscapeGameCharacter::Move(const FInputActionValue& Value)
 {
+	if (!CanRouteGameplayInput())
+	{
+		return;
+	}
 	FVector2D MovementVector = Value.Get<FVector2D>();
+	if (MovementVector.IsNearlyZero())
+	{
+		ClearCameraRelativeMoveDirection();
+	}
+	if (StateMachineComp)
+	{
+		const ECharacterState CurrentState = StateMachineComp->GetCurrentState();
+		if (CurrentState == ECharacterState::Dead || CurrentState == ECharacterState::Stunned ||
+			CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::KnockDown)
+		{
+			return;
+		}
+	}
 
-	// 【核心修复】：只要轴向有输入，说明玩家正在尝试位移
-	if (!MovementVector.IsZero() && StateMachineComp)
+	if (!MovementVector.IsNearlyZero() && !CombatArbiterComp && StateMachineComp)
 	{
 		ECharacterState CurrentState = StateMachineComp->GetCurrentState();
-		// 只有当前是 Idle 时才切为 Moving，绝对不能打断 Attacking、Sprinting、Stunned 等高优先级状态
+		// 无仲裁器时的旧兼容路径：仅在 Idle 时切为 Moving
 		if (CurrentState == ECharacterState::Idle)
 		{
 			StateMachineComp->SetState(ECharacterState::Moving);
 		}
+	}
+	if (ActionRequestComp)
+	{
+		ActionRequestComp->SetMovementInputVector(MovementVector);
 	}
 
 	// 保持原有的底层移动路由不变
@@ -288,8 +356,53 @@ void AEscapeGameCharacter::Look(const FInputActionValue& Value)
 
 void AEscapeGameCharacter::DoMove(float Right, float Forward)
 {
+	if (Controller && Controller->IsMoveInputIgnored())
+	{
+		ClearCameraRelativeMoveDirection();
+		return;
+	}
 	if (GetController() != nullptr)
 	{
+		const FRotator CameraYaw(0.f, GetControlRotation().Yaw, 0.f);
+		const FVector CameraForward = FRotationMatrix(CameraYaw).GetUnitAxis(EAxis::X);
+		const FVector CameraRight = FRotationMatrix(CameraYaw).GetUnitAxis(EAxis::Y);
+		const FVector CameraWorldInput = CameraForward * Forward + CameraRight * Right;
+		LastCameraRelativeMoveDirection = CameraWorldInput.GetSafeNormal2D();
+		if (LastCameraRelativeMoveDirection.IsNearlyZero())
+		{
+			ClearCameraRelativeMoveDirection();
+		}
+		if (SprintComp)
+		{
+			SprintComp->SetMovementInputActive(!LastCameraRelativeMoveDirection.IsNearlyZero());
+		}
+
+		// 地面招式/弹反/处决与硬控期间保留摇杆方向缓存供换段转向与 MoveCancel 使用，但禁止注入底层行走位移污染 RootMotion 与基础状态机。
+		if (CombatArbiterComp)
+		{
+			const EMasterCombatState MasterState = CombatArbiterComp->GetMasterState();
+			const UCharacterMovementComponent* MovementComp = GetCharacterMovement();
+			const bool bIsAirborne = MovementComp && MovementComp->IsFalling();
+			if (CombatArbiterComp->IsHardControlledOrDead() ||
+				(!bIsAirborne && (MasterState == EMasterCombatState::Attacking ||
+								  MasterState == EMasterCombatState::Parrying ||
+								  MasterState == EMasterCombatState::Execution)))
+			{
+				return;
+			}
+		}
+
+		if (CombatTargetingComp && CombatTargetingComp->IsLocked())
+		{
+			// 先把镜头空间输入转换为世界方向，再投影到“朝向目标/绕目标”局部坐标。
+			const FVector RelativeInput = CombatTargetingComp->GetTargetRelativeDirection(CameraWorldInput);
+			const FVector TargetForward = (CombatTargetingComp->GetCurrentTarget()->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+			const FVector TargetRight = FVector::CrossProduct(FVector::UpVector, TargetForward).GetSafeNormal();
+			AddMovementInput(TargetForward, RelativeInput.X);
+			AddMovementInput(TargetRight, RelativeInput.Y);
+			return;
+		}
+
 		// find out which way is forward
 		const FRotator Rotation = GetController()->GetControlRotation();
 		const FRotator YawRotation(0, Rotation.Yaw, 0);
@@ -305,6 +418,30 @@ void AEscapeGameCharacter::DoMove(float Right, float Forward)
 		AddMovementInput(RightDirection, Right);
 		
 	}
+	else
+	{
+		ClearCameraRelativeMoveDirection();
+	}
+}
+
+void AEscapeGameCharacter::ClearCameraRelativeMoveDirection()
+{
+	LastCameraRelativeMoveDirection = FVector::ZeroVector;
+	if (ActionRequestComp)
+	{
+		ActionRequestComp->SetMovementInputVector(FVector2D::ZeroVector);
+	}
+	if (SprintComp)
+	{
+		SprintComp->SetMovementInputActive(false);
+	}
+	if (AbilitySystemComponent)
+	{
+		if (UEscapeDodgeAbility* Dodge = Cast<UEscapeDodgeAbility>(AbilitySystemComponent->GetAnimatingAbility()))
+		{
+			Dodge->NotifyMovementInputReleased();
+		}
+	}
 }
 
 void AEscapeGameCharacter::DoLook(float Yaw, float Pitch)
@@ -317,37 +454,71 @@ void AEscapeGameCharacter::DoLook(float Yaw, float Pitch)
 	}
 }
 
+void AEscapeGameCharacter::Jump()
+{
+	if ((AbilitySystemComponent &&
+		 (AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Rolling) ||
+		  AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dodging))) ||
+		(CombatArbiterComp && CombatArbiterComp->IsHardControlledOrDead()))
+	{
+		return;
+	}
+	Super::Jump();
+}
+
+bool AEscapeGameCharacter::CanJumpInternal_Implementation() const
+{
+	const bool bBlockedByFSM =
+		(AbilitySystemComponent && AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Rolling)) ||
+		(CombatArbiterComp && CombatArbiterComp->IsHardControlledOrDead());
+	return !bBlockedByFSM && Super::CanJumpInternal_Implementation();
+}
+
 void AEscapeGameCharacter::DoJumpStart()
 {
 	// 1. 查岗：如果被定身（打开了背包），直接无视跳跃请求
-	if (Controller && Controller->IsMoveInputIgnored())
+	if (!CanRouteGameplayInput() || (Controller && Controller->IsMoveInputIgnored()))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("跳跃被拒绝：当前 Controller 正在忽略移动输入，通常是背包或 UI 打开中。"));
 		return;
 	}
-	
-	if (EscapeCombatComp)
+
+	if (CombatArbiterComp && CombatArbiterComp->IsHardControlledOrDead())
 	{
-		// 【正确的做法】：通过组件的接口去查 Tag！
-		if (EscapeCombatComp->HasCombatTag(EscapeGameplayTags::Action_State_Attacking) || 
-			EscapeCombatComp->HasCombatTag(EscapeGameplayTags::Action_Combat_Heavy_Charge) ||
-			EscapeCombatComp->HasCombatTag(EscapeGameplayTags::Action_ChargedAttack_Release))
-		{
-			UE_LOG(LogTemp, Warning, TEXT("香子兰嘲讽：正在挥刀呢，跳什么跳！"));
-			return;
-		}
+		return;
 	}
-	Jump();
+
+	if (ActionRequestComp && CombatArbiterComp)
+	{
+		// 统一送入 Layer 1 预输入缓冲并交由仲裁器单一权威起跳，避免与 CharacterMovement 同帧双路径起跳残留未消费缓冲。
+		ActionRequestComp->NotifyJumpPressed();
+		return;
+	}
+
+	if (CanJump())
+	{
+		Jump();
+	}
 }
 
 void AEscapeGameCharacter::DoJumpEnd()
 {
-	// signal the character to stop jumping
+	if (ActionRequestComp)
+	{
+		ActionRequestComp->NotifyJumpReleased();
+	}
 	StopJumping();
 }
 
 void AEscapeGameCharacter::StartCrouch()
 {
+	if (!CanRouteGameplayInput())
+	{
+		return;
+	}
+	if (CombatArbiterComp && !CombatArbiterComp->CanCrouch())
+	{
+		return;
+	}
 	// 【安全检查1】获取 CharacterMovement，必须判空
 	UCharacterMovementComponent* MovementComp = GetCharacterMovement();
 	if (!MovementComp)
@@ -364,7 +535,7 @@ void AEscapeGameCharacter::StartCrouch()
 	}
 
 	// 【安全检查3】检查 SprintComp 是否有效
-	if (SprintComp && SprintComp->bSprintRequested)
+	if (SprintComp && SprintComp->IsSprintRequested())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("下蹲被拒绝：当前正在请求冲刺，避免冲刺和下蹲状态互相覆盖。"));
 		return;
@@ -379,103 +550,239 @@ void AEscapeGameCharacter::StopCrouch()
 }
 void AEscapeGameCharacter::ToggleCameraMode()
 {
-	bIsFirstPerson = !bIsFirstPerson;
-	if (bIsFirstPerson)
-	{	
-		FollowCamera->SetActive(false);
-		FirstPersonCameraComponent->SetActive(true);
-		bUseControllerRotationYaw = true;
-		
-	}
-	else
+	// 第一人称已废弃；始终维持第三人称跟随相机。
+	bIsFirstPerson = false;
+	bUseControllerRotationYaw = false;
+	if (FollowCamera)
 	{
 		FollowCamera->SetActive(true);
+	}
+	if (FirstPersonCameraComponent)
+	{
 		FirstPersonCameraComponent->SetActive(false);
-		bUseControllerRotationYaw = false;
 	}
 }
 
-void AEscapeGameCharacter::Input_UseItem(const FInputActionValue& Value)
+void AEscapeGameCharacter::GrantConfiguredAbilities()
 {
-	// 1. 先判断布尔值，确保按键确实触发了 (虽然 Started 肯定是触发了)
-	const bool bIsPressed = Value.Get<bool>();
+	if (!AbilitySystemComponent || !HasAuthority() || bConfiguredAbilitiesGranted)
+	{
+		return;
+	}
 
-	if (bIsPressed && InventoryComp) // 别忘了判空！
+	// 集中遍历编辑器可覆盖的 Ability 类，避免每个能力重复一套授予代码。
+	const TSubclassOf<UGameplayAbility> AbilityClasses[] = {
+		LightComboAbilityClass,
+		PowerAttackAbilityClass,
+		DodgeAbilityClass,
+		RollAbilityClass,
+		AirAttackAbilityClass,
+		StanceAbilityClass,
+		ParryAbilityClass,
+		ExecutionAbilityClass,
+		BuffAbilityClass,
+		DrinkPotionAbilityClass};
+
+	for (const TSubclassOf<UGameplayAbility>& AbilityClass : AbilityClasses)
 	{
-		// 2. 这里就是“桥梁”！
-		// 角色知道 CurrentSelectedSlotIndex 是多少，把它传给组件
-		InventoryComp->UseItem(CurrentSelectedSlotIndex);
+		if (AbilityClass)
+		{
+			AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
+		}
 	}
-	else if (bIsPressed)
+
+	// 配置类在 BeginPlay 前已由 CDO/Blueprint 确定；本 Pawn 生命周期内只执行一次授予。
+	bConfiguredAbilitiesGranted = true;
+}
+
+UAnimMontage* AEscapeGameCharacter::GetDrinkPotionMontage(bool bIsMoving, bool bIsRunning) const
+{
+	if (!bIsMoving)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("使用物品失败：InventoryComp 为空，Slot=%d。"), CurrentSelectedSlotIndex);
+		return DrinkPotionStandingMontage;
 	}
+	return bIsRunning ? DrinkPotionRunMontage : DrinkPotionWalkMontage;
 }
 
 FCombatDamageResult AEscapeGameCharacter::ApplyDamage_Implementation(const FCombatDamageContext& DamageContext)
 {
 	FCombatDamageResult result;
-	if (!AttributeComp || !StateMachineComp)
+	if (!AbilitySystemComponent || !AbilityAttributeSet || !StateMachineComp)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("受击失败：AttributeComp=%s, StateMachineComp=%s。"),
-			*GetNameSafe(AttributeComp),
+		UE_LOG(LogTemp, Warning, TEXT("受击失败：GAS AttributeSet=%s, AbilitySystemComponent=%s, StateMachineComp=%s。"),
+			*GetNameSafe(AbilityAttributeSet),
+			*GetNameSafe(AbilitySystemComponent),
 			*GetNameSafe(StateMachineComp));
 		return result;
 	}
 
-	if (StateMachineComp->GetCurrentState() == ECharacterState::Dead)
+	const bool bIsAlreadyDead = CombatArbiterComp
+		? (CombatArbiterComp->GetMasterState() == EMasterCombatState::Dead)
+		: (StateMachineComp->GetCurrentState() == ECharacterState::Dead);
+	if (bIsAlreadyDead)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("受击被忽略：角色已经死亡，Instigator=%s, Damage=%.2f。"),
+		UE_LOG(LogTemp, Warning, TEXT("受击被忽略：角色已经死亡，Instigator=%s, DamageMultiplier=%.2f。"),
 			*GetNameSafe(DamageContext.InstigatorActor),
-			DamageContext.DamageValue);
+			DamageContext.DamageMultiplier);
 		return result;
 	}
-	const float DamageToApply = FMath::Max(0.f, DamageContext.DamageValue);
-	if (DamageToApply<=0.f)
+	const float DamageMultiplier = FMath::Max(0.f, DamageContext.DamageMultiplier);
+	const float PostureDamageToApply = FMath::Max(0.f, DamageContext.PostureDamageValue);
+	if (DamageMultiplier <= 0.f && PostureDamageToApply <= 0.f)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("受击被忽略：伤害值非法或为零，Instigator=%s, Damage=%.2f。"),
+		UE_LOG(LogTemp, Warning, TEXT("受击被忽略：动作倍率与架势伤害均为零，Instigator=%s, DamageMultiplier=%.2f, PostureDamage=%.2f。"),
 			*GetNameSafe(DamageContext.InstigatorActor),
-			DamageContext.DamageValue);
+			DamageContext.DamageMultiplier,
+			DamageContext.PostureDamageValue);
 		return result;
 	}
 
-	// 伤害结果由生命组件的实际扣血量反推，避免护盾/Clamp 等逻辑导致返回值和真实生命不同步。
-	const float OldHealth =  AttributeComp->CurrentHealth;
-	AttributeComp ->ApplyHealthChange(-DamageToApply);
-	const float NewHealth = AttributeComp->CurrentHealth;
+	// 兼容旧 IEscapeCombatDamageable 入口时，也必须遵守 GAS 无敌状态。
+	if (AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Invincible))
+	{
+		UE_LOG(LogTemp, VeryVerbose, TEXT("受击被忽略：角色处于无敌窗口，Instigator=%s。"),
+			*GetNameSafe(DamageContext.InstigatorActor));
+		return result;
+	}
+
+	// 伤害结果由 GAS AttributeSet 的实际扣血量反推，避免 Clamp 导致返回值和真实生命不同步。
+	const float OldHealth = AbilityAttributeSet->GetHealth();
+	const float OldPosture = AbilityAttributeSet->GetPosture();
+	// 接口只运输动作；必须由攻击者创建 Spec，不能在目标 ASC 上伪造 Source 属性。
+	UEscapeAbilitySystemComponent* SourceASC = Cast<UEscapeAbilitySystemComponent>(
+		UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(DamageContext.InstigatorActor, true));
+	if (!SourceASC || !SourceASC->ApplyAttackEffectToTarget(
+		AbilitySystemComponent,
+		DamageMultiplier,
+		PostureDamageToApply,
+		0.f,
+		DamageContext.InstigatorActor,
+		&DamageContext.HitResult))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("受击失败：GAS Combat Effect 未应用，Instigator=%s。"),
+			*GetNameSafe(DamageContext.InstigatorActor));
+		return result;
+	}
+	const float NewHealth = AbilityAttributeSet->GetHealth();
+	const float NewPosture = AbilityAttributeSet->GetPosture();
 	
 	const float ActualDamage = FMath::Max(0.f, OldHealth - NewHealth);
 	
 	result.bApplied = ActualDamage > 0.f;
 	
 	result.ActualDamage = ActualDamage;
+	result.ActualPostureDamage = FMath::Max(0.f, OldPosture - NewPosture);
+	result.bPostureDamageApplied = result.ActualPostureDamage > 0.f;
 	
 	result.bKilled = NewHealth <= 0.f && OldHealth > 0.f;
 	
 	if (result.bKilled)
 	{
-		StateMachineComp->ApplyDeath();
+		HandleDeathRequested();
 	}
-	
-	if (result.bApplied && GetCharacterMovement())
+	else if (CombatArbiterComp)
 	{
-		GetCharacterMovement()->AddImpulse(DamageContext.HitImpulse);
+		CombatArbiterComp->EnterCombatMode();
 	}
 	return result;
 }
 
-float AEscapeGameCharacter::GetBaseDamage_Implementation() const
+void AEscapeGameCharacter::RequestDamageReaction_Implementation(
+	const FCombatDamageContext& DamageContext,
+	const FCombatDamageResult& DamageResult)
 {
-	return EscapeCombatComp ? EscapeCombatComp->GetCurrentActionBaseDamage() : 0.f;
+	const bool bDamageOrPostureApplied = DamageResult.bApplied || DamageResult.bPostureDamageApplied;
+	if (!DamageResult.bKilled && bDamageOrPostureApplied && CombatArbiterComp)
+	{
+		CombatArbiterComp->EnterCombatMode();
+	}
+	// 受击物理击退/浮空冲量统一归位到现役 RequestDamageReaction 管线，使 AttackHitResolver 命中具备完整物理反馈。
+	if (!DamageResult.bKilled && bDamageOrPostureApplied &&
+		!DamageContext.HitImpulse.ContainsNaN() && !DamageContext.HitImpulse.IsNearlyZero())
+	{
+		if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+		{
+			MoveComp->AddImpulse(DamageContext.HitImpulse, true);
+		}
+	}
+	if (StateMachineComp)
+	{
+		StateMachineComp->RequestDamageReaction(DamageContext, DamageResult);
+	}
 }
 
 int32 AEscapeGameCharacter::GetCurrentComboCount_Implementation() const
 {
-	return EscapeCombatComp ? EscapeCombatComp->GetCurrentComboCount() : 0;
+	return CombatArbiterComp ? CombatArbiterComp->GetCurrentComboCount() : 0;
+}
+
+void AEscapeGameCharacter::HandleDeathRequested()
+{
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->RequestDeferredDeath();
+		return;
+	}
+	if (StateMachineComp)
+	{
+		StateMachineComp->ApplyDeath();
+	}
+}
+
+void AEscapeGameCharacter::HandleCombatModeChanged(EExplorationCombatMode NewMode, EExplorationCombatMode OldMode)
+{
+	RefreshWeaponAttachmentForCombatMode();
+}
+
+void AEscapeGameCharacter::RefreshWeaponAttachmentForCombatMode()
+{
+	const bool bUseSheathedSocket = CombatArbiterComp && !CombatArbiterComp->IsInCombat();
+	FEscapeWeaponAttachmentHelper::RefreshWeaponSocketAttachment(
+		GetMesh(),
+		EquippedWeaponMesh,
+		CurrentWeaponDefinition,
+		FAttachmentTransformRules::SnapToTargetNotIncludingScale,
+		bUseSheathedSocket);
+}
+
+void AEscapeGameCharacter::ResetForRespawn()
+{
+	ResetGameplayInput();
+	if (bIsCrouched)
+	{
+		UnCrouch();
+	}
+	if (AbilityAttributeSet)
+	{
+		AbilityAttributeSet->SetHealth(AbilityAttributeSet->GetMaxHealth());
+		AbilityAttributeSet->SetStamina(AbilityAttributeSet->GetMaxStamina());
+		AbilityAttributeSet->SetPosture(AbilityAttributeSet->GetMaxPosture());
+	}
+	if (SprintComp)
+	{
+		SprintComp->ResetForRespawn();
+	}
+	if (CombatTargetingComp)
+	{
+		CombatTargetingComp->ClearLock();
+	}
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->ResetForRespawn();
+	}
+	else if (StateMachineComp)
+	{
+		StateMachineComp->ResetForRespawn();
+	}
+	RefreshWeaponAttachmentForCombatMode();
 }
 
 void AEscapeGameCharacter::NotifyHitConfirmed_Implementation(AActor* HitTarget, const FHitResult& HitResult)
 {
+	if (CombatArbiterComp)
+	{
+		CombatArbiterComp->EnterCombatMode();
+	}
 	UE_LOG(
 		LogTemp,
 		Log,
@@ -495,36 +802,37 @@ bool AEscapeGameCharacter::EquipWeapon(UWeaponDefinition* WeaponDef)
 		return true;
 	}
 
-	if (!WeaponDef->WeaponMesh || !EquippedWeaponMesh || !GetMesh())
+	// 先对挂点与剑鞘做预检，失败时不中止当前攻击生命周期；通过后再作废旧攻击并统一经辅助装配。
+	if (!WeaponDef->WeaponMesh || !EquippedWeaponMesh || !GetMesh() ||
+		WeaponDef->AttachSocketName.IsNone() || !GetMesh()->DoesSocketExist(WeaponDef->AttachSocketName) ||
+		(WeaponDef->SheathMesh && (!EquippedSheathMesh || WeaponDef->SheathAttachSocketName.IsNone() ||
+			!GetMesh()->DoesSocketExist(WeaponDef->SheathAttachSocketName))))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：WeaponDef=%s, WeaponMesh=%s, EquippedWeaponMesh=%s, CharacterMesh=%s。"),
-			*GetNameSafe(WeaponDef),
-			*GetNameSafe(WeaponDef->WeaponMesh),
-			*GetNameSafe(EquippedWeaponMesh),
-			*GetNameSafe(GetMesh()));
+		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：WeaponDef=%s，角色骨骼网格或武器/剑鞘插槽配置无效。"),
+			*GetNameSafe(WeaponDef));
 		return false;
 	}
 
-	if (!GetMesh()->DoesSocketExist(WeaponDef->AttachSocketName))
+	// 先作废旧攻击，再复用武器组件，避免旧轨迹跨到新武器并沿用旧伤害快照。
+	if (AttackRuntimeComp)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：角色缺少挂载 Socket [%s]"), *WeaponDef->AttachSocketName.ToString());
-		return false;
+		AttackRuntimeComp->EndAllAttacks();
 	}
 
-	EquippedWeaponMesh->SetStaticMesh(WeaponDef->WeaponMesh);
-	EquippedWeaponMesh->AttachToComponent(
+	const bool bUseSheathedSocket = CombatArbiterComp && !CombatArbiterComp->IsInCombat();
+	FString FailReason;
+	if (!FEscapeWeaponAttachmentHelper::ApplyWeaponAndSheathMeshes(
 		GetMesh(),
+		EquippedWeaponMesh,
+		EquippedSheathMesh,
+		WeaponDef,
 		FAttachmentTransformRules::SnapToTargetNotIncludingScale,
-		WeaponDef->AttachSocketName
-	);
-
-	if (EscapeCombatComp)
+		bUseSheathedSocket,
+		true,
+		&FailReason))
 	{
-		EscapeCombatComp->SetEquippedWeapon(WeaponDef, EquippedWeaponMesh);
-	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("装备武器警告：EscapeCombatComp 为空，武器 Mesh 已挂载但战斗组件不会读取武器数据。"));
+		UE_LOG(LogTemp, Warning, TEXT("装备武器失败：WeaponDef=%s（%s）。"), *GetNameSafe(WeaponDef), *FailReason);
+		return false;
 	}
 
 	CurrentWeaponDefinition = WeaponDef;
@@ -533,15 +841,11 @@ bool AEscapeGameCharacter::EquipWeapon(UWeaponDefinition* WeaponDef)
 
 void AEscapeGameCharacter::UnequipWeapon()
 {
+	// 清空 Mesh 前同步作废攻击身份，当前 Sweep 的剩余候选也会被拒绝。
+	if (AttackRuntimeComp)
+	{
+		AttackRuntimeComp->EndAllAttacks();
+	}
 	CurrentWeaponDefinition = nullptr;
-
-	if (EquippedWeaponMesh)
-	{
-		EquippedWeaponMesh->SetStaticMesh(nullptr);
-	}
-
-	if (EscapeCombatComp)
-	{
-		EscapeCombatComp->ClearEquippedWeapon();
-	}
+	FEscapeWeaponAttachmentHelper::ClearWeaponAndSheathMeshes(EquippedWeaponMesh, EquippedSheathMesh);
 }

@@ -1,4 +1,4 @@
-﻿// Fill out your copyright notice in the Description page of Project Settings.
+// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -23,11 +23,6 @@ class ESCAPEGAME_API IEscapeCombatAttacker
 
 	// Add interface functions to this class. This is the class that will be inherited to implement this interface.
 public:
-    /** * 获取攻击者的基础伤害
-     * 用于受击方在计算最终伤害前进行二次修正（比如某些怪对特定攻击者有防御加成）
-     */
-    UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Combat|Attacker")
-    float GetBaseDamage() const;
 
     /** * 获取当前的连击数
      * 受击方可以根据你的连击数播放不同的受击动画（比如第3段攻击触发大击退）

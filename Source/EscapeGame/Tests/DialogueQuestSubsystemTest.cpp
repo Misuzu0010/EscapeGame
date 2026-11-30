@@ -1,11 +1,17 @@
-﻿#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 #include "Dialogue/DialogueDefinition.h"
+#include "Dialogue/DialogueNPC.h"
+#include "Dialogue/DialogueParticipantComponent.h"
+#include "Dialogue/EscapeDialogueSaveGame.h"
 #include "Dialogue/QuestDefinition.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDialogueQuestSubsystemSelectOptionChangesNodeTest,
@@ -1613,6 +1619,535 @@ bool FDialogueQuestSubsystemSetTrackedQuestSwitchesBetweenValidQuestsTest::RunTe
 
 	TestTrue(TEXT("Second valid quest can replace the tracked quest"), Subsystem->SetTrackedQuest(SecondQuestID));
 	TestEqual(TEXT("Tracked quest changes to the second quest"), Subsystem->GetTrackedQuestID(), SecondQuestID);
+	return true;
+}
+
+namespace DialogueRefactorTestHelpers
+{
+	// 为涉及 Actor 生命周期与临时场景的自动化测试提供安全创建与销毁的临时 UWorld。
+	struct FDialogueTestWorldFixture
+	{
+		UWorld* World = nullptr;
+		bool bBegunPlay = false;
+
+		bool Init()
+		{
+			World = UWorld::CreateWorld(EWorldType::Game, false);
+			if (!World)
+			{
+				return false;
+			}
+
+			if (GEngine)
+			{
+				FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+				WorldContext.SetCurrentWorld(World);
+			}
+
+			const FURL Url;
+			World->InitializeActorsForPlay(Url);
+			World->BeginPlay();
+			bBegunPlay = true;
+			return true;
+		}
+
+		~FDialogueTestWorldFixture()
+		{
+			if (World)
+			{
+				if (bBegunPlay)
+				{
+					World->EndPlay(EEndPlayReason::Quit);
+				}
+				if (GEngine)
+				{
+					GEngine->DestroyWorldContext(World);
+				}
+				World->DestroyWorld(false);
+				World = nullptr;
+			}
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemGetAvailableOptionsQuestStateIsNotStartedAndNotEqualTest,
+	"EscapeGame.Dialogue.GetAvailableOptions.QuestStateIsMatchesNotStartedAndNotEqual",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemGetAvailableOptionsQuestStateIsNotStartedAndNotEqualTest::RunTest(const FString& Parameters)
+{
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GetTransientPackage());
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	const FGameplayTag DialogueID = EscapeGameplayTags::Dialogue_NPC01_QuestTest;
+	const FGameplayTag RootNodeID = EscapeGameplayTags::Dialogue_Node_NPC01_QuestOffer;
+	const FGameplayTag NPCID = EscapeGameplayTags::NPC_NPC01;
+	const FGameplayTag QuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag OfferOptionID = EscapeGameplayTags::Dialogue_Option_NPC01_AcceptQuest;
+	const FGameplayTag NotCompletedOptionID = EscapeGameplayTags::Dialogue_Option_NPC01_AskProgress;
+	const FGameplayTag ActiveOnlyOptionID = EscapeGameplayTags::Dialogue_Option_NPC01_TurnInQuest;
+
+	// 选项 1：未登记任务应按 NotStarted 匹配；SortOrder 设为 20 验证稳定升序排列。
+	FDialogueCondition NotStartedCondition;
+	NotStartedCondition.ConditionType = EDialogueConditionType::QuestStateIs;
+	NotStartedCondition.ComparisonMode = EConditionCompareMode::Equal;
+	NotStartedCondition.QuestID = QuestID;
+	NotStartedCondition.ExpectedQuestState = EQuestState::NotStarted;
+
+	FDialogueOption OfferOption;
+	OfferOption.OptionID = OfferOptionID;
+	OfferOption.OptionText = FText::FromString(TEXT("Offer quest"));
+	OfferOption.SortOrder = 20;
+	OfferOption.Conditions.Add(NotStartedCondition);
+
+	// 选项 2：使用 NotEqual 验证非 Completed 任务均可显示；SortOrder 设为 10 应排在最前。
+	FDialogueCondition NotCompletedCondition;
+	NotCompletedCondition.ConditionType = EDialogueConditionType::QuestStateIs;
+	NotCompletedCondition.ComparisonMode = EConditionCompareMode::NotEqual;
+	NotCompletedCondition.QuestID = QuestID;
+	NotCompletedCondition.ExpectedQuestState = EQuestState::Completed;
+
+	FDialogueOption NotCompletedOption;
+	NotCompletedOption.OptionID = NotCompletedOptionID;
+	NotCompletedOption.OptionText = FText::FromString(TEXT("Quest not completed"));
+	NotCompletedOption.SortOrder = 10;
+	NotCompletedOption.Conditions.Add(NotCompletedCondition);
+
+	// 选项 3：仅任务 Active 时显示。
+	FDialogueCondition ActiveCondition;
+	ActiveCondition.ConditionType = EDialogueConditionType::QuestStateIs;
+	ActiveCondition.ComparisonMode = EConditionCompareMode::Equal;
+	ActiveCondition.QuestID = QuestID;
+	ActiveCondition.ExpectedQuestState = EQuestState::Active;
+
+	FDialogueOption ActiveOnlyOption;
+	ActiveOnlyOption.OptionID = ActiveOnlyOptionID;
+	ActiveOnlyOption.OptionText = FText::FromString(TEXT("Quest active"));
+	ActiveOnlyOption.SortOrder = 30;
+	ActiveOnlyOption.Conditions.Add(ActiveCondition);
+
+	FDialogueNode RootNode;
+	RootNode.NodeID = RootNodeID;
+	RootNode.SpeakerID = NPCID;
+	RootNode.SpeakerText = FText::FromString(TEXT("Quest check"));
+	RootNode.Options.Add(OfferOption);
+	RootNode.Options.Add(NotCompletedOption);
+	RootNode.Options.Add(ActiveOnlyOption);
+
+	UDialogueDefinition* Dialogue = NewObject<UDialogueDefinition>(GetTransientPackage());
+	Dialogue->DialogueID = DialogueID;
+	Dialogue->StartNodeID = RootNodeID;
+	Dialogue->Nodes.Add(RootNode);
+
+	Subsystem->LoadedDialogueDefinitions.Add(DialogueID, Dialogue);
+	Subsystem->bConversationOpen = true;
+	Subsystem->ActiveSession.DialogueID = DialogueID;
+	Subsystem->ActiveSession.CurrentNodeID = RootNodeID;
+	Subsystem->ActiveSession.NPC_ID = NPCID;
+	Subsystem->ActiveSession.bIsActive = true;
+
+	// 1. QuestRuntimeMap 尚无该任务：NotStarted 与 NotEqual(Completed) 均匹配且按 SortOrder 升序排列。
+	const TArray<FDialogueOption> InitialOptions = Subsystem->GetAvailableOptions();
+	TestEqual(TEXT("Missing quest matches NotStarted and NotEqual Completed"), InitialOptions.Num(), 2);
+	if (InitialOptions.Num() == 2)
+	{
+		TestEqual(TEXT("Lower SortOrder option appears first"), InitialOptions[0].OptionID, NotCompletedOptionID);
+		TestEqual(TEXT("Higher SortOrder option appears second"), InitialOptions[1].OptionID, OfferOptionID);
+	}
+
+	// 2. 切为 Active 后：NotStarted 不再匹配，Active 与 NotEqual(Completed) 匹配。
+	FQuestRuntimeState& RuntimeState = Subsystem->QuestRuntimeMap.FindOrAdd(QuestID);
+	RuntimeState.QuestID = QuestID;
+	RuntimeState.QuestState = EQuestState::Active;
+	const TArray<FDialogueOption> ActiveOptions = Subsystem->GetAvailableOptions();
+	TestEqual(TEXT("Active quest matches NotEqual Completed and Active"), ActiveOptions.Num(), 2);
+	if (ActiveOptions.Num() == 2)
+	{
+		TestEqual(TEXT("First option remains NotCompleted"), ActiveOptions[0].OptionID, NotCompletedOptionID);
+		TestEqual(TEXT("Second option becomes ActiveOnly"), ActiveOptions[1].OptionID, ActiveOnlyOptionID);
+	}
+
+	// 3. 切为 Completed 后：NotEqual(Completed) 应隐藏，全部选项为空。
+	RuntimeState.QuestState = EQuestState::Completed;
+	const TArray<FDialogueOption> CompletedOptions = Subsystem->GetAvailableOptions();
+	TestEqual(TEXT("Completed quest hides NotEqual Completed option"), CompletedOptions.Num(), 0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemAutoCompleteAndSetQuestStateClearsTrackedQuestTest,
+	"EscapeGame.Dialogue.ApplyEffect.AutoCompleteAndSetQuestStateClearsTrackedQuest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemAutoCompleteAndSetQuestStateClearsTrackedQuestTest::RunTest(const FString& Parameters)
+{
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GetTransientPackage());
+	if (!TestNotNull(TEXT("GameInstance can be created"), GameInstance))
+	{
+		return false;
+	}
+
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+	if (!TestNotNull(TEXT("Subsystem can be created"), Subsystem))
+	{
+		return false;
+	}
+
+	// 1. 验证 bAutoComplete=true 任务完成所有必要目标后直接进入 Completed 并清空追踪任务。
+	const FGameplayTag AutoQuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag AutoObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+	UQuestDefinition* AutoQuestDef = NewObject<UQuestDefinition>(Subsystem);
+	AutoQuestDef->QuestID = AutoQuestID;
+	AutoQuestDef->QuestTitle = FText::FromString(TEXT("Auto Complete Quest"));
+	AutoQuestDef->bAutoComplete = true;
+
+	FQuestObjectiveDefinition ObjectiveDef;
+	ObjectiveDef.ObjectiveID = AutoObjectiveID;
+	ObjectiveDef.RequiredCount = 1;
+	ObjectiveDef.bOptional = false;
+	AutoQuestDef->Objectives.Add(ObjectiveDef);
+	Subsystem->LoadedQuestDefinitions.Add(AutoQuestID, AutoQuestDef);
+
+	FDialogueEffect StartAutoQuest;
+	StartAutoQuest.EffectType = EDialogueEffectType::StartQuest;
+	StartAutoQuest.QuestID = AutoQuestID;
+	Subsystem->ApplyEffect(StartAutoQuest);
+
+	TestEqual(TEXT("StartQuest with cached definition auto-tracks quest"), Subsystem->GetTrackedQuestID(), AutoQuestID);
+
+	FDialogueEffect CompleteObjective;
+	CompleteObjective.EffectType = EDialogueEffectType::AddObjectiveProgress;
+	CompleteObjective.QuestID = AutoQuestID;
+	CompleteObjective.ObjectiveID = AutoObjectiveID;
+	CompleteObjective.Count = 1;
+	Subsystem->ApplyEffect(CompleteObjective);
+
+	const FQuestRuntimeState* AutoQuestState = Subsystem->QuestRuntimeMap.Find(AutoQuestID);
+	if (!TestNotNull(TEXT("AutoComplete quest runtime state exists"), AutoQuestState))
+	{
+		return false;
+	}
+	TestEqual(TEXT("bAutoComplete transitions quest directly to Completed"), AutoQuestState->QuestState, EQuestState::Completed);
+	TestFalse(TEXT("Auto-completing tracked quest clears TrackedGameplayTag"), Subsystem->GetTrackedQuestID().IsValid());
+
+	// 2. 验证 SetQuestState 将当前追踪任务切为终态（Failed）时自动清空追踪任务。
+	const FGameplayTag ManualQuestID = EscapeGameplayTags::Quest_Main_FindGateKey;
+	UQuestDefinition* ManualQuestDef = NewObject<UQuestDefinition>(Subsystem);
+	ManualQuestDef->QuestID = ManualQuestID;
+	ManualQuestDef->QuestTitle = FText::FromString(TEXT("Manual Quest"));
+	Subsystem->LoadedQuestDefinitions.Add(ManualQuestID, ManualQuestDef);
+
+	FDialogueEffect StartManualQuest;
+	StartManualQuest.EffectType = EDialogueEffectType::StartQuest;
+	StartManualQuest.QuestID = ManualQuestID;
+	Subsystem->ApplyEffect(StartManualQuest);
+
+	TestEqual(TEXT("Second quest becomes tracked after previous tracked quest cleared"), Subsystem->GetTrackedQuestID(), ManualQuestID);
+
+	FDialogueEffect FailManualQuest;
+	FailManualQuest.EffectType = EDialogueEffectType::SetQuestState;
+	FailManualQuest.QuestID = ManualQuestID;
+	FailManualQuest.TargetQuestState = EQuestState::Failed;
+	Subsystem->ApplyEffect(FailManualQuest);
+
+	const FQuestRuntimeState* ManualQuestState = Subsystem->QuestRuntimeMap.Find(ManualQuestID);
+	if (!TestNotNull(TEXT("Manual quest runtime state exists"), ManualQuestState))
+	{
+		return false;
+	}
+	TestEqual(TEXT("SetQuestState updates quest to Failed"), ManualQuestState->QuestState, EQuestState::Failed);
+	TestFalse(TEXT("Failing tracked quest via SetQuestState clears TrackedGameplayTag"), Subsystem->GetTrackedQuestID().IsValid());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemOnEnterEffectsAndAdvanceOptionlessNodeTest,
+	"EscapeGame.Dialogue.Conversation.OnEnterEffectsAndAdvanceOptionlessNode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemOnEnterEffectsAndAdvanceOptionlessNodeTest::RunTest(const FString& Parameters)
+{
+	DialogueRefactorTestHelpers::FDialogueTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("Temporary world initializes for conversation test"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AActor* InstigatorActor = Fixture.World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
+	ADialogueNPC* NpcActor = Fixture.World->SpawnActor<ADialogueNPC>(ADialogueNPC::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("Instigator actor spawned"), InstigatorActor)
+		|| !TestNotNull(TEXT("DialogueNPC actor spawned"), NpcActor)
+		|| !TestNotNull(TEXT("DialogueParticipantComp exists"), NpcActor->DialogueParticipantComp.Get()))
+	{
+		return false;
+	}
+
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GetTransientPackage());
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+
+	const FGameplayTag DialogueID = EscapeGameplayTags::Dialogue_Gatekeeper_Intro;
+	const FGameplayTag RootNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	const FGameplayTag LeafNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_KeyHint;
+	const FGameplayTag AdvanceOptionID = EscapeGameplayTags::Dialogue_Option_Gatekeeper_AskKey;
+	const FGameplayTag NPCID = EscapeGameplayTags::NPC_Village_Gatekeeper;
+	const FGameplayTag RootEnterFlag = EscapeGameplayTags::Flag_Dialogue_Gatekeeper_IntroSeen;
+	const FGameplayTag LeafEnterFlag = EscapeGameplayTags::Flag_World_MainGateUnlocked;
+
+	FDialogueEffect RootEnterEffect;
+	RootEnterEffect.EffectType = EDialogueEffectType::SetGlobalFlag;
+	RootEnterEffect.FlagID = RootEnterFlag;
+	RootEnterEffect.BoolValue = true;
+
+	FDialogueOption GoToLeafOption;
+	GoToLeafOption.OptionID = AdvanceOptionID;
+	GoToLeafOption.OptionText = FText::FromString(TEXT("Continue"));
+	GoToLeafOption.NextNodeID = LeafNodeID;
+
+	FDialogueNode RootNode;
+	RootNode.NodeID = RootNodeID;
+	RootNode.SpeakerID = NPCID;
+	RootNode.SpeakerText = FText::FromString(TEXT("Start line"));
+	RootNode.OnEnterEffects.Add(RootEnterEffect);
+	RootNode.Options.Add(GoToLeafOption);
+
+	FDialogueEffect LeafEnterEffect;
+	LeafEnterEffect.EffectType = EDialogueEffectType::SetGlobalFlag;
+	LeafEnterEffect.FlagID = LeafEnterFlag;
+	LeafEnterEffect.BoolValue = true;
+
+	FDialogueNode LeafNode;
+	LeafNode.NodeID = LeafNodeID;
+	LeafNode.SpeakerID = NPCID;
+	LeafNode.SpeakerText = FText::FromString(TEXT("Optionless closing line"));
+	LeafNode.OnEnterEffects.Add(LeafEnterEffect);
+
+	UDialogueDefinition* Dialogue = NewObject<UDialogueDefinition>(GetTransientPackage());
+	Dialogue->DialogueID = DialogueID;
+	Dialogue->StartNodeID = RootNodeID;
+	Dialogue->Nodes.Add(RootNode);
+	Dialogue->Nodes.Add(LeafNode);
+
+	NpcActor->DialogueParticipantComp->ParticipantID = NPCID;
+	NpcActor->DialogueParticipantComp->DialogueDefinition = Dialogue;
+
+	TestTrue(TEXT("StartConversation succeeds"), Subsystem->StartConversation(InstigatorActor, NpcActor->DialogueParticipantComp));
+	const FGlobalFlagState* RootFlagState = Subsystem->GlobalFlagMap.Find(RootEnterFlag);
+	TestTrue(TEXT("Start node OnEnterEffects executed on StartConversation"), RootFlagState && RootFlagState->bValue);
+	TestFalse(TEXT("Leaf node OnEnterEffects have not run yet"), Subsystem->GlobalFlagMap.Contains(LeafEnterFlag));
+	TestFalse(TEXT("AdvanceOrCloseConversation refuses to close while options remain"), Subsystem->AdvanceOrCloseConversation());
+	TestTrue(TEXT("Conversation stays active when options exist"), Subsystem->IsConversationActive());
+
+	TestTrue(TEXT("SelectOption transitions to optionless leaf node"), Subsystem->SelectOption(AdvanceOptionID));
+	TestEqual(TEXT("CurrentNodeID moved to leaf node"), Subsystem->ActiveSession.CurrentNodeID, LeafNodeID);
+	const FGlobalFlagState* LeafFlagState = Subsystem->GlobalFlagMap.Find(LeafEnterFlag);
+	TestTrue(TEXT("Leaf node OnEnterEffects executed on node entry"), LeafFlagState && LeafFlagState->bValue);
+	TestEqual(TEXT("Leaf node has zero available options"), Subsystem->GetAvailableOptions().Num(), 0);
+
+	TestTrue(TEXT("AdvanceOrCloseConversation closes optionless node"), Subsystem->AdvanceOrCloseConversation());
+	TestFalse(TEXT("Conversation is closed after advancing optionless node"), Subsystem->IsConversationActive());
+	TestEqual(TEXT("Closing optionless node records NormalEnd"), Subsystem->ActiveSession.InterruptReason, EInterruptReason::NormalEnd);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemParticipantEndPlayEndsConversationTest,
+	"EscapeGame.Dialogue.Lifecycle.ParticipantEndPlayEndsConversation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemParticipantEndPlayEndsConversationTest::RunTest(const FString& Parameters)
+{
+	DialogueRefactorTestHelpers::FDialogueTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("Temporary world initializes for lifecycle test"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AActor* InstigatorActor = Fixture.World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
+	ADialogueNPC* NpcActor = Fixture.World->SpawnActor<ADialogueNPC>(ADialogueNPC::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("Instigator actor spawned"), InstigatorActor)
+		|| !TestNotNull(TEXT("DialogueNPC actor spawned"), NpcActor)
+		|| !TestNotNull(TEXT("DialogueParticipantComp exists"), NpcActor->DialogueParticipantComp.Get()))
+	{
+		return false;
+	}
+
+	UGameInstance* GameInstance = NewObject<UGameInstance>(GetTransientPackage());
+	UDialogueQuestSubsystem* Subsystem = NewObject<UDialogueQuestSubsystem>(GameInstance);
+
+	UDialogueDefinition* Dialogue = NewObject<UDialogueDefinition>(GetTransientPackage());
+	Dialogue->DialogueID = EscapeGameplayTags::Dialogue_Gatekeeper_Intro;
+	Dialogue->StartNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+
+	FDialogueNode RootNode;
+	RootNode.NodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	RootNode.SpeakerID = EscapeGameplayTags::NPC_Village_Gatekeeper;
+	RootNode.SpeakerText = FText::FromString(TEXT("Hello"));
+	Dialogue->Nodes.Add(RootNode);
+
+	NpcActor->DialogueParticipantComp->ParticipantID = EscapeGameplayTags::NPC_Village_Gatekeeper;
+	NpcActor->DialogueParticipantComp->DialogueDefinition = Dialogue;
+
+	TestTrue(TEXT("StartConversation succeeds"), Subsystem->StartConversation(InstigatorActor, NpcActor->DialogueParticipantComp));
+	TestTrue(TEXT("Conversation is active before participant destruction"), Subsystem->IsConversationActive());
+	TestEqual(TEXT("Active participant component is tracked"), Subsystem->GetActiveParticipantComponent(), NpcActor->DialogueParticipantComp.Get());
+
+	// 销毁参与方 Actor，触发 OnEndPlay 并由子系统自动收尾对话。
+	NpcActor->Destroy();
+
+	TestFalse(TEXT("Destroying participant actor ends active conversation"), Subsystem->IsConversationActive());
+	TestEqual(TEXT("Participant destruction ends conversation with ForcedBySystem"), Subsystem->ActiveSession.InterruptReason, EInterruptReason::ForcedBySystem);
+	TestNull(TEXT("Active participant weak reference clears after end"), Subsystem->GetActiveParticipantComponent());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDialogueQuestSubsystemSaveLoadRoundTripInMemoryTest,
+	"EscapeGame.Dialogue.SaveLoad.RoundTripsDialogueQuestAndFlagsInMemory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FDialogueQuestSubsystemSaveLoadRoundTripInMemoryTest::RunTest(const FString& Parameters)
+{
+	UGameInstance* SourceGI = NewObject<UGameInstance>(GetTransientPackage());
+	UDialogueQuestSubsystem* SourceSubsystem = NewObject<UDialogueQuestSubsystem>(SourceGI);
+
+	const FGameplayTag DialogueID = EscapeGameplayTags::Dialogue_Gatekeeper_Intro;
+	const FGameplayTag RootNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	const FGameplayTag KeyHintNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_KeyHint;
+	const FGameplayTag OptionID = EscapeGameplayTags::Dialogue_Option_Gatekeeper_AskKey;
+	const FGameplayTag BranchFlagID = EscapeGameplayTags::Flag_Dialogue_Gatekeeper_IntroSeen;
+	const FGameplayTag PartnerID = EscapeGameplayTags::NPC_Village_Gatekeeper;
+	const FGameplayTag ActiveQuestID = EscapeGameplayTags::Quest_NPC01_FindTestKey;
+	const FGameplayTag CompletedQuestID = EscapeGameplayTags::Quest_Main_FindGateKey;
+	const FGameplayTag ObjectiveID = EscapeGameplayTags::Quest_Objective_NPC01_CollectTestKey;
+	const FGameplayTag SourceItemID = EscapeGameplayTags::Item_Key_NPC01_TestKey;
+	const FGameplayTag GlobalFlagID = EscapeGameplayTags::Flag_World_MainGateUnlocked;
+
+	// 构造完整的对话运行时状态（含 BranchFlags 与 LastTalkPartnerID）。
+	FDialogueRuntimeState& SrcDialogue = SourceSubsystem->DialogueRuntimeMap.FindOrAdd(DialogueID);
+	SrcDialogue.DialogueID = DialogueID;
+	SrcDialogue.CurrentNodeID = KeyHintNodeID;
+	SrcDialogue.bHasSeenDialogue = true;
+	SrcDialogue.SeenNodeIDs.Add(RootNodeID);
+	SrcDialogue.SeenNodeIDs.Add(KeyHintNodeID);
+	SrcDialogue.VisitedOptionIDs.Add(OptionID);
+	SrcDialogue.BranchFlags.Add(BranchFlagID);
+	SrcDialogue.LastTalkPartnerID = PartnerID;
+
+	// 构造进行中任务与已完成终态任务。
+	FQuestRuntimeState& SrcActiveQuest = SourceSubsystem->QuestRuntimeMap.FindOrAdd(ActiveQuestID);
+	SrcActiveQuest.QuestID = ActiveQuestID;
+	SrcActiveQuest.QuestState = EQuestState::Active;
+	SrcActiveQuest.QuestGiverNPC_ID = EscapeGameplayTags::NPC_NPC01;
+	SrcActiveQuest.TurnInNPC_ID = PartnerID;
+
+	FObjectiveRuntimeState& SrcObj = SrcActiveQuest.ObjectiveStates.FindOrAdd(ObjectiveID);
+	SrcObj.ObjectiveID = ObjectiveID;
+	SrcObj.CurrentCount = 2;
+	SrcObj.TargetCount = 3;
+	SrcObj.bCompleted = false;
+	SrcObj.SourceIDs.Add(SourceItemID);
+
+	FQuestRuntimeState& SrcCompletedQuest = SourceSubsystem->QuestRuntimeMap.FindOrAdd(CompletedQuestID);
+	SrcCompletedQuest.QuestID = CompletedQuestID;
+	SrcCompletedQuest.QuestState = EQuestState::Completed;
+	SrcCompletedQuest.bRewardClaimed = true;
+
+	// 构造全局旗标与当前追踪任务。
+	FGlobalFlagState& SrcFlag = SourceSubsystem->GlobalFlagMap.FindOrAdd(GlobalFlagID);
+	SrcFlag.FlagID = GlobalFlagID;
+	SrcFlag.bValue = true;
+	SrcFlag.NumericValue = 7;
+	SrcFlag.TextValue = FText::FromString(TEXT("MainGateOpened"));
+
+	SourceSubsystem->TrackedGameplayTag = ActiveQuestID;
+
+	UEscapeDialogueSaveGame* SaveGame = NewObject<UEscapeDialogueSaveGame>(GetTransientPackage());
+	if (!TestNotNull(TEXT("SaveGame object can be created"), SaveGame))
+	{
+		return false;
+	}
+
+	SourceSubsystem->WriteStateToSaveGame(SaveGame);
+
+	// 准备另一个正在对话中的目标子系统，验证读档会先强制结束进行中的对话再完整还原状态。
+	UGameInstance* TargetGI = NewObject<UGameInstance>(GetTransientPackage());
+	UDialogueQuestSubsystem* TargetSubsystem = NewObject<UDialogueQuestSubsystem>(TargetGI);
+	TargetSubsystem->bConversationOpen = true;
+	TargetSubsystem->ActiveSession.bIsActive = true;
+	TargetSubsystem->ActiveSession.DialogueID = DialogueID;
+	TargetSubsystem->ActiveSession.CurrentNodeID = RootNodeID;
+
+	TestTrue(TEXT("ReadStateFromSaveGame succeeds"), TargetSubsystem->ReadStateFromSaveGame(SaveGame));
+	TestFalse(TEXT("Active conversation is closed during ReadStateFromSaveGame"), TargetSubsystem->IsConversationActive());
+	TestEqual(TEXT("Conversation ended with ForcedBySystem on load"), TargetSubsystem->ActiveSession.InterruptReason, EInterruptReason::ForcedBySystem);
+
+	// 校验对话状态无损往返。
+	const FDialogueRuntimeState* RestoredDialogue = TargetSubsystem->DialogueRuntimeMap.Find(DialogueID);
+	if (TestNotNull(TEXT("Dialogue runtime state restored"), RestoredDialogue))
+	{
+		TestEqual(TEXT("Dialogue CurrentNodeID restored"), RestoredDialogue->CurrentNodeID, KeyHintNodeID);
+		TestTrue(TEXT("Dialogue bHasSeenDialogue restored"), RestoredDialogue->bHasSeenDialogue);
+		TestTrue(TEXT("Dialogue SeenNodeIDs restored"), RestoredDialogue->SeenNodeIDs.Contains(RootNodeID) && RestoredDialogue->SeenNodeIDs.Contains(KeyHintNodeID));
+		TestTrue(TEXT("Dialogue VisitedOptionIDs restored"), RestoredDialogue->VisitedOptionIDs.Contains(OptionID));
+		TestTrue(TEXT("Dialogue BranchFlags restored losslessly"), RestoredDialogue->BranchFlags.Contains(BranchFlagID));
+		TestEqual(TEXT("Dialogue LastTalkPartnerID restored losslessly"), RestoredDialogue->LastTalkPartnerID, PartnerID);
+	}
+
+	// 校验任务与目标进度无损往返。
+	const FQuestRuntimeState* RestoredQuest = TargetSubsystem->QuestRuntimeMap.Find(ActiveQuestID);
+	if (TestNotNull(TEXT("Active quest restored"), RestoredQuest))
+	{
+		TestEqual(TEXT("Active quest state restored"), RestoredQuest->QuestState, EQuestState::Active);
+		TestEqual(TEXT("QuestGiverNPC_ID restored"), RestoredQuest->QuestGiverNPC_ID, EscapeGameplayTags::NPC_NPC01.GetTag());
+		TestEqual(TEXT("TurnInNPC_ID restored"), RestoredQuest->TurnInNPC_ID, PartnerID);
+		const FObjectiveRuntimeState* RestoredObj = RestoredQuest->ObjectiveStates.Find(ObjectiveID);
+		if (TestNotNull(TEXT("Objective runtime state restored"), RestoredObj))
+		{
+			TestEqual(TEXT("Objective CurrentCount restored"), RestoredObj->CurrentCount, 2);
+			TestEqual(TEXT("Objective TargetCount restored"), RestoredObj->TargetCount, 3);
+			TestFalse(TEXT("Objective bCompleted restored"), RestoredObj->bCompleted);
+			TestTrue(TEXT("Objective SourceIDs restored"), RestoredObj->SourceIDs.Contains(SourceItemID));
+		}
+	}
+
+	// 校验全局旗标与有效追踪任务无损往返。
+	const FGlobalFlagState* RestoredFlag = TargetSubsystem->GlobalFlagMap.Find(GlobalFlagID);
+	if (TestNotNull(TEXT("Global flag restored"), RestoredFlag))
+	{
+		TestTrue(TEXT("Global flag bool restored"), RestoredFlag->bValue);
+		TestEqual(TEXT("Global flag numeric value restored"), RestoredFlag->NumericValue, 7);
+		TestEqual(TEXT("Global flag text value restored"), RestoredFlag->TextValue.ToString(), FString(TEXT("MainGateOpened")));
+	}
+	TestEqual(TEXT("Valid tracked quest restored"), TargetSubsystem->GetTrackedQuestID(), ActiveQuestID);
+
+	// 校验存档内指向终态任务的 TrackedQuestID 在读档时会被置空。
+	SaveGame->TrackedQuestID = CompletedQuestID;
+	TestTrue(TEXT("Second ReadStateFromSaveGame succeeds"), TargetSubsystem->ReadStateFromSaveGame(SaveGame));
+	TestFalse(TEXT("Terminal quest in save is rejected and TrackedQuestID is cleared"), TargetSubsystem->GetTrackedQuestID().IsValid());
+
 	return true;
 }
 #endif

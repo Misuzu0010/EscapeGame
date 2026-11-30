@@ -26,4 +26,8 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Combat|Damage")
 	FCombatDamageResult ApplyDamage(const FCombatDamageContext& DamageContext);
 
+	/** 受击结算完成后由目标接收一次完整结果请求；不在攻击方直接选择动画。 */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Combat|Damage")
+	void RequestDamageReaction(const FCombatDamageContext& DamageContext, const FCombatDamageResult& DamageResult);
+
 };

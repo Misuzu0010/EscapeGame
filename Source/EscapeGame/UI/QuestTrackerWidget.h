@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Dialogue/EscapeDialogueTypes.h"
+#include "Dialogue/EscapeQuestTypes.h"
 #include "GameplayTagContainer.h"
 
 #include "QuestTrackerWidget.generated.h"
@@ -46,7 +46,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void DisplayQuestData(const FQuestDisplayData& QuestDisplayData);
 
-	/** 清空标题、描述、状态和动态目标行，但保留 Tracker 的静态背景结构。 */
+	/** 清空标题、描述、状态并折叠动态目标行，但保留 Tracker 的静态背景结构与行池。 */
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void ClearDisplayedQuest();
 
@@ -54,13 +54,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quest")
 	void SetTrackRequestEnabled(bool bEnabled);
 
+	/** 同时更新 Journal 预览模式下追踪按钮的启用态与文案（追踪任务 / 取消追踪）。 */
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	void SetTrackButtonState(bool bEnabled, bool bIsCurrentlyTracked);
+
 	/** Journal 监听此事件，并用自己的 SelectedQuestID 形成完整追踪请求。 */
-	UPROPERTY(BlueprintAssignable, Category="Quest")
+	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务请求事件"))
 	FOnTrackQuestRequested OnTrackQuestRequested;
 
 protected:
-	/** 同一 Tracker 实例只执行一次，用于绑定自身固定的 Button_TrackQuest。 */
+	/** 同一 Tracker 实例首次初始化时绑定固定按钮 Button_TrackQuest。 */
 	virtual void NativeOnInitialized() override;
+
+	/** 重新挂载到视口时幂等恢复按钮绑定，兼容 RemoveFromParent 后的实例复用。 */
+	virtual void NativeConstruct() override;
 
 	/** Widget 真正拆除时解绑 Subsystem 和按钮，防止残留回调。 */
 	virtual void NativeDestruct() override;
@@ -79,7 +86,7 @@ protected:
 
 	/**
 	 * 动态目标行容器。
-	 * 每次 ApplyQuestDisplayData 都会清空，然后按 Objectives 创建 UQuestObjectiveRowWidget。
+	 * 通过 ObjectiveRowPool 池化复用 UQuestObjectiveRowWidget，多余行折叠隐藏。
 	 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UVerticalBox> VerticalBox_ObjectiveList;
@@ -91,12 +98,16 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UButton> Button_TrackQuest;
 
+	/** 追踪按钮上的文案文本块；用于同步切换“追踪任务 / 取消追踪”。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> Text_TrackQuestLabel;
+
 	/** 动态目标行使用的 WBP 类，应在 WBP_QuestTracker Class Defaults 中配置。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务目标行控件类"))
 	TSubclassOf<UQuestObjectiveRowWidget> QuestObjectiveRowClass;
 
 private:
-	/** 任意任务内容变化后的 HUD 模式刷新回调。 */
+	/** 任务运行时变化后的 HUD 模式刷新回调；忽略与当前全局追踪任务无关的后台任务通知。 */
 	UFUNCTION()
 	void HandleQuestRuntimeChanged(FGameplayTag ChangedQuestID);
 
@@ -108,10 +119,10 @@ private:
 	UFUNCTION()
 	void HandleTrackQuestClicked();
 
-	/** 把一份快照应用到现有文本控件并完整重建目标行。 */
-	void ApplyQuestDisplayData(const struct FQuestDisplayData& QuestDisplayData);
+	/** 把一份快照应用到现有文本控件并按池化策略更新目标行。 */
+	void ApplyQuestDisplayData(const FQuestDisplayData& QuestDisplayData);
 
-	/** 清空所有动态显示数据，不切换整个 Tracker 的可见性。 */
+	/** 清空所有动态显示数据并折叠全部池化目标行，不切换整个 Tracker 的可见性。 */
 	void ClearQuestDisplay();
 
 	/** 对称解绑 HUD 模式注册的两个 Subsystem 委托，并清空弱引用。 */
@@ -122,6 +133,12 @@ private:
 	 * Journal 模式会主动清空它，确保右栏预览不会被全局事件意外覆盖。
 	 */
 	TWeakObjectPtr<UDialogueQuestSubsystem> DialogueQuestSubsystem;
+
+	/**
+	 * 池化复用的任务目标行控件列表，避免每次目标计数变动频繁 ClearChildren 与 CreateWidget。
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UQuestObjectiveRowWidget>> ObjectiveRowPool;
 
 	/**
 	 * false 表示 HUD 自动模式，true 表示 Journal 手动预览模式。

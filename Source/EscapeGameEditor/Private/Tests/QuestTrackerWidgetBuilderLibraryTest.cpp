@@ -8,7 +8,9 @@
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "UI/QuestObjectiveRowWidget.h"
 #include "UI/QuestTrackerWidget.h"
@@ -277,13 +279,23 @@ bool FQuestTrackerWidgetBuilderTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	if (TrackerBlueprint)
+	TArray<UObject*> ObjectsToDelete;
+	if (IsValid(TrackerBlueprint))
 	{
-		ObjectTools::DeleteSingleObject(TrackerBlueprint, false);
+		ObjectsToDelete.Add(TrackerBlueprint);
 	}
-	if (RowBlueprint)
+	if (IsValid(RowBlueprint))
 	{
-		ObjectTools::DeleteSingleObject(RowBlueprint, false);
+		ObjectsToDelete.Add(RowBlueprint);
+	}
+	if (!ObjectsToDelete.IsEmpty())
+	{
+		ObjectTools::ForceDeleteObjects(ObjectsToDelete, false);
+	}
+	FString DiskDirectory;
+	if (FPackageName::TryConvertLongPackageNameToFilename(AssetDirectory, DiskDirectory))
+	{
+		IFileManager::Get().DeleteDirectory(*DiskDirectory, false, true);
 	}
 
 	return true;

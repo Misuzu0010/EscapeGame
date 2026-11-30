@@ -18,9 +18,11 @@ class ESCAPEGAME_API UItemToolTipWidget : public UUserWidget
 public:
 	void UpdateToolTipInfo(const FItemData& InItemData);
 protected:
+	// 提示中的物品名称。
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UTextBlock>NameText;
 
+	// 提示中的物品描述。
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UTextBlock>DescriptionText;
 

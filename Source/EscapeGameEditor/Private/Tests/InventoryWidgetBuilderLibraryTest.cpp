@@ -13,13 +13,16 @@
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBox.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/Texture2D.h"
 #include "Inventory/UI/InventoryHotbarWidget.h"
 #include "Inventory/UI/InventoryMenuWidget.h"
 #include "Inventory/UI/InventorySlotWidget.h"
 #include "Inventory/UI/ItemToolTipWidget.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
@@ -27,11 +30,24 @@
 
 namespace InventoryWidgetBuilderTest
 {
-	void DeleteTestBlueprint(UWidgetBlueprint* Blueprint)
+	void CleanupTestAssets(const FString& AssetDirectory, const TArray<UObject*>& ObjectsToDelete)
 	{
-		if (Blueprint)
+		TArray<UObject*> ValidObjects;
+		for (UObject* Obj : ObjectsToDelete)
 		{
-			ObjectTools::DeleteSingleObject(Blueprint, false);
+			if (IsValid(Obj))
+			{
+				ValidObjects.Add(Obj);
+			}
+		}
+		if (!ValidObjects.IsEmpty())
+		{
+			ObjectTools::ForceDeleteObjects(ValidObjects, false);
+		}
+		FString DiskDirectory;
+		if (FPackageName::TryConvertLongPackageNameToFilename(AssetDirectory, DiskDirectory))
+		{
+			IFileManager::Get().DeleteDirectory(*DiskDirectory, false, true);
 		}
 	}
 
@@ -471,9 +487,7 @@ bool FInventoryWidgetBuilderTest::RunTest(const FString& Parameters)
 			1);
 	}
 
-	InventoryWidgetBuilderTest::DeleteTestBlueprint(HotbarBlueprint);
-	InventoryWidgetBuilderTest::DeleteTestBlueprint(MenuBlueprint);
-	InventoryWidgetBuilderTest::DeleteTestBlueprint(SlotBlueprint);
+	InventoryWidgetBuilderTest::CleanupTestAssets(AssetDirectory, {HotbarBlueprint, MenuBlueprint, SlotBlueprint});
 
 	return true;
 }
@@ -513,7 +527,7 @@ bool FInventoryWidgetBuilderIncompatibleTargetTest::RunTest(const FString& Param
 		return false;
 	}
 
-	UObject* IncompatibleTarget = NewObject<UObject>(
+	UObject* IncompatibleTarget = NewObject<UCurveFloat>(
 		Package,
 		TEXT("WBP_InventorySlot"),
 		RF_Public | RF_Standalone);
@@ -527,10 +541,7 @@ bool FInventoryWidgetBuilderIncompatibleTargetTest::RunTest(const FString& Param
 		TEXT("Incompatible target error identifies the object type problem"),
 		Error.Contains(TEXT("incompatible type")));
 
-	if (IncompatibleTarget)
-	{
-		ObjectTools::DeleteSingleObject(IncompatibleTarget, false);
-	}
+	InventoryWidgetBuilderTest::CleanupTestAssets(AssetDirectory, {IncompatibleTarget});
 
 	return true;
 }

@@ -12,69 +12,41 @@ public class EscapeGame : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"EngineCameras",
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
 			"UMG",
 			"SlateCore",
-			"Slate",
 			"Niagara",
-			"NiagaraCore",
-			"NiagaraShader",
-			"VectorVM",
-			"GameplayTags"
+			"GameplayTags",
+			"GameplayAbilities",
+			"GameplayTasks"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
-			"RenderCore",
-			"RHI",
-			"Projects"
+			"AnimGraphRuntime",
+			"Slate",
+			"Json",
+			"JsonUtilities"
 		});
-
-		if (Target.bBuildEditor == true)
-		{
-			PrivateDependencyModuleNames.AddRange(new string[] {
-				"NiagaraEditor",
-				"UnrealEd",
-				"AssetTools",
-				"AssetRegistry",
-				"ContentBrowser",
-				"DesktopPlatform",
-				"UMGEditor"
-			});
-		}
 
 		PublicIncludePaths.AddRange(new string[] {
 			"EscapeGame",
 			"EscapeGame/AI",
+			"EscapeGame/Camera",
 			"EscapeGame/Character",
 			"EscapeGame/Character/Animation",
 			"EscapeGame/Character/Components",
 			"EscapeGame/Combat",
 			"EscapeGame/Core",
 			"EscapeGame/Dialogue",
-			"EscapeGame/EditorTools",
 			"EscapeGame/Interaction",
 			"EscapeGame/Interfaces",
 			"EscapeGame/Inventory",
 			"EscapeGame/Inventory/Items",
 			"EscapeGame/Inventory/UI",
-			"EscapeGame/UI",
-			"EscapeGame/Variant_Platforming",
-			"EscapeGame/Variant_Platforming/Animation",
-			"EscapeGame/Variant_Combat",
-			"EscapeGame/Variant_Combat/AI",
-			"EscapeGame/Variant_Combat/Animation",
-			"EscapeGame/Variant_Combat/Gameplay",
-			"EscapeGame/Variant_Combat/Interfaces",
-			"EscapeGame/Variant_Combat/UI",
-			"EscapeGame/Variant_SideScrolling",
-			"EscapeGame/Variant_SideScrolling/AI",
-			"EscapeGame/Variant_SideScrolling/Gameplay",
-			"EscapeGame/Variant_SideScrolling/Interfaces",
-			"EscapeGame/Variant_SideScrolling/UI"
+			"EscapeGame/UI"
 		});
 
 		// Uncomment if you are using Slate UI

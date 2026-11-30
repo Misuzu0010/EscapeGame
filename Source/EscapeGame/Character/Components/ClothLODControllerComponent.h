@@ -19,19 +19,19 @@ struct FClothLODProfile
 	GENERATED_BODY()
 
 	// 该LOD级别生效的最大距离(cm)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (ClampMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (ClampMin = "0.0", DisplayName = "最大生效距离"))
 	float MaxDistance = 0.f;
 
 	// 布料与蒙皮姿态的混合权重 (0=纯蒙皮, 1=完全布料模拟)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "布料模拟混合权重"))
 	float ClothBlendWeight = 1.0f;
 
 	// 布料约束MaxDistance缩放 (值越小布料运动幅度越小，越贴合蒙皮)
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "布料最大位移缩放"))
 	float MaxDistanceScale = 1.0f;
 
 	// 是否启用布料模拟
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "LOD", meta = (DisplayName = "启用布料模拟"))
 	bool bEnableSimulation = true;
 };
 
@@ -81,35 +81,35 @@ protected:
 	// ---------- 可配置参数 ----------
 
 	// LOD级别配置表，将在BeginPlay时按MaxDistance自动排序
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Profiles")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Profiles", meta = (DisplayName = "细节层级配置"))
 	TArray<FClothLODProfile> LODProfiles;
 
 	// LOD评估间隔(秒)，多个实例会自动随机错开以避免同帧峰值
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Performance", meta = (ClampMin = "0.03", ClampMax = "2.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Performance", meta = (ClampMin = "0.03", ClampMax = "2.0", DisplayName = "细节层级评估间隔"))
 	float EvaluationInterval = 0.15f;
 
 	// 布料参数平滑过渡速度
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Performance", meta = (ClampMin = "0.5", ClampMax = "20.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Performance", meta = (ClampMin = "0.5", ClampMax = "20.0", DisplayName = "混合过渡速度"))
 	float BlendSpeed = 4.0f;
 
 	// 是否融合骨骼网格体LOD（取距离LOD与网格LOD中更保守的值）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Fusion")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Fusion", meta = (DisplayName = "融合网格细节层级"))
 	bool bFuseMeshLOD = true;
 
 	// 网格LOD→布料LOD映射偏移（=1表示网格LOD0映射到布料LOD1，更早降级）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Fusion", meta = (EditCondition = "bFuseMeshLOD", ClampMin = "-2", ClampMax = "3"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Fusion", meta = (EditCondition = "bFuseMeshLOD", ClampMin = "-2", ClampMax = "3", DisplayName = "网格细节层级偏移"))
 	int32 MeshLODOffset = 0;
 
 	// 不可见时自动关闭布料模拟
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Optimization")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Optimization", meta = (DisplayName = "隐藏时禁用模拟"))
 	bool bDisableWhenHidden = true;
 
 	// 帧间移动距离超过此阈值(cm)视为传送，将重置布料状态
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Optimization", meta = (ClampMin = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Optimization", meta = (ClampMin = "100.0", DisplayName = "传送判定距离阈值"))
 	float TeleportThreshold = 500.0f;
 
 	// 目标骨骼网格体组件（为空时自动查找Owner上的第一个SkeletalMeshComponent）
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Target")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cloth LOD|Target", meta = (DisplayName = "目标骨骼网格组件"))
 	TObjectPtr<USkeletalMeshComponent> TargetMesh;
 
 private:
