@@ -95,6 +95,13 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_PostureRecovery, "Data.SetByCaller.PostureRecovery");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_HealthRecovery, "Data.SetByCaller.HealthRecovery");
     UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_StaminaCost, "Data.SetByCaller.StaminaCost");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_MaxHealth, "Data.SetByCaller.Equipment.MaxHealth");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_MaxStamina, "Data.SetByCaller.Equipment.MaxStamina");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_MaxPosture, "Data.SetByCaller.Equipment.MaxPosture");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_AttackPower, "Data.SetByCaller.Equipment.AttackPower");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_Defense, "Data.SetByCaller.Equipment.Defense");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_CriticalChance, "Data.SetByCaller.Equipment.CriticalChance");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_CriticalDamage, "Data.SetByCaller.Equipment.CriticalDamage");
 	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_2, "Boss.Phase.2");
 	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_3, "Boss.Phase.3");
     UE_DEFINE_GAMEPLAY_TAG(Data_HitDirection_Front, "Data.HitDirection.Front");

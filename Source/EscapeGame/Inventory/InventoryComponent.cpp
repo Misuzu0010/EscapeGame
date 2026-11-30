@@ -4,6 +4,9 @@
 
 #include "Character/Components/StateMachineComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/WeaponDefinition.h"
+#include "Equipment/EquipmentComponent.h"
+#include "Equipment/EquipmentDefinition.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/ItemDefinition.h"
 #include "Inventory/Items/ItemAction_Boosting.h"
@@ -352,6 +355,18 @@ bool UInventoryComponent::TryUseItem(int32 SlotIndex)
 	if (ItemStack.ItemData.ItemType == EItemType::BuffItem || LogicAsset->IsA<UItemAction_Boosting>())
 	{
 		return StartBuffItemUse(SlotIndex);
+	}
+
+	// 防具、饰品与武器统一路由至装备组件执行原子穿戴/原位换装事务，满包 30/30 亦可无损互换。
+	if (LogicAsset->IsA<UEquipmentDefinition>() || LogicAsset->IsA<UWeaponDefinition>())
+	{
+		if (UEquipmentComponent* EquipmentComp = GetOwner() ? GetOwner()->FindComponentByClass<UEquipmentComponent>() : nullptr)
+		{
+			return EquipmentComp->EquipFromInventorySlot(SlotIndex);
+		}
+		UE_LOG(LogEscapeInventory, Warning, TEXT("穿戴装备失败：宿主 %s 未挂载 UEquipmentComponent。"),
+			*GetNameSafe(GetOwner()));
+		return false;
 	}
 
 	const FName ItemId = ItemStack.ItemData.ID;

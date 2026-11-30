@@ -1,6 +1,6 @@
 # EscapeGame 项目架构记忆
 
-更新日期：2026-11-29。
+更新日期：2026-11-30。
 
 本页用于恢复当前源码的职责划分。2026-11-29 已完成两波双 Worktree 架构重构与首轮 PIE 战斗手感调优封版：Wave 1（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 收敛；Wave 2（`wt-dialogue-quest` + `wt-inventory-interact`）完成对话任务跨世界生命周期/存档闭环/控件池、统一世界交互协议、消耗品与增益物品统一异步预留事务及背包 UI 视图模型解耦；随后完成轻重击抢占防护、滞空禁二段跳与离散缓冲 TTL、5 组攻击蒙太奇帧位校准及 BossAttack 空蒙太奇预检与 BT 告警静默。全量通过 Editor 冷编译、非 Editor 独立游戏目标编译、`77/77` 全域回归（增量修改后 `EscapeGame` `70/70` 复跑通过，`LogClass` 未初始化反射错误归零）、555 份核心目录资产校验与 `BattleScene` PIE 基础操控验证（Boss 出招实战待填入 `BP_GA_BossAttack.AttackMontage` 后验收）。
 
@@ -35,7 +35,8 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 | `UEscapeAttackRuntimeComponent` | 单次攻击身份、活动实例、池化复用检测器、阵营防友伤过滤与目标去重（默认关 Tick，仅在活跃攻击时开启） |
 | `UStateMachineComponent` | 被动反应（含与三段动画同步的 `AirLargeHitChain`）执行层、`Arbiter` 只读镜像同步与独立 `bDeathApplied` 幂等保护；不是主动仲裁源或数值源 |
 | `USprintComponent` | 冲刺请求、速度、监听 `OnStaminaChanged` 统一刷新回耐延迟与架势移速缩放；脱战 `OutOfCombat` 跑图免耗耐力，支持 `ResetForRespawn` |
-| `UInventoryComponent` | 槽位、数量、未预留库存查询（`GetUnreservedCountOfItem`）、同步物品使用与面向 `Consumable` / `BuffItem` 的统一原子预留事务（`CreateItemUseReservation` / `StartConsumableUse` / `StartBuffItemUse` / `CommitConsumableUse` / `CancelConsumableUse`） |
+| `UInventoryComponent` | 槽位、数量、未预留库存查询（`GetUnreservedCountOfItem`）、同步物品使用、面向 `Consumable` / `BuffItem` 的统一原子预留事务（`CreateItemUseReservation` / `StartConsumableUse` / `StartBuffItemUse` / `CommitConsumableUse` / `CancelConsumableUse`），以及将 `UEquipmentDefinition`/`UWeaponDefinition` 路由至 `UEquipmentComponent` 执行满包原位原子穿脱换装 |
+| `UEquipmentComponent` | 角色 11 槽装备运行时单一事实源（`MainWeapon` + 10 个防具/饰品槽：`Offhand`/`Helmet`/`Chest`/`Gloves`/`Legs`/`Boots`/`Amulet`/`RelicBelt`/`RingLeft`/`RingRight`）；负责 `UEquipmentDefinition` / `UWeaponDefinition` 原子穿脱与满包原位换装、双戒自动择空、按槽施加/回收常驻 `UEscapeEquipmentBonusEffect`（7 维属性聚合）与引用计数 `GrantedTags`，以及 `UEscapeEquipmentSaveGame` 软路径读写闭环 |
 | `UDialogueQuestSubsystem` | 跨世界安全的对话会话（弱引用参与方、`OnWorldBeginTearDown`/`OnWorldCleanup`/`OnEndPlay`/`OnDestroyed`/`OnDeathRequested` 自动收尾、`MaxTalkDistance` 周期距离检测、受 Arbiter 与 `FInterruptPolicy` 约束）、任务进度、全局旗标、配置缓存、全局追踪任务与 `UEscapeDialogueSaveGame` 读写闭环 |
 
 角色入口：[玩家](../../Source/EscapeGame/Character/EscapeGameCharacter.cpp)、[控制器](../../Source/EscapeGame/Character/EscapeGamePlayerController.cpp)、[敌人基类](../../Source/EscapeGame/AI/AICharacter_1.cpp)、[普通近战敌人](../../Source/EscapeGame/AI/Enemies/EscapeMeleeEnemyCharacter.h)。
@@ -54,7 +55,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 - [EscapeAttributeSet.h](../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.h)：属性、访问器和变化事件（含 `OnHealthChanged`/`OnStaminaChanged`/`OnPostureChanged`/`OnDeathRequested`）；基础属性包含攻击、防御、暴击率和暴击伤害。
 - [SprintComponent.cpp](../../Source/EscapeGame/Character/Components/SprintComponent.cpp)：只缓存 GAS 对象引用，耐力查询和修改通过属性集/ASC。
 - [GameHUDWidget.h](../../Source/EscapeGame/UI/GameHUDWidget.h)：`InitializeGASWidget(AttributeSet, Inventory)`、`BindInteractComponent(InteractComp)`、`BindHotbarCharacter(Character)`；绑定血/耐/架势条、底部 5 格快捷栏、右上角任务追踪及底部居中 `[E]` 交互提示，销毁时对称解除订阅。
-- [CharacterAttributesMenuWidget.h](../../Source/EscapeGame/UI/CharacterAttributesMenuWidget.h)：`InitializeForCharacter(Character)` 渲染独立 `ComputeCombatPower()` 战斗力与实时 GAS 属性，绑定主武器槽 `Slot_MainWeapon` 与其余 10 槽未开放占位提示，空白立绘 `Image_CharacterPortrait` 自动折叠。
+- [CharacterAttributesMenuWidget.h](../../Source/EscapeGame/UI/CharacterAttributesMenuWidget.h)：`InitializeForCharacter(Character)` 渲染独立 `ComputeCombatPower()` 战斗力与实时 GAS 属性，经 `UEquipmentComponent` 绑定全部 11 个装备槽（`Slot_MainWeapon` + 10 个防具/饰品槽）的图标、稀有度色调边框、属性悬浮说明与左/右键点击卸下，空白立绘 `Image_CharacterPortrait` 自动折叠。
 - [角色战斗属性默认值](../Reference/Guides/character_attribute_defaults.md)：角色蓝图中的初始值入口，以及详情面板与模块加载问题。
 
 攻击、防御、暴击等属性字段的存在不代表所有公式已经接入。具体效果以 `GameplayEffect` 与 Execution 实现为准。
@@ -172,6 +173,6 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 - **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（`39.86s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界持续保持纯净。
 - **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`77/77` 全部通过（`0` 失败，`LOGCLASS_INIT_ISSUES=0`）**，含新增的 `BufferTTLAndAirborneJumpGate`（离散预输入 TTL 与滞空防落地二连跳）与 `PowerAttackPreemptionProtectionAndComboInputBool`（重击活跃期防轻击抢占、第四段默认禁循环及未开窗防吞键）。
 - **编辑器资产与契约巡检（`ue-mcp`）**：`/Game/ThirdPerson/Blueprints`（11/11）、`/Game/EditorTools`（2/2，已修复 `EUW_WeaponImporter` 失效 `BaseDamage` 引脚）、`/Game/UI`（185/185）与 `/Game/AI`（357/357）全量校验有效且零报错零警告；轻击 1–4 段与重击蒙太奇已按 60fps 骨骼采样校准 `BlendIn`、`ANS_ComboWindow` 与 `MoveCancel`；`BP_GA_LightCombo_Yuno` 已同步关闭 `bLoopLightCombo`。
-- **尚未覆盖边界**：本轮已完成 UI 拼接优化与后端接入收尾（`EscapeGameEditor` + `EscapeGame.exe` 双目标构建、`EscapeGame` `75/75` 无头测试、`/Game/UI` `183/183` + `/Game/ThirdPerson/Blueprints` `12/12` + `/Game/Input` `32/32` 资产校验、`dirtyPackageCount=0`，以及 `BattleScene` 下 HUD/快捷栏/背包/属性/任务日志/对话+历史浮层的实时 PIE 截图验收）；战斗手感（轻重击、翻滚、跳劈 `MoveCancel`）、Boss 三阶段（待填入 `BP_GA_BossAttack.AttackMontage`）、处决配对与防具/饰品 10 槽后端仍待后续实测与接入。
+- **尚未覆盖边界**：2026-11-29 已完成 UI 拼接优化与后端接入收尾；2026-11-30 已完成仓库目录整理、合入 `main`（`d08ad64`）以及 11 槽装备后端扩展（`UEquipmentDefinition`/`UEquipmentComponent`/`UEscapeEquipmentBonusEffect`/`UEscapeEquipmentSaveGame`/UI 11 槽与背包接线，已通过独立游戏目标 `EscapeGame Win64 Development` 0 错 0 警编译链接，因本地 `UnrealEditor` 持续运行暂未跑 `EscapeGameEditor` 冷编译与 `-NullRHI` 自动化测试）。战斗手感（轻重击、翻滚、跳劈 `MoveCancel`）、Boss 三阶段（待填入 `BP_GA_BossAttack.AttackMontage`）、处决配对以及装备模块编辑器冷编译/测试/示例资产 PIE 穿脱仍待后续实测与验证。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

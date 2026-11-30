@@ -20,6 +20,8 @@
 #include "Components/SpinBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBox.h"
+#include "Combat/WeaponDefinition.h"
+#include "Equipment/EquipmentDefinition.h"
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/ItemDefinition.h"
 #include "Inventory/UI/InventorySlotWidget.h"
@@ -506,12 +508,42 @@ void UInventoryMenuWidget::RefreshSelection()
 	DetailMeta->SetText(Stack ? FText::Format(FText::FromString(TEXT("{0}  ·  数量 {1}{2}")),
 		InventoryWidgetStyle::ItemTypeText(static_cast<uint8>(Stack->ItemData.ItemType)),
 		FText::AsNumber(Stack->Count), FText::FromString(Stack->bMarked ? TEXT("  ★") : TEXT(""))) : FText::GetEmpty());
-	DetailDescription->SetText(Stack ? Stack->ItemData.ItemText.Description : FText::FromString(TEXT("点击一个物品查看说明。\n\n右键或双击物品可使用。\n拖拽到另一格可交换位置。")));
+
+	const UEquipmentDefinition* EquipDef = Stack ? Cast<UEquipmentDefinition>(Stack->ItemData.ItemLogic) : nullptr;
+	const UWeaponDefinition* WeaponDef = Stack ? Cast<UWeaponDefinition>(Stack->ItemData.ItemLogic) : nullptr;
+	const bool bIsEquippable = (EquipDef != nullptr) || (WeaponDef != nullptr);
+
+	if (Stack)
+	{
+		if (EquipDef)
+		{
+			DetailDescription->SetText(EquipDef->BuildTooltipText(&Stack->ItemData, false));
+		}
+		else if (WeaponDef)
+		{
+			DetailDescription->SetText(WeaponDef->BuildTooltipText(&Stack->ItemData, false));
+		}
+		else
+		{
+			DetailDescription->SetText(Stack->ItemData.ItemText.Description);
+		}
+	}
+	else
+	{
+		DetailDescription->SetText(FText::FromString(TEXT("点击一个物品查看说明。\n\n右键或双击物品可使用/装备。\n拖拽到另一格可交换位置。")));
+	}
+
 	DetailIcon->SetBrushFromTexture(Stack ? Stack->ItemData.Icon.Get() : nullptr, true);
 	DetailIcon->SetVisibility(Stack && IsValid(Stack->ItemData.Icon) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	const bool bHasLogic = Stack && IsValid(Stack->ItemData.ItemLogic);
 	UseButton->SetIsEnabled(bHasLogic);
-	UseButton->SetToolTipText(FText::FromString(bHasLogic ? TEXT("使用选中的物品") : TEXT("该物品当前无法主动使用")));
+	if (UTextBlock* UseLabel = Cast<UTextBlock>(UseButton->GetChildAt(0)))
+	{
+		UseLabel->SetText(FText::FromString(bIsEquippable ? TEXT("装备物品") : TEXT("使用物品")));
+	}
+	UseButton->SetToolTipText(FText::FromString(!bHasLogic
+		? TEXT("该物品当前无法主动使用")
+		: bIsEquippable ? TEXT("穿戴选中的装备（目标槽已有装备时原位互换）") : TEXT("使用选中的物品")));
 	ActionButtons[0]->SetIsEnabled(InventoryRef.IsValid() && InventoryRef->Items.Num() > 0);
 	ActionButtons[1]->SetIsEnabled(Stack && InventoryRef->CanSplitStack(SelectedIndex));
 	ActionButtons[2]->SetIsEnabled(Stack && InventoryRef->GetDiscardableCount(SelectedIndex) > 0);
@@ -717,12 +749,19 @@ void UInventoryMenuWidget::HandleUseClicked()
 		SetStatus(TEXT("该物品当前无法主动使用。"));
 		return;
 	}
-	if (!Stack->ItemData.ItemLogic->CanUse(InventoryRef->GetOwner()))
+	const bool bIsEquippable = Stack->ItemData.ItemLogic->IsA<UEquipmentDefinition>()
+		|| Stack->ItemData.ItemLogic->IsA<UWeaponDefinition>();
+	if (!bIsEquippable && !Stack->ItemData.ItemLogic->CanUse(InventoryRef->GetOwner()))
 	{
 		SetStatus(TEXT("当前状态不满足物品的使用条件。"));
 		return;
 	}
 	const bool bStarted = InventoryRef->TryUseItem(SelectedIndex);
+	if (bIsEquippable)
+	{
+		SetStatus(bStarted ? TEXT("已穿戴选中装备，属性加成已同步生效。") : TEXT("当前无法穿戴该装备：请检查战斗状态、槽位配置或背包空间。"));
+		return;
+	}
 	SetStatus(bStarted ? TEXT("已发起物品使用。") : TEXT("当前无法使用该物品：请检查状态、冷却或可用库存。"));
 }
 

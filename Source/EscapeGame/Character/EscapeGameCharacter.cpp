@@ -8,6 +8,7 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/CombatCameraFeedbackComponent.h"
 #include "Combat/WeaponDefinition.h"
+#include "Equipment/EquipmentComponent.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
@@ -111,8 +112,9 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	StanceAbilityClass = UEscapeStanceAbility::StaticClass();
 	BuffAbilityClass = UEscapeBuffAbility::StaticClass();
 	DrinkPotionAbilityClass = UEscapeDrinkPotionAbility::StaticClass();
-	// 创建背包组件
+	// 创建背包与装备组件
 	InventoryComp = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComp"));
+	EquipmentComp = CreateDefaultSubobject<UEquipmentComponent>(TEXT("EquipmentComp"));
 
 	InteractComp = CreateDefaultSubobject<UInteractComponent>(TEXT("InteractComp"));
 	CombatTargetingComp = CreateDefaultSubobject<UCombatTargetingComponent>(TEXT("CombatTargetingComp"));
@@ -234,6 +236,10 @@ void AEscapeGameCharacter::InitializeGASActorInfo()
 	}
 
 	GrantConfiguredAbilities();
+	if (EquipmentComp)
+	{
+		EquipmentComp->ReapplyAllGASModifiers();
+	}
 }
 
 void AEscapeGameCharacter::BeginPlay()
@@ -836,6 +842,10 @@ bool AEscapeGameCharacter::EquipWeapon(UWeaponDefinition* WeaponDef)
 	}
 
 	CurrentWeaponDefinition = WeaponDef;
+	if (EquipmentComp)
+	{
+		EquipmentComp->SyncMainWeaponFromCharacter(WeaponDef);
+	}
 	return true;
 }
 
@@ -848,4 +858,8 @@ void AEscapeGameCharacter::UnequipWeapon()
 	}
 	CurrentWeaponDefinition = nullptr;
 	FEscapeWeaponAttachmentHelper::ClearWeaponAndSheathMeshes(EquippedWeaponMesh, EquippedSheathMesh);
+	if (EquipmentComp)
+	{
+		EquipmentComp->SyncMainWeaponFromCharacter(nullptr);
+	}
 }

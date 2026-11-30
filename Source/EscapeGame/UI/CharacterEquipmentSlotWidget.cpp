@@ -3,6 +3,7 @@
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Engine/Texture2D.h"
+#include "InputCoreTypes.h"
 
 void UCharacterEquipmentSlotWidget::NativePreConstruct()
 {
@@ -31,15 +32,65 @@ void UCharacterEquipmentSlotWidget::NativePreConstruct()
 	}
 }
 
+void UCharacterEquipmentSlotWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	if (UButton* SlotButton = Cast<UButton>(GetWidgetFromName(TEXT("Button_Slot"))))
+	{
+		CachedSlotButton = SlotButton;
+		SlotButton->OnClicked.AddUniqueDynamic(this, &UCharacterEquipmentSlotWidget::HandleSlotButtonClicked);
+	}
+}
+
+void UCharacterEquipmentSlotWidget::NativeDestruct()
+{
+	if (UButton* SlotButton = CachedSlotButton.Get())
+	{
+		SlotButton->OnClicked.RemoveDynamic(this, &UCharacterEquipmentSlotWidget::HandleSlotButtonClicked);
+	}
+	CachedSlotButton.Reset();
+
+	Super::NativeDestruct();
+}
+
+void UCharacterEquipmentSlotWidget::BindEquipmentSlot(EEquipmentSlot InSlot)
+{
+	BoundEquipmentSlot = InSlot;
+}
+
+void UCharacterEquipmentSlotWidget::HandleSlotButtonClicked()
+{
+	if (BoundEquipmentSlot != EEquipmentSlot::None)
+	{
+		OnSlotClicked.Broadcast(BoundEquipmentSlot);
+	}
+}
+
+FReply UCharacterEquipmentSlotWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton && BoundEquipmentSlot != EEquipmentSlot::None)
+	{
+		OnSlotRightClicked.Broadcast(BoundEquipmentSlot);
+		return FReply::Handled();
+	}
+
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
+}
+
 void UCharacterEquipmentSlotWidget::SetEquippedVisual(
 	UTexture2D* InItemIcon,
 	const FText& InTooltipText,
 	bool bInHighlighted,
-	bool bInLockedPlaceholder)
+	bool bInLockedPlaceholder,
+	FLinearColor InRarityTint)
 {
 	SetToolTipText(InTooltipText);
-	if (UButton* SlotButton = Cast<UButton>(GetWidgetFromName(TEXT("Button_Slot"))))
+	if (UButton* SlotButton = CachedSlotButton.IsValid()
+		? CachedSlotButton.Get()
+		: Cast<UButton>(GetWidgetFromName(TEXT("Button_Slot"))))
 	{
+		CachedSlotButton = SlotButton;
 		SlotButton->SetToolTipText(InTooltipText);
 		SlotButton->SetIsEnabled(!bInLockedPlaceholder);
 	}
@@ -66,6 +117,7 @@ void UCharacterEquipmentSlotWidget::SetEquippedVisual(
 
 	if (Image_RarityFrame)
 	{
+		Image_RarityFrame->SetColorAndOpacity(InRarityTint);
 		Image_RarityFrame->SetRenderOpacity(bInLockedPlaceholder ? 0.55f : 1.0f);
 	}
 

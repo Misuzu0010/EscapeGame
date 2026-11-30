@@ -5,11 +5,13 @@
 #include "AbilitySystemComponent.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "Equipment/EscapeEquipmentTypes.h"
 
 #include "CharacterAttributesMenuWidget.generated.h"
 
 class AEscapeGameCharacter;
 class UCharacterEquipmentSlotWidget;
+class UEquipmentComponent;
 class UEscapeAttributeSet;
 class UImage;
 
@@ -29,7 +31,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Character Attributes")
 	void InitializeAttributes(UEscapeAttributeSet* InAttributeSet);
 
-	/** 绑定当前玩家角色：同步 GAS 属性、主武器装备槽状态与立绘显隐。 */
+	/** 绑定当前玩家角色：同步 GAS 属性、11 槽装备组件状态与立绘显隐。 */
 	UFUNCTION(BlueprintCallable, Category = "Character Attributes")
 	void InitializeForCharacter(AEscapeGameCharacter* InCharacter);
 
@@ -38,10 +40,10 @@ public:
 	static int32 ComputeCombatPower(const UEscapeAttributeSet* Attributes);
 
 protected:
-	/** 每次进入视口生命周期时开启焦点并幂等绑定关闭按钮点击事件。 */
+	/** 每次进入视口生命周期时开启焦点并幂等绑定关闭按钮与 11 个装备槽交互事件。 */
 	virtual void NativeConstruct() override;
 
-	/** 每次离开视口生命周期时清理关闭按钮与属性委托。 */
+	/** 每次离开视口生命周期时清理按钮、装备组件与属性委托。 */
 	virtual void NativeDestruct() override;
 
 	/** 支持 Esc / 属性快捷键关闭，以及背包/任务快捷键无缝切页。 */
@@ -91,26 +93,49 @@ private:
 	UFUNCTION()
 	void HandleCloseClicked();
 
+	/** 响应装备组件任意槽位变动事件并刷新装备展示。 */
+	UFUNCTION()
+	void HandleEquipmentChanged(EEquipmentSlot ChangedSlot);
+
+	/** 响应任意装备槽的左键或右键交互（已装备槽位执行卸下并放回背包）。 */
+	UFUNCTION()
+	void HandleEquipmentSlotActivated(EEquipmentSlot ClickedSlot);
+
 	/** 任一显示属性变化时刷新所有数值文本。 */
 	void HandleAttributeChanged(const FOnAttributeChangeData& ChangeData);
 
 	/** 从当前 AttributeSet 刷新综合战力、生命及基础战斗属性文本。 */
 	void RefreshAttributeTexts();
 
-	/** 刷新主武器槽展示及未开放装备槽提示，同时处理空白立绘兜底隐藏。 */
+	/** 收集并绑定 WBP 中全部 11 个装备槽控件的点击委托。 */
+	void BindAllEquipmentSlotWidgets();
+
+	/** 对称解绑全部 11 个装备槽控件的点击委托。 */
+	void UnbindAllEquipmentSlotWidgets();
+
+	/** 刷新全部 11 个装备槽的图标、稀有度描边与悬浮说明，并处理空白立绘兜底隐藏。 */
 	void RefreshEquipmentAndPortrait();
 
 	/** 移除已注册的 GAS 属性变化监听。 */
 	void UnbindAttributeChanges();
 
-	/** 当前绑定的玩家角色弱引用，用于读取已装备武器定义。 */
+	/** 移除已注册的装备组件变更监听。 */
+	void UnbindEquipmentChanges();
+
+	/** 当前绑定的玩家角色弱引用，用于读取装备组件与武器回退。 */
 	TWeakObjectPtr<AEscapeGameCharacter> BoundCharacter;
+
+	/** 当前绑定的角色装备组件弱引用。 */
+	TWeakObjectPtr<UEquipmentComponent> BoundEquipmentComponent;
 
 	/** 当前菜单读取的角色属性集合。 */
 	TWeakObjectPtr<UEscapeAttributeSet> AttributeSet;
 
 	/** 当前菜单读取属性的 AbilitySystemComponent。 */
 	TWeakObjectPtr<UAbilitySystemComponent> BoundAbilitySystem;
+
+	/** 缓存全部已查找到的装备槽控件映射（最多 11 槽）。 */
+	TMap<EEquipmentSlot, TWeakObjectPtr<UCharacterEquipmentSlotWidget>> SlotWidgetMap;
 
 	/** GAS 属性变化委托句柄，用于关闭菜单时精确解绑。 */
 	TArray<TPair<FGameplayAttribute, FDelegateHandle>> AttributeChangeHandles;

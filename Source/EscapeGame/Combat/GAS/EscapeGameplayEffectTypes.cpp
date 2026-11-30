@@ -159,3 +159,28 @@ UEscapeStaminaCostEffect::UEscapeStaminaCostEffect()
 	CostMagnitude.DataTag = EscapeGameplayTags::Data_SetByCaller_StaminaCost;
 	CostModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(CostMagnitude);
 }
+
+UEscapeEquipmentBonusEffect::UEscapeEquipmentBonusEffect()
+{
+	// 默认不叠加（每个槽位独立持有各自的 ActiveGameplayEffectHandle）。
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+
+	auto AddEquipmentModifier = [this](const FGameplayAttribute& Attribute, const FGameplayTag& DataTag)
+	{
+		FGameplayModifierInfo& Mod = Modifiers.AddDefaulted_GetRef();
+		Mod.Attribute = Attribute;
+		Mod.ModifierOp = EGameplayModOp::Additive;
+
+		FSetByCallerFloat Magnitude;
+		Magnitude.DataTag = DataTag;
+		Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(Magnitude);
+	};
+
+	AddEquipmentModifier(UEscapeAttributeSet::GetMaxHealthAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_MaxHealth);
+	AddEquipmentModifier(UEscapeAttributeSet::GetMaxStaminaAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_MaxStamina);
+	AddEquipmentModifier(UEscapeAttributeSet::GetMaxPostureAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_MaxPosture);
+	AddEquipmentModifier(UEscapeAttributeSet::GetAttackPowerAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_AttackPower);
+	AddEquipmentModifier(UEscapeAttributeSet::GetDefenseAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_Defense);
+	AddEquipmentModifier(UEscapeAttributeSet::GetCriticalChanceAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_CriticalChance);
+	AddEquipmentModifier(UEscapeAttributeSet::GetCriticalDamageAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_CriticalDamage);
+}

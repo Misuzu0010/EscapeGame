@@ -22,6 +22,7 @@ class UEscapeCombatComponent;
 class UActionRequestComponent;
 class UCombatWindowComponent;
 class UCombatActionArbiterComponent;
+class UEquipmentComponent;
 class UWindSimulationComponent;
 class UWeaponDefinition;
 class UMeshComponent;
@@ -340,6 +341,9 @@ public:
 	/** 返回战斗目标锁定组件。 */
 	UCombatTargetingComponent* GetCombatTargetingComponent() const { return CombatTargetingComp; }
 
+	/** 返回角色 11 槽装备管理组件（主武器 + 10 个防具/饰品槽）。 */
+	UEquipmentComponent* GetEquipmentComponent() const { return EquipmentComp; }
+
 	/** 返回摄像机平面朝向转换后的移动方向，供闪避 Montage 选择使用。 */
 	FVector GetLastCameraRelativeMoveDirection() const { return LastCameraRelativeMoveDirection; }
 	
@@ -377,6 +381,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (DisplayName = "背包组件"))
 	UInventoryComponent* InventoryComp;
+
+	/** 角色 11 槽装备运行时组件（主武器 + 10 个防具/饰品槽位、GAS 属性加成与持久化）。 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (DisplayName = "装备组件"))
+	TObjectPtr<UEquipmentComponent> EquipmentComp;
 
 	/** [已废弃-仅保留资产兼容] 第一人称功能已下线，构造时不再创建实例。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Component(Legacy)", meta = (DisplayName = "[Legacy]第一人称摄像机组件"))
