@@ -4,6 +4,7 @@
 #include "Components/Image.h"
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
+#include "UI/EscapeUIStyleTokens.h"
 
 void UCharacterEquipmentSlotWidget::NativePreConstruct()
 {
@@ -11,7 +12,10 @@ void UCharacterEquipmentSlotWidget::NativePreConstruct()
 
 	if (Image_RarityFrame)
 	{
-		Image_RarityFrame->SetBrushFromTexture(SlotRarityFrameTexture);
+		if (SlotRarityFrameTexture)
+		{
+			Image_RarityFrame->SetBrush(EscapeUIv2::MakeImageBrush2x(SlotRarityFrameTexture));
+		}
 		Image_RarityFrame->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 
@@ -29,6 +33,11 @@ void UCharacterEquipmentSlotWidget::NativePreConstruct()
 	if (Image_SelectionHighlight)
 	{
 		Image_SelectionHighlight->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (Image_LockedOverlay)
+	{
+		Image_LockedOverlay->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 
@@ -118,7 +127,13 @@ void UCharacterEquipmentSlotWidget::SetEquippedVisual(
 	if (Image_RarityFrame)
 	{
 		Image_RarityFrame->SetColorAndOpacity(InRarityTint);
-		Image_RarityFrame->SetRenderOpacity(bInLockedPlaceholder ? 0.55f : 1.0f);
+		const bool bHasItem = IsValid(InItemIcon);
+		Image_RarityFrame->SetRenderOpacity(bInLockedPlaceholder ? 0.35f : (bHasItem ? 1.0f : 0.45f));
+	}
+
+	if (Image_LockedOverlay)
+	{
+		Image_LockedOverlay->SetVisibility(bInLockedPlaceholder ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	if (Image_SelectionHighlight)

@@ -1,0 +1,398 @@
+[
+  {
+    "path": "HUD/Bars/T_HUD_Crest_AstralSeal_FrameOnly.png",
+    "size": [
+      224,
+      240
+    ],
+    "role": "左上星月菱印空框（支持嵌入尤诺雕纹或 3D 棚拍头像）",
+    "nineSliceMargin": "None",
+    "transparentPixels": 20069,
+    "softEdgePixels": 32057
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Crest_AstralSeal.png",
+    "size": [
+      224,
+      240
+    ],
+    "role": "左上原创星月菱印主徽章（暗古铜菱框 + 羊皮银星月太刀雕纹）",
+    "nineSliceMargin": "None",
+    "transparentPixels": 20069,
+    "softEdgePixels": 30866
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Crest_LunarCore_Active.png",
+    "size": [
+      224,
+      240
+    ],
+    "role": "星月菱印激活态微光叠加层（纯色 Alpha 模糊，浅/深底均无灰黑晕）",
+    "nineSliceMargin": "None",
+    "transparentPixels": 49259,
+    "softEdgePixels": 4477
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Frame_9Slice.png",
+    "size": [
+      512,
+      36
+    ],
+    "role": "玩家战斗条氧化古铜极细外框（9px@1080p 槽高，25°刀锋收口 + 微刻度）",
+    "nineSliceMargin": "Left=24, Right=40, Top=10, Bottom=10",
+    "transparentPixels": 12164,
+    "softEdgePixels": 5189
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Track_Empty.png",
+    "size": [
+      512,
+      20
+    ],
+    "role": "玩家战斗条暗烟褐空槽底",
+    "nineSliceMargin": "Left=8, Right=18, Top=4, Bottom=4",
+    "transparentPixels": 80,
+    "softEdgePixels": 10160
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Fill_HP.png",
+    "size": [
+      512,
+      20
+    ],
+    "role": "生命值油画干血暗红填充条",
+    "nineSliceMargin": "Left=8, Right=18, Top=4, Bottom=4",
+    "transparentPixels": 79,
+    "softEdgePixels": 2630
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Fill_HPGhost.png",
+    "size": [
+      512,
+      20
+    ],
+    "role": "扣血延迟暖赭金残影条",
+    "nineSliceMargin": "Left=8, Right=18, Top=4, Bottom=4",
+    "transparentPixels": 79,
+    "softEdgePixels": 2630
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Fill_Stamina.png",
+    "size": [
+      512,
+      20
+    ],
+    "role": "耐力苍青松绿填充条",
+    "nineSliceMargin": "Left=8, Right=18, Top=4, Bottom=4",
+    "transparentPixels": 79,
+    "softEdgePixels": 2630
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Fill_Posture.png",
+    "size": [
+      512,
+      20
+    ],
+    "role": "架势氧化哑金填充条",
+    "nineSliceMargin": "Left=8, Right=18, Top=4, Bottom=4",
+    "transparentPixels": 79,
+    "softEdgePixels": 2630
+  },
+  {
+    "path": "HUD/Bars/T_HUD_Bar_Fill_Mask.png",
+    "size": [
+      512,
+      20
+    ],
+    "role": "25°刀锋斜切纯白蒙版（供后续 UI 材质用）",
+    "nineSliceMargin": "Left=8, Right=18, Top=4, Bottom=4",
+    "transparentPixels": 79,
+    "softEdgePixels": 2630
+  },
+  {
+    "path": "HUD/Boss/T_HUD_Boss_Frame_9Slice.png",
+    "size": [
+      1024,
+      36
+    ],
+    "role": "Boss 血条极细双轨古铜外框（带中央阶段微星刻痕）",
+    "nineSliceMargin": "Left=24, Right=24, Top=10, Bottom=10",
+    "transparentPixels": 24493,
+    "softEdgePixels": 10320
+  },
+  {
+    "path": "HUD/Boss/T_HUD_Boss_Fill_HP.png",
+    "size": [
+      1024,
+      22
+    ],
+    "role": "Boss 动脉暗血红填充条",
+    "nineSliceMargin": "Left=8, Right=8, Top=4, Bottom=4",
+    "transparentPixels": 0,
+    "softEdgePixels": 0
+  },
+  {
+    "path": "HUD/Boss/T_HUD_Boss_Posture_Track.png",
+    "size": [
+      640,
+      14
+    ],
+    "role": "Boss 架势破防细槽底轨",
+    "nineSliceMargin": "Left=16, Right=16, Top=3, Bottom=3",
+    "transparentPixels": 1321,
+    "softEdgePixels": 7007
+  },
+  {
+    "path": "HUD/Boss/T_HUD_Boss_Posture_Fill.png",
+    "size": [
+      640,
+      14
+    ],
+    "role": "Boss 氧化哑金架势填充条（中央微光）",
+    "nineSliceMargin": "Left=16, Right=16, Top=3, Bottom=3",
+    "transparentPixels": 1351,
+    "softEdgePixels": 4460
+  },
+  {
+    "path": "HUD/Boss/T_HUD_Boss_Finial_Left.png",
+    "size": [
+      128,
+      96
+    ],
+    "role": "Boss 血条左侧原创「新月抱刃」古铜端饰",
+    "nineSliceMargin": "None",
+    "transparentPixels": 10029,
+    "softEdgePixels": 1525
+  },
+  {
+    "path": "HUD/Boss/T_HUD_Boss_Finial_Right.png",
+    "size": [
+      128,
+      96
+    ],
+    "role": "Boss 血条右侧原创「孤刃星芒」古铜端饰",
+    "nineSliceMargin": "None",
+    "transparentPixels": 10901,
+    "softEdgePixels": 930
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Normal.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "快捷栏/背包通用八角弯月暗石槽（常态）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 12039,
+    "softEdgePixels": 53058
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Hover.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "快捷栏/背包通用暗石槽（悬停态）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 12039,
+    "softEdgePixels": 53019
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Selected.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "快捷栏/背包选中态（法环暖赭内晕 + 顶部月雾微星，零霓虹）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 12016,
+    "softEdgePixels": 52603
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Disabled.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "快捷栏/背包禁用或未开放占位暗槽",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 12039,
+    "softEdgePixels": 53497
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Rarity_Common.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "低饱和稀有度透明叠加框（普通·氧化银灰）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 58496,
+    "softEdgePixels": 6091
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Rarity_Uncommon.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "低饱和稀有度透明叠加框（精良·苍玉松绿）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 58496,
+    "softEdgePixels": 6091
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Rarity_Rare.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "低饱和稀有度透明叠加框（稀有·月雾灰青）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 58496,
+    "softEdgePixels": 6091
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Rarity_Epic.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "低饱和稀有度透明叠加框（史诗·暮烟紫褐）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 58496,
+    "softEdgePixels": 6091
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_Rarity_Legendary.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "低饱和稀有度透明叠加框（传说·古旧哑金）",
+    "nineSliceMargin": "Left=36, Right=36, Top=36, Bottom=36",
+    "transparentPixels": 58496,
+    "softEdgePixels": 6091
+  },
+  {
+    "path": "HUD/Hotbar/T_HUD_Slot_KeyBadge.png",
+    "size": [
+      64,
+      44
+    ],
+    "role": "快捷栏底部外置序号小铭牌（1–5 用，四向完全对称、零遮挡图标）",
+    "nineSliceMargin": "Left=12, Right=12, Top=8, Bottom=8",
+    "transparentPixels": 556,
+    "softEdgePixels": 2260
+  },
+  {
+    "path": "HUD/Interact/T_HUD_Interact_Ribbon.png",
+    "size": [
+      640,
+      96
+    ],
+    "role": "法环风左右羽化黑烟交互提示底带（无竖边 + 中央微星扣）",
+    "nineSliceMargin": "DrawAs=Image（含居中微星扣，建议保持完整比例或宽屏水平居中；若需拉伸可改做无星扣版 9-Slice）",
+    "transparentPixels": 7911,
+    "softEdgePixels": 53528
+  },
+  {
+    "path": "HUD/Interact/T_HUD_Keycap_Square.png",
+    "size": [
+      96,
+      96
+    ],
+    "role": "切角暗石氧化金键帽底框（[E]/[I]/[J]/[O] 通用，不烘死字母）",
+    "nineSliceMargin": "Left=22, Right=22, Top=22, Bottom=22",
+    "transparentPixels": 1687,
+    "softEdgePixels": 7247
+  },
+  {
+    "path": "HUD/QuestTracker/T_HUD_Quest_Ribbon.png",
+    "size": [
+      640,
+      128
+    ],
+    "role": "右上角轻量化羽化黑烟任务追踪底带（左细脊线、右自然渐隐）",
+    "nineSliceMargin": "Left=36, Right=140, Top=18, Bottom=18",
+    "transparentPixels": 7542,
+    "softEdgePixels": 74378
+  },
+  {
+    "path": "HUD/QuestTracker/T_HUD_Quest_StarPin_Active.png",
+    "size": [
+      48,
+      48
+    ],
+    "role": "进行中任务目标微星菱标记（羊皮银 + 月雾灰青芯）",
+    "nineSliceMargin": "None",
+    "transparentPixels": 1816,
+    "softEdgePixels": 436
+  },
+  {
+    "path": "HUD/QuestTracker/T_HUD_Quest_StarPin_Done.png",
+    "size": [
+      48,
+      48
+    ],
+    "role": "已完成任务目标镂空氧化灰菱标记",
+    "nineSliceMargin": "None",
+    "transparentPixels": 2020,
+    "softEdgePixels": 284
+  },
+  {
+    "path": "HUD/QuestTracker/T_HUD_Divider_CrescentRule.png",
+    "size": [
+      512,
+      24
+    ],
+    "role": "两端羽化氧化古铜星月细分隔线（全菜单通用）",
+    "nineSliceMargin": "DrawAs=Image（含居中星月纹章，建议等比缩放或按需定宽显示）",
+    "transparentPixels": 10230,
+    "softEdgePixels": 2045
+  },
+  {
+    "path": "HUD/Compass/T_HUD_Compass_Rule.png",
+    "size": [
+      1024,
+      32
+    ],
+    "role": "法环风顶部无底框 1px 羽化罗盘细线",
+    "nineSliceMargin": "DrawAs=Image（含居中方向刻度与微星，建议整条定宽显示）",
+    "transparentPixels": 28212,
+    "softEdgePixels": 4554
+  },
+  {
+    "path": "HUD/Compass/T_HUD_Compass_Marker_Quest.png",
+    "size": [
+      48,
+      48
+    ],
+    "role": "罗盘目标点古铜菱形标",
+    "nineSliceMargin": "None",
+    "transparentPixels": 1908,
+    "softEdgePixels": 396
+  },
+  {
+    "path": "HUD/Reticle/T_HUD_Reticle_Lock_Standard.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "常规锁定准星（四向刻度与圆环零误差完全中心对称 + 法环暖白圆芯）",
+    "nineSliceMargin": "None",
+    "transparentPixels": 14980,
+    "softEdgePixels": 1292
+  },
+  {
+    "path": "HUD/Reticle/T_HUD_Reticle_Lock_Executable.png",
+    "size": [
+      192,
+      192
+    ],
+    "role": "可处决/破防锁定准星（纯金 Alpha 晕光，浅/深底零脏边零噪点）",
+    "nineSliceMargin": "None",
+    "transparentPixels": 25877,
+    "softEdgePixels": 9075
+  }
+]

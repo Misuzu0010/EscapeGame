@@ -21,6 +21,14 @@ void UCharacterAttributesMenuWidget::NativeConstruct()
 	{
 		Button_Close->OnClicked.AddUniqueDynamic(this, &UCharacterAttributesMenuWidget::HandleCloseClicked);
 	}
+	if (Button_NavInventory)
+	{
+		Button_NavInventory->OnClicked.AddUniqueDynamic(this, &UCharacterAttributesMenuWidget::HandleNavInventoryClicked);
+	}
+	if (Button_NavQuest)
+	{
+		Button_NavQuest->OnClicked.AddUniqueDynamic(this, &UCharacterAttributesMenuWidget::HandleNavQuestClicked);
+	}
 	BindAllEquipmentSlotWidgets();
 	RefreshEquipmentAndPortrait();
 }
@@ -30,6 +38,14 @@ void UCharacterAttributesMenuWidget::NativeDestruct()
 	if (Button_Close)
 	{
 		Button_Close->OnClicked.RemoveDynamic(this, &UCharacterAttributesMenuWidget::HandleCloseClicked);
+	}
+	if (Button_NavInventory)
+	{
+		Button_NavInventory->OnClicked.RemoveDynamic(this, &UCharacterAttributesMenuWidget::HandleNavInventoryClicked);
+	}
+	if (Button_NavQuest)
+	{
+		Button_NavQuest->OnClicked.RemoveDynamic(this, &UCharacterAttributesMenuWidget::HandleNavQuestClicked);
 	}
 	UnbindAllEquipmentSlotWidgets();
 	UnbindEquipmentChanges();
@@ -113,6 +129,22 @@ void UCharacterAttributesMenuWidget::InitializeAttributes(UEscapeAttributeSet* I
 void UCharacterAttributesMenuWidget::HandleCloseClicked()
 {
 	OnCloseRequested.Broadcast();
+}
+
+void UCharacterAttributesMenuWidget::HandleNavInventoryClicked()
+{
+	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
+	{
+		Controller->ToggleInventoryUI();
+	}
+}
+
+void UCharacterAttributesMenuWidget::HandleNavQuestClicked()
+{
+	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
+	{
+		Controller->ToggleQuestJournalUI();
+	}
 }
 
 void UCharacterAttributesMenuWidget::HandleEquipmentChanged(EEquipmentSlot ChangedSlot)
@@ -296,7 +328,7 @@ void UCharacterAttributesMenuWidget::RefreshEquipmentAndPortrait()
 						: FText::FromName(Entry.ItemData.ID));
 			}
 
-			SlotWidget->SetEquippedVisual(ResolvedIcon, Tooltip, true, false, RarityTint);
+			SlotWidget->SetEquippedVisual(ResolvedIcon, Tooltip, false, false, RarityTint);
 			continue;
 		}
 
@@ -308,7 +340,7 @@ void UCharacterAttributesMenuWidget::RefreshEquipmentAndPortrait()
 				SlotWidget->SetEquippedVisual(
 					EquippedWeapon->ResolveIcon(),
 					EquippedWeapon->BuildTooltipText(nullptr, false),
-					true,
+					false,
 					false,
 					EscapeEquipmentHelpers::GetRarityTintColor(EquippedWeapon->Rarity));
 				continue;

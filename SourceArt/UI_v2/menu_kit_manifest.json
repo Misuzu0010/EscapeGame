@@ -1,0 +1,642 @@
+[
+  {
+    "path": "Menus/Common/T_Menu_Panel_Main_9Slice.png",
+    "size": [
+      512,
+      512
+    ],
+    "role": "全菜单主窗体底板（暖橄榄炭石 + 八角弯月氧化古铜护角，9-Slice 可自由拉伸）",
+    "sliceMargin": "Left=92, Right=92, Top=92, Bottom=92",
+    "softEdgePixels": 241436
+  },
+  {
+    "path": "Menus/Common/T_Menu_Panel_Inset_9Slice.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "次级内嵌分区暗石框（物品详情 / 属性栏 / 任务描述 / 历史对白面板通用）",
+    "sliceMargin": "Left=52, Right=52, Top=52, Bottom=52",
+    "softEdgePixels": 61296
+  },
+  {
+    "path": "Menus/Common/T_Menu_Modal_Frame_9Slice.png",
+    "size": [
+      512,
+      384
+    ],
+    "role": "确认弹窗底框（纯 9-Slice 安全，顶部居中星月扣已解耦至 T_Menu_Ornament_StarClasp）",
+    "sliceMargin": "Left=88, Right=88, Top=88, Bottom=88",
+    "softEdgePixels": 173196
+  },
+  {
+    "path": "Menus/Common/T_Menu_Ornament_StarClasp.png",
+    "size": [
+      128,
+      48
+    ],
+    "role": "解耦式星月中央顶扣挂件（@2x 高精满幅绘制，1080p 按 0.5x 锐利叠加，零放大模糊）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 820
+  },
+  {
+    "path": "Menus/Common/T_Menu_Tooltip_Frame_9Slice.png",
+    "size": [
+      320,
+      220
+    ],
+    "role": "物品与装备悬浮提示卡底框（高对比暗炭底 + 极细氧化铜双框，9-Slice）",
+    "sliceMargin": "Left=48, Right=48, Top=48, Bottom=48",
+    "softEdgePixels": 65904
+  },
+  {
+    "path": "Menus/Common/T_Menu_Header_Ribbon.png",
+    "size": [
+      1024,
+      96
+    ],
+    "role": "菜单页眉羽化标题底带（左端星月微章 + 右侧羽化双细轨，不烘字）",
+    "sliceMargin": "Left=110, Right=260, Top=16, Bottom=20",
+    "softEdgePixels": 84926
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Primary_Normal.png",
+    "size": [
+      320,
+      84
+    ],
+    "role": "通用操作按钮（常态：暖炭暗石 + 氧化古铜双框）",
+    "sliceMargin": "Left=42, Right=42, Top=20, Bottom=20",
+    "softEdgePixels": 26280
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Primary_Hover.png",
+    "size": [
+      320,
+      84
+    ],
+    "role": "通用操作按钮（悬停态：法环暖赭内晕 + 提亮金属边）",
+    "sliceMargin": "Left=42, Right=42, Top=20, Bottom=20",
+    "softEdgePixels": 26244
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Primary_Pressed.png",
+    "size": [
+      320,
+      84
+    ],
+    "role": "通用操作按钮（按下态：沉陷深炭 + 月雾微星点睛）",
+    "sliceMargin": "Left=42, Right=42, Top=20, Bottom=20",
+    "softEdgePixels": 26276
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Primary_Disabled.png",
+    "size": [
+      320,
+      84
+    ],
+    "role": "通用操作按钮（禁用态：低对比暗灰石）",
+    "sliceMargin": "Left=42, Right=42, Top=20, Bottom=20",
+    "softEdgePixels": 25660
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Close_Normal.png",
+    "size": [
+      80,
+      80
+    ],
+    "role": "菜单右上关闭按钮 [×]（常态）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 4068
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Close_Hover.png",
+    "size": [
+      80,
+      80
+    ],
+    "role": "菜单右上关闭按钮 [×]（悬停暖赭内晕）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 4060
+  },
+  {
+    "path": "Menus/Common/T_Menu_Btn_Close_Pressed.png",
+    "size": [
+      80,
+      80
+    ],
+    "role": "菜单右上关闭按钮 [×]（按下深炭态）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 4060
+  },
+  {
+    "path": "Menus/Common/T_Menu_Tab_Normal.png",
+    "size": [
+      240,
+      76
+    ],
+    "role": "菜单顶部/分类页签底框（常态：暗炭轻轨）",
+    "sliceMargin": "Left=36, Right=36, Top=20, Bottom=16",
+    "softEdgePixels": 16088
+  },
+  {
+    "path": "Menus/Common/T_Menu_Tab_Hover.png",
+    "size": [
+      240,
+      76
+    ],
+    "role": "菜单顶部/分类页签底框（悬停态：柔和暖赭光泽）",
+    "sliceMargin": "Left=36, Right=36, Top=20, Bottom=16",
+    "softEdgePixels": 16088
+  },
+  {
+    "path": "Menus/Common/T_Menu_Tab_Selected.png",
+    "size": [
+      240,
+      76
+    ],
+    "role": "菜单顶部/分类页签底框（选中态：暖赭内晕 + 底部月雾青细线与微星）",
+    "sliceMargin": "DrawAs=Image（含底部居中月雾微星；或定宽页签使用）",
+    "softEdgePixels": 16432
+  },
+  {
+    "path": "Menus/Common/T_Menu_Input_Search_9Slice.png",
+    "size": [
+      400,
+      68
+    ],
+    "role": "背包搜索输入框凹陷暗石槽（纯 9-Slice）",
+    "sliceMargin": "Left=28, Right=28, Top=16, Bottom=16",
+    "softEdgePixels": 24368
+  },
+  {
+    "path": "Menus/Common/T_Menu_Dropdown_9Slice.png",
+    "size": [
+      320,
+      68
+    ],
+    "role": "筛选/排序下拉选择框暗石槽（纯 9-Slice，下拉箭头已解耦为 T_Menu_Icon_ChevronDown 防拉伸）",
+    "sliceMargin": "Left=28, Right=28, Top=16, Bottom=16",
+    "softEdgePixels": 19408
+  },
+  {
+    "path": "Menus/Common/T_Menu_Icon_ChevronDown.png",
+    "size": [
+      32,
+      32
+    ],
+    "role": "解耦式下拉框展开三角标（固定 1:1 比例叠加于下拉框右侧）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 140
+  },
+  {
+    "path": "Menus/Common/T_Menu_Scroll_Track.png",
+    "size": [
+      16,
+      128
+    ],
+    "role": "极细滚动条暗轨（强化深底轮廓辨识度，UScrollBox 通用，9-Slice）",
+    "sliceMargin": "Left=4, Right=4, Top=12, Bottom=12",
+    "softEdgePixels": 1244
+  },
+  {
+    "path": "Menus/Common/T_Menu_Scroll_Thumb_Normal.png",
+    "size": [
+      16,
+      96
+    ],
+    "role": "极细氧化铜滚动条滑块（常态）",
+    "sliceMargin": "Left=4, Right=4, Top=12, Bottom=12",
+    "softEdgePixels": 924
+  },
+  {
+    "path": "Menus/Common/T_Menu_Scroll_Thumb_Hover.png",
+    "size": [
+      16,
+      96
+    ],
+    "role": "极细氧化铜滚动条滑块（悬停/拖拽态）",
+    "sliceMargin": "Left=4, Right=4, Top=12, Bottom=12",
+    "softEdgePixels": 924
+  },
+  {
+    "path": "Menus/Common/T_Menu_Capacity_Track.png",
+    "size": [
+      400,
+      18
+    ],
+    "role": "背包容量进度条暗石底轨（9-Slice）",
+    "sliceMargin": "Left=18, Right=18, Top=4, Bottom=4",
+    "softEdgePixels": 5520
+  },
+  {
+    "path": "Menus/Common/T_Menu_Capacity_Fill.png",
+    "size": [
+      400,
+      18
+    ],
+    "role": "背包容量进度条古铜填充条",
+    "sliceMargin": "Left=12, Right=12, Top=2, Bottom=2",
+    "softEdgePixels": 3908
+  },
+  {
+    "path": "Menus/Character/T_Char_Portrait_AuraFrame.png",
+    "size": [
+      512,
+      640
+    ],
+    "role": "角色属性页中央立绘背板星盘月环（置于尤诺立绘后方，极克制细线零喧宾夺主）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 128981
+  },
+  {
+    "path": "Menus/Character/T_Char_StatRow_Bg_9Slice.png",
+    "size": [
+      512,
+      68
+    ],
+    "role": "角色属性单行底条（适配 UCharacterAttributeRowWidget，左菱标 + 底部羽化细线）",
+    "sliceMargin": "Left=40, Right=60, Top=10, Bottom=10",
+    "softEdgePixels": 34274
+  },
+  {
+    "path": "Menus/Character/T_Char_CombatPower_Banner.png",
+    "size": [
+      512,
+      88
+    ],
+    "role": "角色综合战斗力重点铭牌底框（暖赭微晕 + 左侧星月标，不烘字）",
+    "sliceMargin": "Left=64, Right=36, Top=18, Bottom=18",
+    "softEdgePixels": 36596
+  },
+  {
+    "path": "Menus/Character/T_Char_EqSlot_LockedOverlay.png",
+    "size": [
+      256,
+      256
+    ],
+    "role": "未解锁装备槽斜纹锁印叠加层（与 256×256 通用槽框精确叠合）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 45616
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_MainWeapon.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：主武器（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1085
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Offhand.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：副手（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1313
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Helmet.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：头部防具（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1282
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Chest.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：胸甲（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 4300
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Gloves.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：护手（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 3065
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Legs.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：腿甲（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 4392
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Boots.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：战靴（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 3000
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_Amulet.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：护符（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1250
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_RelicBelt.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：腰带圣物（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 2656
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_RingLeft.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：左戒（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1798
+  },
+  {
+    "path": "Menus/Character/T_EqSlot_Icon_RingRight.png",
+    "size": [
+      128,
+      128
+    ],
+    "role": "装备空槽单色古铜底纹：右戒（适配 UCharacterEquipmentSlotWidget）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1798
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Panel_Main_9Slice.png",
+    "size": [
+      1440,
+      288
+    ],
+    "role": "主对白底部羽化黑烟长带（100% 纯 9-Slice 安全，顶部居中星月扣已解耦至 T_Menu_Ornament_StarClasp）",
+    "sliceMargin": "Left=180, Right=180, Top=32, Bottom=32",
+    "softEdgePixels": 378312
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Speaker_Nameplate.png",
+    "size": [
+      480,
+      68
+    ],
+    "role": "说话者名称太刀斜切铭牌（贴于对白框左上轨，不烘字）",
+    "sliceMargin": "Left=64, Right=60, Top=14, Bottom=14",
+    "softEdgePixels": 24124
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Portrait_Frame.png",
+    "size": [
+      288,
+      320
+    ],
+    "role": "对话角色八角菱印头像框（与左上角星月菱印一脉相承，适配 T_Portrait_Yuno_TightBust）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 56116
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Option_Normal.png",
+    "size": [
+      720,
+      76
+    ],
+    "role": "对话分支选项行（常态：半透暗炭羽化条 + 左菱标）",
+    "sliceMargin": "Left=86, Right=120, Top=14, Bottom=14",
+    "softEdgePixels": 46598
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Option_Hover.png",
+    "size": [
+      720,
+      76
+    ],
+    "role": "对话分支选项行（悬停/焦点态：法环暖赭内晕 + 月雾星点）",
+    "sliceMargin": "Left=86, Right=120, Top=14, Bottom=14",
+    "softEdgePixels": 46664
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Option_Disabled.png",
+    "size": [
+      720,
+      76
+    ],
+    "role": "对话分支选项行（条件未满足禁用态：低饱和暗灰）",
+    "sliceMargin": "Left=86, Right=120, Top=14, Bottom=14",
+    "softEdgePixels": 46592
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Continue_Indicator.png",
+    "size": [
+      48,
+      48
+    ],
+    "role": "无选项对白继续推进微星箭头指示标（Image_ContinueIndicator）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 248
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Row_Normal.png",
+    "size": [
+      640,
+      104
+    ],
+    "role": "任务日志左侧列表项（常态：暗石底 + 细底轨）",
+    "sliceMargin": "Left=42, Right=48, Top=20, Bottom=20",
+    "softEdgePixels": 58768
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Row_Hover.png",
+    "size": [
+      640,
+      104
+    ],
+    "role": "任务日志左侧列表项（悬停态：柔和暖赭光泽）",
+    "sliceMargin": "Left=42, Right=48, Top=20, Bottom=20",
+    "softEdgePixels": 58768
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Row_Selected.png",
+    "size": [
+      640,
+      104
+    ],
+    "role": "任务日志左侧列表项（选中预览态：暖赭内晕 + 左侧月雾青亮脊）",
+    "sliceMargin": "Left=42, Right=48, Top=20, Bottom=20",
+    "softEdgePixels": 58768
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Objective_Row_9Slice.png",
+    "size": [
+      640,
+      64
+    ],
+    "role": "任务日志右栏子目标行暗底条（高辨识度暖石底 + 上下细线与左脊，适配 UQuestObjectiveRowWidget）",
+    "sliceMargin": "Left=32, Right=72, Top=10, Bottom=10",
+    "softEdgePixels": 40384
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Badge_Tracked.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "全局追踪任务古金星菱徽标（对应 ★）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1044
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Badge_Active.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "进行中任务月雾星徽标",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 632
+  },
+  {
+    "path": "Menus/Quest/T_Quest_Badge_Done.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "已完成任务氧化古铜菱形勾选标（居中无碰框 + 圆润拐角）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 607
+  },
+  {
+    "path": "Menus/Icons/T_Cat_Icon_Equipment.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "背包分类图标：装备",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 598
+  },
+  {
+    "path": "Menus/Icons/T_Cat_Icon_Consumable.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "背包分类图标：消耗品",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1020
+  },
+  {
+    "path": "Menus/Icons/T_Cat_Icon_Tool.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "背包分类图标：工具",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 920
+  },
+  {
+    "path": "Menus/Icons/T_Cat_Icon_Quest.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "背包分类图标：任务道具/任务页",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1302
+  },
+  {
+    "path": "Menus/Icons/T_Cat_Icon_Misc.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "背包分类图标：其他/背包页",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1110
+  },
+  {
+    "path": "Menus/Icons/T_Menu_Icon_Character.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "主菜单导航图标：角色属性页",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 1000
+  },
+  {
+    "path": "Menus/Icons/T_Menu_Icon_MarkStar.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "背包物品玩家收藏星标",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 556
+  },
+  {
+    "path": "Menus/Icons/T_Menu_Icon_Search.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "搜索框放大镜图标",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 485
+  },
+  {
+    "path": "Menus/Icons/T_Menu_Icon_Sort.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "排序操作图标",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 382
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Icon_History.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "对话历史回看图标（Button_History）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 551
+  },
+  {
+    "path": "Menus/Dialogue/T_Dlg_Icon_Skip.png",
+    "size": [
+      64,
+      64
+    ],
+    "role": "对话跳过/推进图标（Button_Skip）",
+    "sliceMargin": "DrawAs=Image",
+    "softEdgePixels": 788
+  }
+]

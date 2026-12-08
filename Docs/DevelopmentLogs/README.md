@@ -6,6 +6,13 @@
 
 [返回文档导航](../README.md)
 
+## 2026-12
+
+- [2026-12-08-knockdown-unified-montage-and-hitbreak-fix](2026-12-08-knockdown-unified-montage-and-hitbreak-fix.md)：2026-12-08：倒地（BreakDown / KnockDown）三段整合蒙太奇重构与破势（HitBreak）状态机边界修复
+- [2026-12-07-camera-anticlip-and-runtime-property-tuner](2026-12-07-camera-anticlip-and-runtime-property-tuner.md)：2026-12-07 ~ 2026-12-08：第三人称摄像机防穿墙与近身锁定修复、通用实时参数调优台（F6）及三段式 GAS 数值重构
+- [2026-12-07-boss-godefroy-ai-assets-and-targeting](2026-12-07-boss-godefroy-ai-assets-and-targeting.md)：2026-12-07：Boss 战术大脑、「接肢」葛孚亚（c4750）闭环装配与敌人出招朝向/RootMotion 追踪系统级修复（2026-12-08 回填）
+- [2026-12-07-ui-v2-astral-elden-assembly](2026-12-07-ui-v2-astral-elden-assembly.md)：2026-12-07：《星月断章》UI v2 素材套件、5 套界面 14 个蓝图全量拼装与平面排版精修（2026-12-08 回填）
+
 ## 2026-11
 
 - [2026-11-30](2026-11-30.md)：2026-11-30：仓库目录整理与主干合入、11 槽装备后端全链路扩展

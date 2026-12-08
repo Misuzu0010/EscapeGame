@@ -93,6 +93,10 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_MeleeDetection);
 	// 预留给处决对位与命中时机的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_Execution);
+	// 动画时间轴局部霸体窗口（供 Boss/重招在挥击核心帧期间开启霸体）。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_SuperArmor);
+	// Boss 招中动态派生决策窗口（对应法环 TAE JumpTable 连招派生点）。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_AI_ComboBranch);
 	// 玩家当前持有一次 PowerAttack 使用资格。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_PowerAttackReady);
 

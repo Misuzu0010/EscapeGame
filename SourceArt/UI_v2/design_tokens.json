@@ -1,0 +1,95 @@
+{
+  "theme": {
+    "id": "astral_elden_v2",
+    "name": "星月断章 · 暖炭氧化古铜 × 克制二次元",
+    "referenceBasis": "Elden Ring real-pixel warm olive-umber & oxidized pewter tonal discipline, originalized with katana-bevel geometry, crescent-notched chamfers, and low-saturation lunar mist accents for Yuno.",
+    "designResolution": [1920, 1080],
+    "exportScale": 2
+  },
+  "palette": {
+    "surfaces": {
+      "hudSmoke": "#151410",
+      "hudSmokeAlpha": 0.84,
+      "menuBackingDark": "#24231D",
+      "menuBackingMid": "#333227",
+      "slotInterior": "#1A1914",
+      "slotInteriorHover": "#2A2921",
+      "slotInteriorSelectedInner": "#53513F",
+      "slotInteriorSelectedEdge": "#6B664F",
+      "barEmptyTrack": "#14130F"
+    },
+    "metalChrome": {
+      "borderMuted": "#3C3B34",
+      "borderStandard": "#5C5846",
+      "borderHighlight": "#8A846E",
+      "borderBrightTip": "#B2A789",
+      "dividerRule": "#686452"
+    },
+    "typography": {
+      "titleGold": "#C2B59A",
+      "subheadStone": "#A69E8E",
+      "bodyIvory": "#D0CCC2",
+      "mutedCaption": "#8A8578",
+      "textShadow": "#0A0A08"
+    },
+    "combatBars": {
+      "hpFillDark": "#5E1B16",
+      "hpFillMain": "#7E261F",
+      "hpFillSheen": "#9C3B32",
+      "hpGhostTrail": "#BA9F62",
+      "staminaFillDark": "#214644",
+      "staminaFillMain": "#2F625E",
+      "staminaFillSheen": "#48857F",
+      "postureFillDark": "#6E5A35",
+      "postureFillMain": "#947C4B",
+      "postureFillSheen": "#BCA36D",
+      "bossHpFillDark": "#4F1210",
+      "bossHpFillMain": "#6F1D19",
+      "bossHpFillSheen": "#8F2D27"
+    },
+    "animeAccents": {
+      "lunarMistTeal": "#7CA8AE",
+      "lunarMistHighlight": "#A9CED2",
+      "lunarIvoryGlow": "#DDD7C8",
+      "executableGold": "#C9AF76"
+    },
+    "rarity": {
+      "common": "#6A675D",
+      "uncommon": "#4E8862",
+      "rare": "#4A7E9C",
+      "epic": "#876891",
+      "legendary": "#B29659"
+    }
+  },
+  "typography": {
+    "titleFont": "NotoSerifSC-VF.ttf",
+    "bodyFont": "NotoSansSC-VF.ttf",
+    "numeralFont": "NotoSerifSC-VF.ttf",
+    "casingRule": "Title Case for English headings, crisp high-contrast Chinese serif for Boss/Titles and sans for compact prompts/tooltips."
+  },
+  "metrics1080p": {
+    "crestSize": [88, 96],
+    "barFillHeight": 9,
+    "barFrameHeight": 13,
+    "barStackGap": 6,
+    "hpBarWidth": 390,
+    "staminaBarWidth": 300,
+    "postureBarWidth": 230,
+    "bossBarWidth": 940,
+    "bossBarFillHeight": 10,
+    "bossPostureHeight": 5,
+    "hotbarSlotSize": 56,
+    "hotbarSlotGap": 8,
+    "interactRibbonHeight": 42,
+    "questStripWidth": 310,
+    "lockReticleStandard": 32,
+    "lockReticleExecutable": 48
+  },
+  "originalityRules": [
+    "Replace Elden Ring's plain notched square Great Rune frame with EscapeGame's elongated diamond-octagonal Astral Crescent Seal (星月菱印).",
+    "Replace ER's symmetrical horizontal spear-tip rails with 25-degree katana-bevel bar tips accented by microscopic 4px 4-point star ticks and subtle 25/50/75% under-rail notches.",
+    "Use asymmetrical crescent-blade pewter finials on the Boss bar instead of plain ER double-spears.",
+    "Use chamfered octagonal-cut square 5-slot PC hotbar frames with inner crescent corner notches and external bottom numerals instead of ER's bottom-left 4-slot portrait cross.",
+    "Keep saturation strictly <= 24% on all chrome/surfaces and <= 28% on lunar mist-teal (#7CA8AE) accents; zero additive neon glow."
+  ]
+}

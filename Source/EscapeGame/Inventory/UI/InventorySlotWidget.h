@@ -54,6 +54,22 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> SlotButton;
 
+	/** 可选稀有度描边叠加层（T_HUD_Slot_Rarity_*）。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Image_RarityFrame;
+
+	/** 可选玩家收藏星标图标（T_Menu_Icon_MarkStar）。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Image_MarkStar;
+
+	/** 可选快捷栏外置序号铭牌容器（1..5 快捷栏时显示，背包网格内隐藏）。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> KeyBadgeContainer;
+
+	/** 可选快捷栏序号文本（1..5）。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> KeyBadgeText;
+
 	/** 对应组件的真实槽位，不使用排序后的显示下标。 */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (DisplayName = "背包槽位索引"))
 	int32 SlotIndex = INDEX_NONE;
@@ -89,6 +105,12 @@ private:
 	/** 从 Designer 获取的原始按钮四态。 */
 	UPROPERTY(Transient)
 	FButtonStyle BaseStyle;
+
+	/** UI_v2 选中态按钮样式（T_HUD_Slot_Selected）。 */
+	UPROPERTY(Transient)
+	FButtonStyle SelectedStyle;
+
+	bool bHasSelectedStyle = false;
 
 	/** 菜单格子只选择，快捷栏格子直接使用。 */
 	bool bSelectOnly = false;

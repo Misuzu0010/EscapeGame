@@ -1092,3 +1092,131 @@ bool FEscapeCombatFSMPowerAttackProtectionAndComboTest::RunTest(const FString& P
 
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest,
+	"EscapeGame.Combat.FSM.UnifiedKnockDownAndHitBreakBoundary",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Parameters)
+{
+	FFSMTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功初始化倒地与破势边界测试 World。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AAICharacter_1* TestChar = Fixture.World->SpawnActor<AAICharacter_1>(
+		AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("测试角色有效"), TestChar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestChar))
+		{
+			TestChar->Destroy();
+		}
+	};
+
+	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
+	UEscapeAttributeSet* Attributes = TestChar->GetAbilityAttributeSet();
+	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
+	UStateMachineComponent* StateMachine = TestChar->StateMachineComp;
+	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
+	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
+		!TestNotNull(TEXT("Attributes 有效"), Attributes) ||
+		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
+		!TestNotNull(TEXT("StateMachine 有效"), StateMachine) ||
+		!TestNotNull(TEXT("Movement 有效"), Movement))
+	{
+		return false;
+	}
+
+	Movement->SetMovementMode(MOVE_Walking);
+
+	// 1. 整合倒地蒙太奇三段 Section 校验：缺 Section 返回 false，补齐 Start/Loop/End 后返回 true。
+	UAnimMontage* UnifiedMontage = NewObject<UAnimMontage>(GetTransientPackage(), NAME_None, RF_Transient);
+	auto AddSection = [UnifiedMontage](FName Name, FName NextName, float Time)
+	{
+		FCompositeSection Sec;
+		Sec.SectionName = Name;
+		Sec.NextSectionName = NextName;
+		Sec.SetTime(Time);
+		UnifiedMontage->CompositeSections.Add(Sec);
+	};
+	StateMachine->KnockDownMontage = UnifiedMontage;
+	TestFalse(TEXT("空 Section 蒙太奇不得通过整合倒地校验。"), StateMachine->HasValidUnifiedKnockDownMontage());
+
+	AddSection(TEXT("Start"), TEXT("Loop"), 0.f);
+	AddSection(TEXT("Loop"), TEXT("Loop"), 1.f);
+	TestFalse(TEXT("缺少 End Section 时不得通过整合倒地校验。"), StateMachine->HasValidUnifiedKnockDownMontage());
+
+	AddSection(TEXT("End"), NAME_None, 2.26f);
+	TestTrue(TEXT("含 Start/Loop/End 三个 Section 的整合蒙太奇必须通过校验。"), StateMachine->HasValidUnifiedKnockDownMontage());
+
+	// 2. HitBreak 破势边界：架势从 100 恰好打到阈值 30 不触发破势；再从 30 打到 10 必须触发破势（不能因 PreviousPosture==Threshold 漏触发）。
+	StateMachine->bPostureReactionEnabled = true;
+	StateMachine->HitBreakThreshold = 30.f;
+	StateMachine->KnockDownRearmThreshold = 30.f;
+	Attributes->SetMaxPosture(100.f);
+	Attributes->SetPosture(100.f);
+	Attributes->SetMaxHealth(200.f);
+	Attributes->SetHealth(200.f);
+
+	auto SendPostureHit = [StateMachine, Attributes](float NewPosture, float PostureDelta)
+	{
+		Attributes->SetPosture(NewPosture);
+		FCombatDamageContext Ctx;
+		Ctx.ActionTag = EscapeGameplayTags::Ability_Combat_EnemyMelee;
+		Ctx.PostureDamageValue = PostureDelta;
+		FCombatDamageResult Res;
+		Res.bApplied = true;
+		Res.ActualDamage = 5.f;
+		Res.bPostureDamageApplied = PostureDelta > 0.f;
+		Res.ActualPostureDamage = PostureDelta;
+		StateMachine->RequestDamageReaction(Ctx, Res);
+	};
+
+	// 第 1 击：100 -> 30（恰好等于阈值，不触发 HitBreak，进入普通 HitReact）
+	SendPostureHit(30.f, 70.f);
+	TestEqual(TEXT("架势恰好打到阈值 30 时 Arbiter 不应升级为 Stunned(HitBreak)，应停在 HitReact。"),
+		Arbiter->GetMasterState(), EMasterCombatState::HitReact);
+	TestEqual(TEXT("镜像状态应为 HitReact，绝不触发 MainLocomotion::Stunned。"),
+		StateMachine->GetCurrentState(), ECharacterState::HitReact);
+
+	// 清理普通受击，回到 Idle
+	StateMachine->ClearHitReaction();
+	StateMachine->SetState(ECharacterState::Idle);
+	Arbiter->ExitPassiveReactionState(EMasterCombatState::HitReact);
+
+	// 第 2 击：30 -> 10（从等于阈值跌破至严格小于阈值，必须触发 HitBreak）
+	SendPostureHit(10.f, 20.f);
+	TestEqual(TEXT("从阈值 30 跌破至 10 时必须触发 HitBreak（Arbiter 切入 Stunned）。"),
+		Arbiter->GetMasterState(), EMasterCombatState::Stunned);
+	TestEqual(TEXT("HitBreak 期间 StateMachine 镜像仍保持 HitReact，不触发 MainLocomotion::Stunned。"),
+		StateMachine->GetCurrentState(), ECharacterState::HitReact);
+
+	// 清理 HitBreak，仅恢复至 30（未严格超过阈值），再次从 30 -> 10 不得重复触发 HitBreak
+	StateMachine->ClearHitReaction();
+	StateMachine->SetState(ECharacterState::Idle);
+	Arbiter->ExitPassiveReactionState(EMasterCombatState::Stunned);
+	Attributes->SetPosture(30.f);
+	SendPostureHit(10.f, 20.f);
+	TestEqual(TEXT("未恢复至严格高于阈值 30 时，再次跌破不得重复触发 HitBreak。"),
+		Arbiter->GetMasterState(), EMasterCombatState::HitReact);
+
+	// 3. 架势清零（10 -> 0）必须触发 KnockDown，且倒地期间不因普通受击降级
+	SendPostureHit(0.f, 10.f);
+	TestEqual(TEXT("架势归零后 Arbiter 主态必须切换为 KnockDown。"),
+		Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
+	TestEqual(TEXT("架势归零后 StateMachine 状态必须切换为 KnockDown。"),
+		StateMachine->GetCurrentState(), ECharacterState::KnockDown);
+	TestTrue(TEXT("倒地期间必须持有 State.Debuff.Knockdown 标签。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
+
+	return true;
+}

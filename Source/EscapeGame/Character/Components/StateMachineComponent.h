@@ -236,20 +236,40 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01", DisplayName = "破势硬直时长"))
 	float HitBreakDuration = 0.5f;
 
-	/** Knock Down Start 阶段使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地起始蒙太奇"))
+	/** 倒地整合蒙太奇（推荐）：同一 Montage 内包含 Start / Loop / End 三个 Section（Start→Loop 自动衔接、Loop 自循环），可消除切段闪回 Idle。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地整合蒙太奇（Start/Loop/End）"))
+	TObjectPtr<UAnimMontage> KnockDownMontage = nullptr;
+
+	/** 倒地整合蒙太奇的 Start Section 名称。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地起始 Section 名"))
+	FName KnockDownStartSectionName = FName(TEXT("Start"));
+
+	/** 倒地整合蒙太奇的 Loop Section 名称。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地循环 Section 名"))
+	FName KnockDownLoopSectionName = FName(TEXT("Loop"));
+
+	/** 倒地整合蒙太奇的 End Section 名称。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地结束 Section 名"))
+	FName KnockDownEndSectionName = FName(TEXT("End"));
+
+	/** 整合蒙太奇由 Loop 转 End 时，true 使用 Montage_SetNextSection 等当前循环周期播完无缝衔接 End；false 使用 Montage_JumpToSection 立即跳转。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地播完当前循环周期再起身"))
+	bool bWaitLoopCycleBeforeKnockDownEnd = true;
+
+	/** Knock Down Start 阶段使用的旧独立 Montage（未配置整合蒙太奇 KnockDownMontage 时作为回退）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地起始蒙太奇（旧回退）"))
 	TObjectPtr<UAnimMontage> KnockDownStartMontage = nullptr;
 
-	/** Knock Down Loop 阶段使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地循环蒙太奇"))
+	/** Knock Down Loop 阶段使用的旧独立 Montage（未配置整合蒙太奇 KnockDownMontage 时作为回退）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地循环蒙太奇（旧回退）"))
 	TObjectPtr<UAnimMontage> KnockDownLoopMontage = nullptr;
 
 	/** Knock Down Loop 的最短持续时间，实际值不会低于 2 秒。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (ClampMin = "2.0", DisplayName = "倒地循环最短时长"))
 	float KnockDownLoopMinimumDuration = 2.f;
 
-	/** Knock Down End 阶段使用的 Montage。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地结束蒙太奇"))
+	/** Knock Down End 阶段使用的旧独立 Montage（未配置整合蒙太奇 KnockDownMontage 时作为回退）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地结束蒙太奇（旧回退）"))
 	TObjectPtr<UAnimMontage> KnockDownEndMontage = nullptr;
 
 	/** Knock Down Death_B 变体 Montage。 */
@@ -284,6 +304,10 @@ public:
 	/** 查询是否已经完成物理停机与输入锁定的真实死亡收尾（与只读 AnimBP 镜像解耦）。 */
 	bool IsDeathApplied() const { return bDeathApplied; }
 
+	/** 查询是否已配置有效的单 Montage 三段式倒地资产（含 Start / Loop / End 三个 Section）。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|Knock Down")
+	bool HasValidUnifiedKnockDownMontage() const;
+
 	// 申请进入眩晕（外部调用，比如被怪打了）
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	void ApplyStun(float Duration);
@@ -310,34 +334,42 @@ protected:
 	void LockMoveInputForHardControl();
 	/** 成对释放本组件的输入锁，保留其他系统持有的忽略计数。 */
 	void RestoreMoveInputAfterHardControl();
-	/** 开始 Knock Down Start→Loop→End 生命周期。 */
+	/** 开始 Knock Down Start→Loop→End 生命周期（优先使用单 Montage 三段 Section）。 */
 	void StartKnockDown();
-	/** 播放 Knock Down Loop 并启动最短持续时间计时。 */
+	/** 旧三段独立 Montage 回退：播放 Knock Down Loop 并启动最短持续时间计时。 */
 	void StartKnockDownLoop();
-	/** 播放或重播 Knock Down Loop，不重置最短持续时间。 */
+	/** 旧三段独立 Montage 回退：播放或重播 Knock Down Loop，不重置最短持续时间。 */
 	void PlayKnockDownLoopMontage();
 	/** Loop 计时到期后允许进入 End。 */
 	void OnKnockDownLoopMinimumElapsed();
+	/** 旧三段独立 Montage 的 Start/Loop 混出开始回调：立即交叉融合切入下一段，避免暴露底层 Idle。 */
+	void OnKnockDownMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	/** 当前阶段 Montage 结束时推进倒地生命周期。 */
 	void OnKnockDownMontageEnded(UAnimMontage* Montage, bool bInterrupted);
-	/** Loop 满足最短时间且角色着地后播放 End。 */
+	/** Loop 满足最短时间且角色着地后切入 End（整合 Montage 切 Section；旧回退播 End Montage）。 */
 	void TryFinishKnockDownLoop();
+	/** 倒地完整结束后统一退出至 Idle 并归还 Arbiter 中立态。 */
+	void FinishKnockDownToIdle();
 	/** 清理倒地计时、Montage 和阶段状态。 */
 	void ClearKnockDown(bool bRestoreMoveInput);
+	/** 按当前是否仍有异步落地/Section 观察需求统一刷新组件 Tick 开关。 */
+	void RefreshComponentTickEnabled();
 	/** 按致死攻击方向获取倒地 Death Montage。 */
 	UAnimMontage* GetKnockDownDeathMontage(EDamageReactionDirection Direction) const;
 	/** 启动空中 Large Hit 链；恢复路径从 Loop 开始，落地时直接播放 End。 */
 	void StartAirLargeHitChain(bool bResumeAtFloorLoop);
 	/** 播放指定空中受击阶段并注册阶段完成回调。 */
 	void PlayAirLargeHitStage(UAnimMontage* Montage, uint8 Stage);
+	/** 空中受击 ToAir/FloorLoop 混出开始回调：无缝切入下一阶段。 */
+	void OnAirLargeHitMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 	/** 空中受击阶段结束后推进 To_Air、Loop、End 生命周期。 */
 	void OnAirLargeHitMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 	/** 角色着地后将 Loop 转为 End。 */
 	void TryProgressAirLargeHitChain();
 	/** 清理空中 Large Hit 动画链与后续恢复标记。 */
 	void ClearAirLargeHitChain(bool bClearResumeState);
-	/** 监听架势属性变化，只有真实恢复到阈值上方才重置 Hit Break 资格。 */
-	void BindPostureChangeDelegate();
+	/** 监听架势属性变化，只有真实恢复到阈值上方才重置 Hit Break 资格；惰性绑定时可传入受击前架势避免用扣减后值误初始化。 */
+	void BindPostureChangeDelegate(float InitialPostureOverride = -1.f);
 	/** 架势变化回调；低于或等于阈值时保留本轮 Hit Break 标记。 */
 	void HandlePostureChanged(const FOnAttributeChangeData& ChangeData);
 
@@ -385,6 +417,20 @@ private:
 
 	/** 当前由状态机启动并负责停止的 Hit/Hit Break Montage。 */
 	TObjectPtr<UAnimMontage> ActiveReactionMontage = nullptr;
+
+	enum class EKnockDownStage : uint8
+	{
+		Inactive,
+		Start,
+		Loop,
+		Ending
+	};
+
+	/** 当前倒地流程所处阶段（防止 Tick 或回调重入重复切段）。 */
+	EKnockDownStage ActiveKnockDownStage = EKnockDownStage::Inactive;
+
+	/** 本轮倒地是否正在使用单 Montage 三段 Section 流程。 */
+	bool bUsingUnifiedKnockDownMontage = false;
 
 	/** 当前由状态机启动并负责推进阶段的 Knock Down Montage。 */
 	TObjectPtr<UAnimMontage> ActiveKnockDownMontage = nullptr;

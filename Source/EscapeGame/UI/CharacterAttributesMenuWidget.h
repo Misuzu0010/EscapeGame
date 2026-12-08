@@ -88,10 +88,30 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> Image_CharacterPortrait;
 
+	/** 可选角色名标题文本块。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> Text_CharacterName;
+
+	/** 顶部统一菜单导航按钮：切换到背包界面。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Button_NavInventory;
+
+	/** 顶部统一菜单导航按钮：切换到任务日志界面。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> Button_NavQuest;
+
 private:
 	/** 处理关闭按钮点击并向控制器发送关闭请求。 */
 	UFUNCTION()
 	void HandleCloseClicked();
+
+	/** 顶部导航页签切换至背包。 */
+	UFUNCTION()
+	void HandleNavInventoryClicked();
+
+	/** 顶部导航页签切换至任务日志。 */
+	UFUNCTION()
+	void HandleNavQuestClicked();
 
 	/** 响应装备组件任意槽位变动事件并刷新装备展示。 */
 	UFUNCTION()

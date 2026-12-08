@@ -3,8 +3,11 @@
 #include "UI/QuestTrackerWidget.h"
 
 #include "Components/Button.h"
+#include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Dialogue/DialogueQuestSubsystem.h"
 #include "Dialogue/EscapeDialogueRuntimeTypes.h"
 #include "UI/QuestObjectiveRowWidget.h"
@@ -53,6 +56,49 @@ void UQuestTrackerWidget::InitializeQuestTracker(UDialogueQuestSubsystem* NewDia
 	{
 		Button_TrackQuest->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	if (HUDHeaderBacking)
+	{
+		HUDHeaderBacking->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (HUDBodyBacking)
+	{
+		HUDBodyBacking->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (JournalPanelBacking)
+	{
+		JournalPanelBacking->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (Text_HeaderCaption)
+	{
+		Text_HeaderCaption->SetText(FText::FromString(TEXT("当前追踪")));
+	}
+	if (Text_ObjectivesCaption)
+	{
+		Text_ObjectivesCaption->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (VBox_TrackerContent)
+	{
+		if (UOverlaySlot* ContentSlot = Cast<UOverlaySlot>(VBox_TrackerContent->Slot))
+		{
+			ContentSlot->SetPadding(FMargin(0.0f));
+		}
+	}
+	if (Overlay_UnifiedQuestCard)
+	{
+		if (UVerticalBoxSlot* CardSlot = Cast<UVerticalBoxSlot>(Overlay_UnifiedQuestCard->Slot))
+		{
+			CardSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		}
+	}
+	if (SizeBox_ObjectivesScroll)
+	{
+		SizeBox_ObjectivesScroll->SetMaxDesiredHeight(180.0f);
+		if (UVerticalBoxSlot* ScrollBoxSlot = Cast<UVerticalBoxSlot>(SizeBox_ObjectivesScroll->Slot))
+		{
+			ScrollBoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			ScrollBoxSlot->SetPadding(FMargin(10.0f, 0.0f, 10.0f, 10.0f));
+		}
+	}
 
 	// 支持重复初始化：切换数据源前先对称解绑旧 Subsystem。
 	UnbindQuestRuntimeChanged();
@@ -87,6 +133,50 @@ void UQuestTrackerWidget::InitializeJournalPreview()
 	// Journal 右栏只显示传入快照，不能订阅或修改全局追踪任务。
 	UnbindQuestRuntimeChanged();
 	bJournalPreviewMode = true;
+
+	if (HUDHeaderBacking)
+	{
+		HUDHeaderBacking->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (HUDBodyBacking)
+	{
+		HUDBodyBacking->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (JournalPanelBacking)
+	{
+		JournalPanelBacking->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+	if (Text_HeaderCaption)
+	{
+		Text_HeaderCaption->SetText(FText::FromString(TEXT("任务详情")));
+	}
+	if (Text_ObjectivesCaption)
+	{
+		Text_ObjectivesCaption->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	if (VBox_TrackerContent)
+	{
+		if (UOverlaySlot* ContentSlot = Cast<UOverlaySlot>(VBox_TrackerContent->Slot))
+		{
+			ContentSlot->SetPadding(FMargin(36.0f, 32.0f, 36.0f, 32.0f));
+		}
+	}
+	if (Overlay_UnifiedQuestCard)
+	{
+		if (UVerticalBoxSlot* CardSlot = Cast<UVerticalBoxSlot>(Overlay_UnifiedQuestCard->Slot))
+		{
+			CardSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+	}
+	if (SizeBox_ObjectivesScroll)
+	{
+		SizeBox_ObjectivesScroll->ClearMaxDesiredHeight();
+		if (UVerticalBoxSlot* ScrollBoxSlot = Cast<UVerticalBoxSlot>(SizeBox_ObjectivesScroll->Slot))
+		{
+			ScrollBoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			ScrollBoxSlot->SetPadding(FMargin(0.0f, 2.0f, 0.0f, 10.0f));
+		}
+	}
 
 	if (Button_TrackQuest)
 	{

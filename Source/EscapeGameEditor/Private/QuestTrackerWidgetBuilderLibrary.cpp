@@ -1,328 +1,429 @@
 #include "QuestTrackerWidgetBuilderLibrary.h"
 
 #include "Blueprint/WidgetTree.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
+#include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "EscapeWidgetBlueprintBuilderUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "UI/EscapeUIStyleTokens.h"
 #include "UI/QuestObjectiveRowWidget.h"
 #include "UI/QuestTrackerWidget.h"
 #include "WidgetBlueprint.h"
 
 namespace QuestTrackerWidgetBuilder
 {
-	const TCHAR* ContextLabel = TEXT("quest UI");
-
-	constexpr float TrackerDisplayWidth = 248.0f;
-	constexpr float TrackerDisplayHeight = 467.0f;
-	constexpr float TrackerMasterWidth = 496.0f;
-	constexpr float TrackerMasterHeight = 934.0f;
-	constexpr float ObjectiveRowWidth = 444.0f;
-	constexpr float ObjectiveRowHeight = 80.0f;
-	constexpr float ObjectiveBackgroundHeight = 64.0f;
-
-	const TCHAR* TrackerRootTexturePath =
-		TEXT("/Game/UI/Quest/frames/T_tracker_root_frame.T_tracker_root_frame");
-	const TCHAR* HeaderTexturePath =
-		TEXT("/Game/UI/Quest/panels/T_quest_header_plate.T_quest_header_plate");
-	const TCHAR* MainCardTexturePath =
-		TEXT("/Game/UI/Quest/panels/T_main_quest_card.T_main_quest_card");
-	const TCHAR* ObjectiveRowTexturePath =
-		TEXT("/Game/UI/Quest/objective_rows/T_objective_row_normal.T_objective_row_normal");
-	const TCHAR* DividerTexturePath =
-		TEXT("/Game/UI/Quest/dividers/T_celestial_divider.T_celestial_divider");
-	const TCHAR* FoldRowTexturePath =
-		TEXT("/Game/UI/Quest/objective_rows/T_side_quest_fold_row.T_side_quest_fold_row");
+	const TCHAR* DefaultAssetDirectory = TEXT("/Game/UI/Quest/QuestTrack");
+	const TCHAR* ContextLabel = TEXT("QuestTracker");
 
 	struct FQuestTrackerTextures
 	{
-		TObjectPtr<UTexture2D> TrackerRoot;
-		TObjectPtr<UTexture2D> Header;
-		TObjectPtr<UTexture2D> MainCard;
-		TObjectPtr<UTexture2D> ObjectiveRow;
-		TObjectPtr<UTexture2D> Divider;
-		TObjectPtr<UTexture2D> FoldRow;
+		UTexture2D* HUDRibbon = nullptr;
+		UTexture2D* JournalInset = nullptr;
+		UTexture2D* Divider = nullptr;
+		UTexture2D* ObjectiveRow = nullptr;
+		UTexture2D* StarPinActive = nullptr;
 	};
 
 	bool LoadRequiredTextures(FQuestTrackerTextures& OutTextures, FString& OutError)
 	{
-		auto LoadTex = [&OutError](const TCHAR* Path)
-		{
-			return EscapeWidgetBuilderUtils::LoadRequiredTexture(Path, OutError, ContextLabel);
-		};
+		OutTextures.HUDRibbon = EscapeWidgetBuilderUtils::LoadRequiredTexture(EscapeUIv2::Textures::QuestRibbon, OutError, ContextLabel);
+		OutTextures.JournalInset = EscapeWidgetBuilderUtils::LoadRequiredTexture(EscapeUIv2::Textures::PanelInset, OutError, ContextLabel);
+		OutTextures.Divider = EscapeWidgetBuilderUtils::LoadRequiredTexture(EscapeUIv2::Textures::DividerCrescent, OutError, ContextLabel);
+		OutTextures.ObjectiveRow = EscapeWidgetBuilderUtils::LoadRequiredTexture(EscapeUIv2::Textures::QuestObjectiveRow, OutError, ContextLabel);
+		OutTextures.StarPinActive = EscapeWidgetBuilderUtils::LoadRequiredTexture(EscapeUIv2::Textures::QuestStarPinActive, OutError, ContextLabel);
 
-		OutTextures.TrackerRoot = LoadTex(TrackerRootTexturePath);
-		if (!OutTextures.TrackerRoot) return false;
-		OutTextures.Header = LoadTex(HeaderTexturePath);
-		if (!OutTextures.Header) return false;
-		OutTextures.MainCard = LoadTex(MainCardTexturePath);
-		if (!OutTextures.MainCard) return false;
-		OutTextures.ObjectiveRow = LoadTex(ObjectiveRowTexturePath);
-		if (!OutTextures.ObjectiveRow) return false;
-		OutTextures.Divider = LoadTex(DividerTexturePath);
-		if (!OutTextures.Divider) return false;
-		OutTextures.FoldRow = LoadTex(FoldRowTexturePath);
-		return OutTextures.FoldRow != nullptr;
-	}
-
-	UImage* MakeImage(
-		UWidgetTree* WidgetTree,
-		const FName Name,
-		UTexture2D* Texture)
-	{
-		UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), Name);
-		Image->SetBrushFromTexture(Texture, true);
-		return Image;
-	}
-
-	UTextBlock* MakeText(
-		UWidgetTree* WidgetTree,
-		const FName Name,
-		const FString& PreviewText,
-		const int32 FontSize,
-		const ETextJustify::Type Justification,
-		const bool bAutoWrap)
-	{
-		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
-		Text->bIsVariable = true;
-		Text->SetText(FText::FromString(PreviewText));
-		Text->SetJustification(Justification);
-		Text->SetAutoWrapText(bAutoWrap);
-		Text->SetColorAndOpacity(FSlateColor(FLinearColor(0.88f, 0.78f, 0.57f, 1.0f)));
-
-		FSlateFontInfo Font = Text->GetFont();
-		Font.Size = FontSize;
-		Text->SetFont(Font);
-		return Text;
+		return OutTextures.HUDRibbon
+			&& OutTextures.JournalInset
+			&& OutTextures.Divider
+			&& OutTextures.ObjectiveRow
+			&& OutTextures.StarPinActive;
 	}
 
 	bool BuildObjectiveRowTree(
 		UWidgetBlueprint* Blueprint,
-		UTexture2D* ObjectiveRowTexture,
+		const FQuestTrackerTextures& Textures,
 		FString& OutError)
 	{
-		if (!Blueprint || !ObjectiveRowTexture)
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		if (!WidgetTree)
 		{
-			OutError = TEXT("Objective row build received an invalid Blueprint or texture.");
+			OutError = TEXT("Could not create WidgetTree for WBP_QuestObjectiveRow.");
 			return false;
 		}
 
-		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		USizeBox* RootSizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_ObjectiveRowRoot"));
+		RootSizeBox->SetMinDesiredHeight(48.0f);
+		WidgetTree->RootWidget = RootSizeBox;
 
-		USizeBox* Root = WidgetTree->ConstructWidget<USizeBox>(
-			USizeBox::StaticClass(),
-			TEXT("SizeBox_ObjectiveRow"));
-		Root->SetWidthOverride(ObjectiveRowWidth);
-		Root->SetHeightOverride(ObjectiveRowHeight);
-		WidgetTree->RootWidget = Root;
+		UOverlay* RowOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_ObjectiveRow"));
+		RootSizeBox->SetContent(RowOverlay);
 
-		UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(
-			UCanvasPanel::StaticClass(),
-			TEXT("CanvasPanel_ObjectiveRow"));
-		Root->SetContent(Canvas);
-
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			MakeImage(WidgetTree, TEXT("Image_ObjectiveBackground"), ObjectiveRowTexture),
-			FVector2D::ZeroVector,
-			FVector2D(ObjectiveRowWidth, ObjectiveBackgroundHeight),
-			0);
-
-		UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>(
-			UHorizontalBox::StaticClass(),
-			TEXT("HorizontalBox_ObjectiveContent"));
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			Content,
-			FVector2D(34.0f, 8.0f),
-			FVector2D(376.0f, 48.0f),
-			1);
-
-		UTextBlock* Completion = MakeText(
+		UImage* Background = EscapeWidgetBuilderUtils::MakeDecorImage(
 			WidgetTree,
-			TEXT("Text_ObjectiveCompletion"),
-			TEXT(""),
-			18,
-			ETextJustify::Center,
-			false);
-		UHorizontalBoxSlot* CompletionSlot = Content->AddChildToHorizontalBox(Completion);
-		CompletionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-		CompletionSlot->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
-		CompletionSlot->SetVerticalAlignment(VAlign_Center);
+			TEXT("Image_ObjectiveBackground"),
+			EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.ObjectiveRow, 32.f, 0.f, 72.f, 0.f));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(RowOverlay->AddChildToOverlay(Background), FMargin(0.0f, 2.0f, 0.0f, 6.0f));
 
-		UTextBlock* Description = MakeText(
+		UHorizontalBox* RowContent = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HBox_ObjectiveContent"));
+		RowContent->SetVisibility(ESlateVisibility::HitTestInvisible);
+		EscapeWidgetBuilderUtils::FillOverlaySlot(RowOverlay->AddChildToOverlay(RowContent), FMargin(16.0f, 8.0f, 16.0f, 10.0f));
+
+		USizeBox* PinBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_ObjectivePin"));
+		PinBox->SetWidthOverride(18.0f);
+		PinBox->SetHeightOverride(18.0f);
+		UImage* PinImage = EscapeWidgetBuilderUtils::MakeDecorImage(
+			WidgetTree,
+			TEXT("Image_ObjectivePin"),
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.StarPinActive),
+			true);
+		PinBox->SetContent(PinImage);
+		if (UHorizontalBoxSlot* PinSlot = RowContent->AddChildToHorizontalBox(PinBox))
+		{
+			PinSlot->SetVerticalAlignment(VAlign_Center);
+			PinSlot->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
+		}
+
+		UTextBlock* DescriptionText = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("Text_ObjectiveDescription"),
-			TEXT("Objective"),
-			18,
+			FText::FromString(TEXT("任务目标描述")),
+			15,
+			EscapeUIv2::BodyIvory(),
 			ETextJustify::Left,
-			false);
-		UHorizontalBoxSlot* DescriptionSlot = Content->AddChildToHorizontalBox(Description);
-		DescriptionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		DescriptionSlot->SetVerticalAlignment(VAlign_Center);
+			true,
+			true);
+		if (UHorizontalBoxSlot* DescSlot = RowContent->AddChildToHorizontalBox(DescriptionText))
+		{
+			DescSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			DescSlot->SetVerticalAlignment(VAlign_Center);
+			DescSlot->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
+		}
 
-		UTextBlock* Progress = MakeText(
+		UTextBlock* ProgressText = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("Text_ObjectiveProgress"),
-			TEXT("0 / 0"),
-			18,
+			FText::FromString(TEXT("0 / 1")),
+			14,
+			EscapeUIv2::TitleGold(),
 			ETextJustify::Right,
-			false);
-		UHorizontalBoxSlot* ProgressSlot = Content->AddChildToHorizontalBox(Progress);
-		ProgressSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-		ProgressSlot->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
-		ProgressSlot->SetVerticalAlignment(VAlign_Center);
+			false,
+			true);
+		if (UHorizontalBoxSlot* ProgSlot = RowContent->AddChildToHorizontalBox(ProgressText))
+		{
+			ProgSlot->SetVerticalAlignment(VAlign_Center);
+			ProgSlot->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
+		}
+
+		UTextBlock* CompletionText = EscapeWidgetBuilderUtils::MakeStyledText(
+			WidgetTree,
+			TEXT("Text_ObjectiveCompletion"),
+			FText::GetEmpty(),
+			14,
+			EscapeUIv2::TitleGold(),
+			ETextJustify::Right,
+			false,
+			true);
+		if (UHorizontalBoxSlot* DoneSlot = RowContent->AddChildToHorizontalBox(CompletionText))
+		{
+			DoneSlot->SetVerticalAlignment(VAlign_Center);
+		}
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
 	}
 
-	bool BuildTrackerTree(
+	bool BuildQuestTrackerTree(
 		UWidgetBlueprint* Blueprint,
 		const FQuestTrackerTextures& Textures,
 		FString& OutError)
 	{
-		if (!Blueprint
-			|| !Textures.TrackerRoot
-			|| !Textures.Header
-			|| !Textures.MainCard
-			|| !Textures.Divider
-			|| !Textures.FoldRow)
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		if (!WidgetTree)
 		{
-			OutError = TEXT("Tracker build received an invalid Blueprint or texture set.");
+			OutError = TEXT("Could not create WidgetTree for WBP_QuestTracker.");
 			return false;
 		}
 
-		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		USizeBox* RootSizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_QuestTrackerRoot"));
+		RootSizeBox->SetMinDesiredWidth(340.0f);
+		WidgetTree->RootWidget = RootSizeBox;
 
-		USizeBox* DisplayRoot = WidgetTree->ConstructWidget<USizeBox>(
-			USizeBox::StaticClass(),
-			TEXT("SizeBox_QuestTrackerDisplay"));
-		DisplayRoot->SetWidthOverride(TrackerDisplayWidth);
-		DisplayRoot->SetHeightOverride(TrackerDisplayHeight);
-		WidgetTree->RootWidget = DisplayRoot;
+		UOverlay* RootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_QuestTrackerRoot"));
+		RootSizeBox->SetContent(RootOverlay);
 
-		UScaleBox* DisplayScaleBox = WidgetTree->ConstructWidget<UScaleBox>(
-			UScaleBox::StaticClass(),
-			TEXT("ScaleBox_QuestTrackerDisplay"));
-		DisplayScaleBox->SetStretch(EStretch::ScaleToFit);
-		DisplayScaleBox->SetStretchDirection(EStretchDirection::Both);
-		DisplayRoot->SetContent(DisplayScaleBox);
-
-		USizeBox* MasterRoot = WidgetTree->ConstructWidget<USizeBox>(
-			USizeBox::StaticClass(),
-			TEXT("SizeBox_QuestTrackerMaster"));
-		MasterRoot->SetWidthOverride(TrackerMasterWidth);
-		MasterRoot->SetHeightOverride(TrackerMasterHeight);
-		DisplayScaleBox->AddChild(MasterRoot);
-
-		UCanvasPanel* MasterCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(
-			UCanvasPanel::StaticClass(),
-			TEXT("CanvasPanel_QuestTrackerMaster"));
-		MasterRoot->SetContent(MasterCanvas);
-
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			MakeImage(WidgetTree, TEXT("Image_TrackerRoot"), Textures.TrackerRoot),
-			FVector2D::ZeroVector,
-			FVector2D(TrackerMasterWidth, TrackerMasterHeight),
-			0);
-
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			MakeImage(WidgetTree, TEXT("Image_Header"), Textures.Header),
-			FVector2D(8.0f, 0.0f),
-			FVector2D(480.0f, 210.0f),
-			1);
-
-		UTextBlock* Title = MakeText(
+		// Journal 右栏预览模式背板（1× 精致护角比例 948×766，HUD 模式自动 Collapsed）
+		UScaleBox* JournalBackingBox = EscapeWidgetBuilderUtils::MakeNineSlice2xBox(
 			WidgetTree,
-			TEXT("Text_QuestTitle"),
-			TEXT("Quest Title"),
-			24,
-			ETextJustify::Center,
-			false);
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			Title,
-			FVector2D(72.0f, 84.0f),
-			FVector2D(352.0f, 30.0f),
-			2);
+			TEXT("JournalPanelBacking"),
+			EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.JournalInset, 52.f, 52.f, 52.f, 52.f),
+			FVector2D(948.0f, 766.0f),
+			true);
+		if (UWidget* JournalBackingImg = WidgetTree->FindWidget(TEXT("JournalPanelBacking")))
+		{
+			JournalBackingImg->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		EscapeWidgetBuilderUtils::FillOverlaySlot(RootOverlay->AddChildToOverlay(JournalBackingBox));
 
-		UTextBlock* State = MakeText(
+		UVerticalBox* MainColumn = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("VBox_TrackerContent"));
+		MainColumn->bIsVariable = true;
+		EscapeWidgetBuilderUtils::FillOverlaySlot(RootOverlay->AddChildToOverlay(MainColumn), FMargin(0.0f));
+
+		// 一体化任务卡片（HUD 模式下统一暗烟底衬 + 贯通左右顶底的微细边线与左古金脊，完整包覆标题、说明与全部目标行，彻底杜绝脱节空隙与亮云冲淡 0/1；Journal 模式自动折叠底衬并 Fill 占满右栏）
+		UOverlay* UnifiedCard = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_UnifiedQuestCard"));
+		UnifiedCard->bIsVariable = true;
+		if (UVerticalBoxSlot* CardSlot = MainColumn->AddChildToVerticalBox(UnifiedCard))
+		{
+			CardSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			CardSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+
+		UOverlay* HUDBodyBacking = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("HUDBodyBacking"));
+		HUDBodyBacking->bIsVariable = true;
+		HUDBodyBacking->SetVisibility(ESlateVisibility::HitTestInvisible);
+		EscapeWidgetBuilderUtils::FillOverlaySlot(UnifiedCard->AddChildToOverlay(HUDBodyBacking));
+
+		UBorder* HUDScrimFill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_HUDCardScrim"));
+		HUDScrimFill->SetBrush(FSlateColorBrush(EscapeUIv2::HudSmoke(0.80f)));
+		HUDScrimFill->SetVisibility(ESlateVisibility::HitTestInvisible);
+		EscapeWidgetBuilderUtils::FillOverlaySlot(HUDBodyBacking->AddChildToOverlay(HUDScrimFill));
+
+		// 极细 1px 顶/底/右暗金边线，使卡片在亮云背景上保持利落边界
+		USizeBox* TopRuleSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_HUDTopRule"));
+		TopRuleSize->SetHeightOverride(1.0f);
+		UBorder* TopRule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_HUDTopRule"));
+		TopRule->SetBrush(FSlateColorBrush(EscapeUIv2::BorderStandard(0.40f)));
+		TopRule->SetVisibility(ESlateVisibility::HitTestInvisible);
+		TopRuleSize->SetContent(TopRule);
+		if (UOverlaySlot* TopRuleSlot = HUDBodyBacking->AddChildToOverlay(TopRuleSize))
+		{
+			TopRuleSlot->SetHorizontalAlignment(HAlign_Fill);
+			TopRuleSlot->SetVerticalAlignment(VAlign_Top);
+		}
+
+		USizeBox* BottomRuleSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_HUDBottomRule"));
+		BottomRuleSize->SetHeightOverride(1.0f);
+		UBorder* BottomRule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_HUDBottomRule"));
+		BottomRule->SetBrush(FSlateColorBrush(EscapeUIv2::BorderStandard(0.40f)));
+		BottomRule->SetVisibility(ESlateVisibility::HitTestInvisible);
+		BottomRuleSize->SetContent(BottomRule);
+		if (UOverlaySlot* BottomRuleSlot = HUDBodyBacking->AddChildToOverlay(BottomRuleSize))
+		{
+			BottomRuleSlot->SetHorizontalAlignment(HAlign_Fill);
+			BottomRuleSlot->SetVerticalAlignment(VAlign_Bottom);
+		}
+
+		USizeBox* RightRuleSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_HUDRightRule"));
+		RightRuleSize->SetWidthOverride(1.0f);
+		UBorder* RightRule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_HUDRightRule"));
+		RightRule->SetBrush(FSlateColorBrush(EscapeUIv2::BorderStandard(0.40f)));
+		RightRule->SetVisibility(ESlateVisibility::HitTestInvisible);
+		RightRuleSize->SetContent(RightRule);
+		if (UOverlaySlot* RightRuleSlot = HUDBodyBacking->AddChildToOverlay(RightRuleSize))
+		{
+			RightRuleSlot->SetHorizontalAlignment(HAlign_Right);
+			RightRuleSlot->SetVerticalAlignment(VAlign_Fill);
+		}
+
+		USizeBox* LeftAccentSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_HUDLeftAccent"));
+		LeftAccentSize->SetWidthOverride(2.0f);
+		UBorder* LeftAccent = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_HUDLeftAccent"));
+		LeftAccent->SetBrush(FSlateColorBrush(EscapeUIv2::TitleGold(0.90f)));
+		LeftAccent->SetVisibility(ESlateVisibility::HitTestInvisible);
+		LeftAccentSize->SetContent(LeftAccent);
+		if (UOverlaySlot* AccentSlot = HUDBodyBacking->AddChildToOverlay(LeftAccentSize))
+		{
+			AccentSlot->SetHorizontalAlignment(HAlign_Left);
+			AccentSlot->SetVerticalAlignment(VAlign_Fill);
+		}
+
+		UVerticalBox* QuestBody = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("VBox_QuestBody"));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(UnifiedCard->AddChildToOverlay(QuestBody));
+
+		UOverlay* HeaderOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_TrackerHeader"));
+		if (UVerticalBoxSlot* HeaderSlot = QuestBody->AddChildToVerticalBox(HeaderOverlay))
+		{
+			HeaderSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
+
+		UImage* HUDRibbon = EscapeWidgetBuilderUtils::MakeDecorImage(
+			WidgetTree,
+			TEXT("HUDHeaderBacking"),
+			EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.HUDRibbon, 36.f, 0.f, 140.f, 0.f),
+			true);
+		HUDRibbon->SetRenderOpacity(0.55f);
+		EscapeWidgetBuilderUtils::FillOverlaySlot(HeaderOverlay->AddChildToOverlay(HUDRibbon));
+
+		UVerticalBox* HeaderTextBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("VBox_HeaderText"));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(HeaderOverlay->AddChildToOverlay(HeaderTextBox), FMargin(16.0f, 10.0f, 14.0f, 6.0f));
+
+		UHorizontalBox* CaptionRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HBox_HeaderCaption"));
+		if (UVerticalBoxSlot* CapSlot = HeaderTextBox->AddChildToVerticalBox(CaptionRow))
+		{
+			CapSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+		}
+
+		UTextBlock* HeaderCaption = EscapeWidgetBuilderUtils::MakeStyledText(
+			WidgetTree,
+			TEXT("Text_HeaderCaption"),
+			FText::FromString(TEXT("当前追踪")),
+			13,
+			EscapeUIv2::SubheadStone(),
+			ETextJustify::Left,
+			false,
+			true,
+			60);
+		if (UHorizontalBoxSlot* CapLeft = CaptionRow->AddChildToHorizontalBox(HeaderCaption))
+		{
+			CapLeft->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			CapLeft->SetVerticalAlignment(VAlign_Center);
+		}
+
+		UTextBlock* QuestStateText = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("Text_QuestState"),
-			TEXT("Active"),
-			16,
-			ETextJustify::Center,
-			false);
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			State,
-			FVector2D(168.0f, 118.0f),
-			FVector2D(160.0f, 24.0f),
-			2);
+			FText::FromString(TEXT("进行中")),
+			13,
+			EscapeUIv2::LuminousTeal(),
+			ETextJustify::Right,
+			false,
+			true,
+			40);
+		if (UHorizontalBoxSlot* StateSlot = CaptionRow->AddChildToHorizontalBox(QuestStateText))
+		{
+			StateSlot->SetVerticalAlignment(VAlign_Center);
+		}
 
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			MakeImage(WidgetTree, TEXT("Image_MainCard"), Textures.MainCard),
-			FVector2D(20.0f, 228.0f),
-			FVector2D(456.0f, 290.0f),
-			1);
+		UTextBlock* QuestTitleText = EscapeWidgetBuilderUtils::MakeStyledText(
+			WidgetTree,
+			TEXT("Text_QuestTitle"),
+			FText::FromString(TEXT("星月引路")),
+			21,
+			EscapeUIv2::TitleGold(),
+			ETextJustify::Left,
+			true,
+			true,
+			40);
+		HeaderTextBox->AddChildToVerticalBox(QuestTitleText);
 
-		UTextBlock* Description = MakeText(
+		// 氧化古铜星月分隔线（紧致过渡至任务说明）
+		USizeBox* DividerBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_Divider"));
+		DividerBox->SetHeightOverride(8.0f);
+		UImage* DividerImage = EscapeWidgetBuilderUtils::MakeDecorImage(
+			WidgetTree,
+			TEXT("Image_Divider"),
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.Divider));
+		DividerBox->SetContent(DividerImage);
+		if (UVerticalBoxSlot* DivSlot = QuestBody->AddChildToVerticalBox(DividerBox))
+		{
+			DivSlot->SetHorizontalAlignment(HAlign_Fill);
+			DivSlot->SetPadding(FMargin(14.0f, 4.0f, 14.0f, 4.0f));
+		}
+
+		// 任务说明与奖励摘要
+		UTextBlock* DescriptionText = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("Text_QuestDescription"),
-			TEXT("Quest description"),
-			18,
+			FText::FromString(TEXT("探索遗迹回廊，寻回失落的圣所钥匙。")),
+			15,
+			EscapeUIv2::BodyIvory(),
 			ETextJustify::Left,
+			true,
 			true);
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			Description,
-			FVector2D(45.0f, 260.0f),
-			FVector2D(406.0f, 220.0f),
-			2);
+		DescriptionText->SetLineHeightPercentage(1.45f);
+		if (UVerticalBoxSlot* DescSlot = QuestBody->AddChildToVerticalBox(DescriptionText))
+		{
+			DescSlot->SetHorizontalAlignment(HAlign_Fill);
+			DescSlot->SetPadding(FMargin(16.0f, 4.0f, 14.0f, 8.0f));
+		}
 
-		UScrollBox* ObjectiveScroll = WidgetTree->ConstructWidget<UScrollBox>(
-			UScrollBox::StaticClass(),
-			TEXT("ScrollBox_Objectives"));
-		ObjectiveScroll->SetScrollBarVisibility(ESlateVisibility::Collapsed);
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			ObjectiveScroll,
-			FVector2D(26.0f, 526.0f),
-			FVector2D(444.0f, 240.0f),
-			1);
+		// Journal 模式阶段目标分区标题（HUD 模式默认 Collapsed）
+		UTextBlock* ObjectivesCaption = EscapeWidgetBuilderUtils::MakeStyledText(
+			WidgetTree,
+			TEXT("Text_ObjectivesCaption"),
+			FText::FromString(TEXT("阶段目标")),
+			13,
+			EscapeUIv2::SubheadStone(),
+			ETextJustify::Left,
+			false,
+			true,
+			60);
+		ObjectivesCaption->SetVisibility(ESlateVisibility::Collapsed);
+		if (UVerticalBoxSlot* ObjCapSlot = QuestBody->AddChildToVerticalBox(ObjectivesCaption))
+		{
+			ObjCapSlot->SetHorizontalAlignment(HAlign_Fill);
+			ObjCapSlot->SetPadding(FMargin(16.0f, 12.0f, 16.0f, 6.0f));
+		}
 
-		UVerticalBox* ObjectiveList = WidgetTree->ConstructWidget<UVerticalBox>(
-			UVerticalBox::StaticClass(),
-			TEXT("VerticalBox_ObjectiveList"));
+		// 动态目标滚动列表（严禁预填子行；HUD 模式限高 180px 且贴紧包覆于统一暗烟卡片内，Journal 模式解除限高并 Fill）
+		USizeBox* ObjectivesScrollBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_ObjectivesScroll"));
+		ObjectivesScrollBox->bIsVariable = true;
+		ObjectivesScrollBox->SetMaxDesiredHeight(180.0f);
+		if (UVerticalBoxSlot* ScrollWrapSlot = QuestBody->AddChildToVerticalBox(ObjectivesScrollBox))
+		{
+			ScrollWrapSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+			ScrollWrapSlot->SetHorizontalAlignment(HAlign_Fill);
+			ScrollWrapSlot->SetPadding(FMargin(10.0f, 0.0f, 10.0f, 10.0f));
+		}
+
+		UScrollBox* ObjectivesScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("ScrollBox_Objectives"));
+		ObjectivesScroll->bIsVariable = true;
+		EscapeWidgetBuilderUtils::ApplyUIv2ScrollStyle(ObjectivesScroll);
+		ObjectivesScrollBox->SetContent(ObjectivesScroll);
+
+		UVerticalBox* ObjectiveList = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("VerticalBox_ObjectiveList"));
 		ObjectiveList->bIsVariable = true;
-		ObjectiveScroll->AddChild(ObjectiveList);
+		if (UScrollBoxSlot* ListSlot = Cast<UScrollBoxSlot>(ObjectivesScroll->AddChild(ObjectiveList)))
+		{
+			ListSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
 
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			MakeImage(WidgetTree, TEXT("Image_Divider"), Textures.Divider),
-			FVector2D(36.0f, 766.0f),
-			FVector2D(424.0f, 34.0f),
-			1);
+		// 底部追踪/取消追踪按钮（固定克制宽度 240×46 右对齐，彻底杜绝全宽拉条与花角碰撞）
+		USizeBox* TrackBtnBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_TrackQuestButton"));
+		TrackBtnBox->SetWidthOverride(240.0f);
+		TrackBtnBox->SetHeightOverride(46.0f);
+		if (UVerticalBoxSlot* BtnBoxSlot = MainColumn->AddChildToVerticalBox(TrackBtnBox))
+		{
+			BtnBoxSlot->SetHorizontalAlignment(HAlign_Right);
+			BtnBoxSlot->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+		}
 
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			MasterCanvas,
-			MakeImage(WidgetTree, TEXT("Image_FoldRow"), Textures.FoldRow),
-			FVector2D(27.0f, 814.0f),
-			FVector2D(442.0f, 69.0f),
-			1);
+		UButton* TrackButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button_TrackQuest"));
+		TrackButton->bIsVariable = true;
+		TrackButton->SetStyle(EscapeUIv2::MakePrimaryButtonStyle());
+		TrackBtnBox->SetContent(TrackButton);
+
+		UTextBlock* TrackLabel = EscapeWidgetBuilderUtils::MakeStyledText(
+			WidgetTree,
+			TEXT("Text_TrackQuestLabel"),
+			FText::FromString(TEXT("追踪任务")),
+			16,
+			EscapeUIv2::TitleGold(),
+			ETextJustify::Center,
+			false,
+			true,
+			40);
+		TrackButton->SetContent(TrackLabel);
+		if (UButtonSlot* LabelSlot = Cast<UButtonSlot>(TrackLabel->Slot))
+		{
+			LabelSlot->SetHorizontalAlignment(HAlign_Center);
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+		}
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
@@ -332,10 +433,12 @@ namespace QuestTrackerWidgetBuilder
 bool UQuestTrackerWidgetBuilderLibrary::BuildQuestTrackerWidgets()
 {
 	FString Error;
-	const bool bSucceeded = BuildQuestTrackerWidgetsAtPath(TEXT("/Game/UI/Quest"), Error);
+	const bool bSucceeded = BuildQuestTrackerWidgetsAtPath(
+		QuestTrackerWidgetBuilder::DefaultAssetDirectory,
+		Error);
 	if (!bSucceeded)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Quest tracker widget build failed: %s"), *Error);
+		UE_LOG(LogTemp, Error, TEXT("QuestTracker UI build failed: %s"), *Error);
 	}
 	return bSucceeded;
 }
@@ -359,20 +462,18 @@ bool UQuestTrackerWidgetBuilderLibrary::BuildQuestTrackerWidgetsAtPath(
 		return false;
 	}
 
-	UWidgetBlueprint* RowBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
+	UWidgetBlueprint* ObjectiveRowBlueprint = EscapeWidgetBuilderUtils::LoadOrCreateWidgetBlueprint(
 		AssetDirectory,
 		TEXT("WBP_QuestObjectiveRow"),
 		UQuestObjectiveRowWidget::StaticClass(),
 		OutError);
-	if (!RowBlueprint
-		|| !QuestTrackerWidgetBuilder::BuildObjectiveRowTree(
-			RowBlueprint,
-			Textures.ObjectiveRow,
-			OutError)
+	if (!ObjectiveRowBlueprint
+		|| !QuestTrackerWidgetBuilder::BuildObjectiveRowTree(ObjectiveRowBlueprint, Textures, OutError)
 		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
-			RowBlueprint,
+			ObjectiveRowBlueprint,
 			TEXT("WBP_QuestObjectiveRow"),
-			OutError))
+			OutError,
+			UQuestObjectiveRowWidget::StaticClass()))
 	{
 		return false;
 	}
@@ -383,11 +484,12 @@ bool UQuestTrackerWidgetBuilderLibrary::BuildQuestTrackerWidgetsAtPath(
 		UQuestTrackerWidget::StaticClass(),
 		OutError);
 	if (!TrackerBlueprint
-		|| !QuestTrackerWidgetBuilder::BuildTrackerTree(TrackerBlueprint, Textures, OutError)
+		|| !QuestTrackerWidgetBuilder::BuildQuestTrackerTree(TrackerBlueprint, Textures, OutError)
 		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
 			TrackerBlueprint,
 			TEXT("WBP_QuestTracker"),
-			OutError))
+			OutError,
+			UQuestTrackerWidget::StaticClass()))
 	{
 		return false;
 	}
@@ -396,15 +498,15 @@ bool UQuestTrackerWidgetBuilderLibrary::BuildQuestTrackerWidgetsAtPath(
 		TrackerBlueprint,
 		UQuestTrackerWidget::StaticClass(),
 		TEXT("QuestObjectiveRowClass"),
-		RowBlueprint->GeneratedClass,
+		ObjectiveRowBlueprint->GeneratedClass,
 		OutError))
 	{
 		return false;
 	}
 
 	return EscapeWidgetBuilderUtils::SaveAssetPackages(
-		{ RowBlueprint, TrackerBlueprint },
+		{ ObjectiveRowBlueprint, TrackerBlueprint },
 		AssetDirectory,
-		TEXT("quest tracker"),
+		QuestTrackerWidgetBuilder::ContextLabel,
 		OutError);
 }

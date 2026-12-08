@@ -132,11 +132,11 @@ namespace EscapeEquipmentHelpers
 	{
 		switch (Rarity)
 		{
-		case EEquipmentRarity::Common:    return FLinearColor(0.85f, 0.85f, 0.85f, 1.0f);
-		case EEquipmentRarity::Uncommon:  return FLinearColor(0.35f, 0.88f, 0.45f, 1.0f);
-		case EEquipmentRarity::Rare:      return FLinearColor(0.30f, 0.65f, 1.00f, 1.0f);
-		case EEquipmentRarity::Epic:      return FLinearColor(0.76f, 0.40f, 0.98f, 1.0f);
-		case EEquipmentRarity::Legendary: return FLinearColor(1.00f, 0.78f, 0.25f, 1.0f);
+		case EEquipmentRarity::Common:    return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("6A675D")));
+		case EEquipmentRarity::Uncommon:  return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("4E8862")));
+		case EEquipmentRarity::Rare:      return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("4A7E9C")));
+		case EEquipmentRarity::Epic:      return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("876891")));
+		case EEquipmentRarity::Legendary: return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("B29659")));
 		default:                          return FLinearColor::White;
 		}
 	}

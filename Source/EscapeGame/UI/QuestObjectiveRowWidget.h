@@ -8,6 +8,7 @@
 
 #include "QuestObjectiveRowWidget.generated.h"
 
+class UImage;
 class UTextBlock;
 
 UCLASS()
@@ -35,4 +36,8 @@ protected:
 	/** 目标完成时显示完成标记，未完成时保持空文本。 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_ObjectiveCompletion;
+
+	/** 可选目标星菱标记图标（进行中 T_HUD_Quest_StarPin_Active / 已完成 T_HUD_Quest_StarPin_Done）。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Image_ObjectivePin;
 };

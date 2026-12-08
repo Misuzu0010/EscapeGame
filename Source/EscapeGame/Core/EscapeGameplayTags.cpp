@@ -48,6 +48,8 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_AttackTrace, "Window.Combat.AttackTrace");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_MeleeDetection, "Window.Combat.MeleeDetection");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Execution, "Window.Combat.Execution");
+	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_SuperArmor, "Window.Combat.SuperArmor");
+	UE_DEFINE_GAMEPLAY_TAG(Window_AI_ComboBranch, "Window.AI.ComboBranch");
 	UE_DEFINE_GAMEPLAY_TAG(Combat_PowerAttackReady, "Combat.PowerAttackReady");
 
     UE_DEFINE_GAMEPLAY_TAG(State_Movement_Grounded, "State.Movement.Grounded");

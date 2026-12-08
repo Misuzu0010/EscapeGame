@@ -4,18 +4,21 @@
 #include "Styling/SlateTypes.h"
 
 class UButton;
+class UProgressBar;
 class UTextBlock;
 class UScrollBox;
 
-/** 共用现有星辉背包素材的样式适配器，避免菜单和快捷栏各自维护颜色。 */
+/** 共用《星月断章》(UI_v2) 视觉规范的样式适配器，避免菜单和快捷栏各自维护贴图与颜色。 */
 namespace InventoryWidgetStyle
 {
-	FSlateBrush TextureBrush(const FString& RelativePath, const FLinearColor& Tint = FLinearColor::White);
-	FButtonStyle ActionStyle(const FString& Action);
-	FButtonStyle CategoryStyle(const FString& Category, bool bSelected);
-	void ApplySurfaceStyle(UButton* Button);
-	void ApplyTextStyle(UTextBlock* Text, int32 FontSize, bool bOnPaper = false);
-	/** 背包列表和详情共用的细金色滚动条；不使用默认的大块滚动阴影。 */
-	void ApplyScrollStyle(UScrollBox* ScrollBox);
-	FText ItemTypeText(uint8 ItemType);
+	ESCAPEGAME_API FSlateBrush TextureBrush(const FString& AssetPathOrRelative, const FLinearColor& Tint = FLinearColor::White);
+	ESCAPEGAME_API FButtonStyle ActionStyle(const FString& Action);
+	ESCAPEGAME_API FButtonStyle CategoryStyle(const FString& Category, bool bSelected);
+	ESCAPEGAME_API void ApplySurfaceStyle(UButton* Button);
+	ESCAPEGAME_API void ApplyTextStyle(UTextBlock* Text, int32 FontSize, bool bBodyText = false);
+	/** 背包列表、详情与对话历史共用的极细氧化铜滚动条（T_Menu_Scroll_*）。 */
+	ESCAPEGAME_API void ApplyScrollStyle(UScrollBox* ScrollBox);
+	/** 背包容量进度条样式（T_Menu_Capacity_Track / Fill）。 */
+	ESCAPEGAME_API void ApplyCapacityProgressBarStyle(UProgressBar* ProgressBar);
+	ESCAPEGAME_API FText ItemTypeText(uint8 ItemType);
 }

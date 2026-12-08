@@ -12,8 +12,10 @@
 class UDialogueQuestSubsystem;
 class UQuestObjectiveRowWidget;
 class UButton;
+class USizeBox;
 class UTextBlock;
 class UVerticalBox;
+class UWidget;
 
 /** Journal 预览模式下点击追踪按钮时广播；Tracker 自身不知道当前 SelectedQuestID。 */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnTrackQuestRequested);
@@ -101,6 +103,38 @@ protected:
 	/** 追踪按钮上的文案文本块；用于同步切换“追踪任务 / 取消追踪”。 */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_TrackQuestLabel;
+
+	/** 可选 HUD 模式轻量化顶带底图（T_HUD_Quest_Ribbon）；Journal 预览模式自动折叠。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> HUDHeaderBacking;
+
+	/** 可选 HUD 模式任务说明暗烟底衬；Journal 预览模式自动折叠。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> HUDBodyBacking;
+
+	/** 可选 Journal 预览模式内嵌暗石背板（T_Menu_Panel_Inset_9Slice）；HUD 模式自动折叠。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> JournalPanelBacking;
+
+	/** 可选顶部模式标签（HUD 显示“当前追踪”，Journal 显示“任务详情”）。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UTextBlock> Text_HeaderCaption;
+
+	/** 可选主列容器，用于在 HUD 紧凑模式与 Journal 宽裕留白模式之间切换内边距。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> VBox_TrackerContent;
+
+	/** 可选目标分区副标题（Journal 预览模式显示“阶段目标”，HUD 模式折叠）。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> Text_ObjectivesCaption;
+
+	/** 可选一体化任务卡片容器（HUD 模式下自动包紧内容，Journal 模式下 Fill 占满右栏使底部按钮贴底）。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UWidget> Overlay_UnifiedQuestCard;
+
+	/** 可选目标滚动容器高度上限盒（HUD 模式下限高 180px 且贴紧说明，Journal 模式下解除限高并 Fill）。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<USizeBox> SizeBox_ObjectivesScroll;
 
 	/** 动态目标行使用的 WBP 类，应在 WBP_QuestTracker Class Defaults 中配置。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest", meta = (DisplayName = "任务目标行控件类"))

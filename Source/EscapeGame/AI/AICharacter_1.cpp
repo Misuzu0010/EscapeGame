@@ -41,6 +41,16 @@ AAICharacter_1::AAICharacter_1()
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 	GetCharacterMovement()->MaxWalkSpeed = 500.f;
 
+	// 敌人胶囊体与骨骼网格一律忽略相机通道，防止靠近敌人时防穿墙把敌人当墙顶飞镜头。
+	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
+	{
+		Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+	if (USkeletalMeshComponent* EnemyMesh = GetMesh())
+	{
+		EnemyMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 }
 
 FVector AAICharacter_1::GetCombatLockPoint() const

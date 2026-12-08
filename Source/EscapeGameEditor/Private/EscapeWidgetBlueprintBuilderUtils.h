@@ -6,9 +6,14 @@
 #include "Styling/SlateTypes.h"
 
 class FClassProperty;
+class UButton;
 class UCanvasPanel;
 class UCanvasPanelSlot;
+class UImage;
 class UOverlaySlot;
+class UScaleBox;
+class UScrollBox;
+class UTextBlock;
 class UTexture2D;
 class UWidget;
 class UWidgetBlueprint;
@@ -82,6 +87,82 @@ namespace EscapeWidgetBuilderUtils
 
 	/** 构造全透明且不含默认纹理资源的按钮样式，适用于纯命中锚点或自定义子图层按钮。 */
 	FButtonStyle MakeTransparentButtonStyle(bool bZeroPadding = true);
+
+	/** 构造 2× UI_v2 纹理的规范化 9-Slice 画刷（Margin 归一化到 [0,1]，ImageSize 折半为 1080p 逻辑尺寸）。 */
+	FSlateBrush MakeNineSliceBrush2x(
+		UTexture2D* Texture,
+		float LeftPx,
+		float TopPx,
+		float RightPx,
+		float BottomPx,
+		const FLinearColor& Tint = FLinearColor::White);
+
+	/** 构造 2× UI_v2 纹理的非拉伸 Image 画刷（ImageSize 折半为 1080p 逻辑尺寸）。 */
+	FSlateBrush MakeImageBrush2x(
+		UTexture2D* Texture,
+		const FLinearColor& Tint = FLinearColor::White);
+
+	/** 构造带《星月断章》阴影与颜色的 UTextBlock（支持字距 LetterSpacing）。 */
+	UTextBlock* MakeStyledText(
+		UWidgetTree* WidgetTree,
+		FName Name,
+		const FText& Text,
+		int32 FontSize,
+		const FLinearColor& Color,
+		ETextJustify::Type Justify = ETextJustify::Left,
+		bool bAutoWrap = false,
+		bool bIsVariable = false,
+		int32 LetterSpacing = 0);
+
+	/** 构造指定纹理和画刷的不可命中装饰图像。 */
+	UImage* MakeDecorImage(
+		UWidgetTree* WidgetTree,
+		FName Name,
+		const FSlateBrush& Brush,
+		bool bIsVariable = false);
+
+	/**
+	 * 构造 1× 精致护角比例的 2× 9-Slice 图像容器：
+	 * 用 UScaleBox(UserSpecified=0.5) 包裹 2× 尺寸 USizeBox 与内层 UImage，
+	 * 使 Slate 按 1× 逻辑护角厚度（同时保留 2× 超采样锐度）绘制，且保持内层 UImage 原名兼容 FindWidget/BindWidget。
+	 */
+	UScaleBox* MakeNineSlice2xBox(
+		UWidgetTree* WidgetTree,
+		FName ImageName,
+		const FSlateBrush& Brush,
+		const FVector2D& LogicalSize,
+		bool bIsVariable = false);
+
+	/** 将 1× 精致护角比例的 2× 9-Slice 图像添加到 CanvasPanel 的绝对定位槽位。 */
+	UScaleBox* AddNineSlice2xToCanvas(
+		UWidgetTree* WidgetTree,
+		UCanvasPanel* Canvas,
+		FName ImageName,
+		const FSlateBrush& Brush,
+		const FVector2D& Position,
+		const FVector2D& Size,
+		int32 ZOrder = 0,
+		bool bIsVariable = false);
+
+	/** 为编辑器静态构建的 UScrollBox 应用 UI_v2 极细氧化铜滚动条。 */
+	void ApplyUIv2ScrollStyle(UScrollBox* ScrollBox);
+
+	/** 在 1520×880 主窗体内构建统一页眉带、三页导航页签与右上关闭按钮。 */
+	bool BuildUnifiedMenuHeader(
+		UWidgetTree* WidgetTree,
+		UCanvasPanel* TargetCanvas,
+		const FVector2D& PanelOrigin,
+		const FText& PageTitle,
+		int32 ActiveTabIndex,
+		FName AttributesButtonName,
+		FName InventoryButtonName,
+		FName QuestButtonName,
+		FName CloseButtonName,
+		UButton*& OutAttributesBtn,
+		UButton*& OutInventoryBtn,
+		UButton*& OutQuestBtn,
+		UButton*& OutCloseBtn,
+		FString& OutError);
 
 	/** 编译 WidgetBlueprint 并校验生成类有效、状态无错误且满足期望父类约束。 */
 	bool CompileAndVerifyWidgetBlueprint(

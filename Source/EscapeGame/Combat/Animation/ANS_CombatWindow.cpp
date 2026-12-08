@@ -153,6 +153,14 @@ FString UANS_CombatWindow::GetNotifyName_Implementation() const
 	{
 		return TEXT("处决判定窗口");
 	}
+	if (WindowTag == EscapeGameplayTags::Window_Combat_SuperArmor)
+	{
+		return TEXT("霸体窗口");
+	}
+	if (WindowTag == EscapeGameplayTags::Window_AI_ComboBranch)
+	{
+		return TEXT("AI连招派生窗口");
+	}
 	return WindowTag.IsValid()
 		? FString::Printf(TEXT("战斗窗口（%s）"), *WindowTag.ToString())
 		: TEXT("战斗窗口（未配置）");

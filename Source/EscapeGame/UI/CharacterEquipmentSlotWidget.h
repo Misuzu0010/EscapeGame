@@ -71,6 +71,10 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> Image_SelectionHighlight;
 
+	/** 可选未解锁/锁定槽位斜纹叠加层（T_Char_EqSlot_LockedOverlay）。 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> Image_LockedOverlay;
+
 private:
 	/** 处理内部 Button_Slot 点击并附带当前槽位枚举广播。 */
 	UFUNCTION()

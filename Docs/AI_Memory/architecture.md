@@ -1,6 +1,6 @@
 # EscapeGame 项目架构记忆
 
-更新日期：2026-11-30。
+更新日期：2026-12-08（同步《星月断章》UI v2 装配、摄像机防穿墙重构、通用实时参数调优台 F6 与 Boss/敌人朝向及 RootMotion 追踪修复边界）。
 
 本页用于恢复当前源码的职责划分。2026-11-29 已完成两波双 Worktree 架构重构与首轮 PIE 战斗手感调优封版：Wave 1（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 收敛；Wave 2（`wt-dialogue-quest` + `wt-inventory-interact`）完成对话任务跨世界生命周期/存档闭环/控件池、统一世界交互协议、消耗品与增益物品统一异步预留事务及背包 UI 视图模型解耦；随后完成轻重击抢占防护、滞空禁二段跳与离散缓冲 TTL、5 组攻击蒙太奇帧位校准及 BossAttack 空蒙太奇预检与 BT 告警静默。全量通过 Editor 冷编译、非 Editor 独立游戏目标编译、`77/77` 全域回归（增量修改后 `EscapeGame` `70/70` 复跑通过，`LogClass` 未初始化反射错误归零）、555 份核心目录资产校验与 `BattleScene` PIE 基础操控验证（Boss 出招实战待填入 `BP_GA_BossAttack.AttackMontage` 后验收）。
 
@@ -13,7 +13,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 | 边界 | 当前入口与职责 |
 | --- | --- |
 | 运行时模块 | [EscapeGame.Build.cs](../../Source/EscapeGame/EscapeGame.Build.cs)：角色、战斗、任务、背包、运行时 UI（已剥离全部编辑器依赖） |
-| 编辑器模块 | [EscapeGameEditor.Build.cs](../../Source/EscapeGameEditor/EscapeGameEditor.Build.cs)：Quest/Inventory/Dialogue/CharacterAttributes/BatchAnimRootMotion Builder、共享 `EscapeWidgetBlueprintBuilderUtils`、`MontageNotifyOrganizerLibrary` 蒙太奇中文轨道整理库、Weapon/UTA 曲线导入工具与属性默认值详情定制 |
+| 编辑器模块 | [EscapeGameEditor.Build.cs](../../Source/EscapeGameEditor/EscapeGameEditor.Build.cs)：GameHUD（含 `BuildAllEscapeUIv2Widgets` 一键 14 WBP 重建）/Quest/Inventory/Dialogue/CharacterAttributes/BatchAnimRootMotion Builder、共享 `EscapeWidgetBlueprintBuilderUtils`（含 2× 超采样 1× 护角 `MakeNineSlice2xBox` 与 `1640×920` 统一页眉 `BuildUnifiedMenuHeader`）、`MontageNotifyOrganizerLibrary` 蒙太奇中文轨道整理库、Weapon/UTA 曲线导入工具与属性默认值详情定制 |
 | 资源导入器插件 | [ResourceImporter.uplugin](../../Plugins/ResourceImporter/ResourceImporter.uplugin)：`ResourceImporterEditor` 与插件自己的工具内容 |
 | 项目与插件配置 | [EscapeGame.uproject](../../EscapeGame.uproject)：模块、引擎版本与插件开关（`FunctionalTestingEditor` 与 `UE_MCP_Bridge` 已加 `Editor` 目标白名单） |
 
@@ -23,9 +23,14 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 | 对象 | 持有或协调的内容 |
 | --- | --- |
-| `AEscapeGameCharacter` | 玩家输入、第三人称相机（第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、快捷栏槽位选择（`SelectHotbarSlot`/`OnSelectedHotbarSlotChanged`，对应 `1–5` 键）、属性菜单输入（`AttributesAction`/`O` 键）与组件聚合；主 HUD 生命周期已移交 `AEscapeGamePlayerController::EnsureHUDForPawn`；将独立分键（含独立 `RollAction`/`IA_Roll`）/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
-| `AEscapeGamePlayerController` | 输入上下文、本地玩家唯一 `HUDWidgetInstance` 托管与换 Pawn 重绑、统一 `EscapeUIZOrder`（`MainHUD=0`/`GameplayMenu=20`/`Dialogue=30`/`DebugHUD=100`）、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托（含 `QuestJournalWidget::OnCloseRequested`）零闪屏互斥切换背包/属性/任务日志、按 `ActiveSession.bLockPlayer` 控制对话锁移动/显示鼠标、被动受击/入战按中断策略自动中断对话与 UI |
-| `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机及死亡清理 |
+| `AEscapeGameCharacter` | 玩家输入、第三人称相机（`CameraBoom` 默认使用 `UEscapeSpringArmComponent` 环境专属防穿墙，胶囊体与骨骼网格忽略 `ECC_Camera`；第一人称已退役）、按探索/交战态自动收拔刀的装备挂载、快捷栏槽位选择（`SelectHotbarSlot`/`OnSelectedHotbarSlotChanged`，对应 `1–5` 键）、属性菜单输入（`AttributesAction`/`O` 键）与组件聚合；主 HUD 生命周期已移交 `AEscapeGamePlayerController::EnsureHUDForPawn`；将独立分键（含独立 `RollAction`/`IA_Roll`）/跳跃/架势/下蹲/交互请求统一送入 Arbiter，地面出招/弹反/处决期隔离 `AddMovementInput` 防污染 RootMotion，并支持 `ResetForRespawn` |
+| `AEscapeGamePlayerController` | 输入上下文、第三人称锁定镜头近身俯仰抑制与偏航死区（`CombatLockCamera.cpp` / `ComputeCombatLockDesiredRotation`，缓存 `CachedLockSpringArm`/`CachedLockTargeting`）、本地玩家唯一 `HUDWidgetInstance` 托管与换 Pawn 重绑（任意全屏菜单或对话开启时自动折叠主 HUD、关闭后自动恢复）、统一 `EscapeUIZOrder`（`MainHUD=0`/`GameplayMenu=20`/`Dialogue=30`/`DebugHUD=100`/`PropertyTuner=110`）、非 Shipping `F6`/`TogglePropertyTuner` 通用实时参数调优台托管（默认非阻塞输入模式）、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托（含 `QuestJournalWidget::OnCloseRequested`）零闪屏互斥切换背包/属性/任务日志、按 `ActiveSession.bLockPlayer` 控制对话锁移动/显示鼠标、被动受击/入战按中断策略自动中断对话与 UI |
+| `UEscapeSpringArmComponent` | 定制第三人称弹簧臂（继承 `USpringArmComponent`）：复用父类延迟与偏移，按 `ProbeChannel`（默认 `ECC_Camera`）扫掠并迭代剔除全部 `APawn`/角色附着物/`ECC_Pawn` 与（开启 `bOnlyCollideWithWorldStatic` 时的）非 `WorldStatic` 物体，提供撞墙拉近与离墙平滑恢复（`CollisionPullInSpeed`/`CollisionRecoverySpeed`） |
+| `URuntimePropertyTunerWidget` / `FRuntimePropertyTunerModel` | 非 Shipping 原生 Slate 悬浮调参工作台（`F6` / `TogglePropertyTuner`，零 WBP 依赖，承袭 UI v2 视觉令牌）：纯反射后端严格按「核心自研参数 → 战斗数值 GAS → 引擎基座核心白名单 → 可选引擎进阶」四层稳定排序，支持玩家/敌人/Boss `UEscapeAttributeSet` 实时修改（经 `IsASCReadyForAttributeSet` 守卫走 `SetNumericAttributeBase` 同步 HUD 与实战结算）及一键快捷测试（满血满耐/一键破架势/半血转阶段/1HP 残血）、震动试播、资产下钻、单项/全量恢复、差异导出与 `#if WITH_EDITOR` 回写蓝图 CDO / DataAsset |
+| `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机、胶囊体/骨骼网格忽略 `ECC_Camera` 防顶偏镜头及死亡清理 |
+| `AEscapeBossCharacter` | Boss 专属角色基类（继承 `AAICharacter_1`），挂载 `UBossTacticalBrainComponent` 作为上层战术大脑；下层动作仲裁与受击/霸体/破势/死亡完全复用既有 4 层 FSM，不污染 `EMasterCombatState` |
+| `UBossTacticalBrainComponent` | 数据驱动 Boss 战术大脑（读取 `UBossCombatProfile` DataAsset）：管理阶段筛选、距离/夹角门禁、`SetCoolTime` 冷却降权、防连续复读、玩家公开状态公平“读指令”（含拟人反应延迟、概率与独立规则冷却）、招中 `Window.AI.ComboBranch` 动态派生与 `afterActOdds` 招后对峙节奏；在 `OnRegister`/`BeginPlay` 订阅 `Arbiter::OnPassivePreempted` 与 `OnAdditiveHitReactionRequested`（被动打断即触发 Replan，霸体轻击在 `AdditiveSlot` 叠加晃动），兼容 `CombatEncounterDirector` 外部转阶段与独立血量阈值自触发 Phase 3 |
+| `UBossAnimInstance` | Boss 线程安全动画实例（`NativeUpdateAnimation` 采样世界速度/朝向 → `NativeThreadSafeUpdateAnimation` 计算 `ForwardSpeed`/`RightSpeed`/`GroundSpeed`/`bIsMoving`/`bIsDead`/`bIsPhase3`） |
 | `AEscapeMeleeEnemyCharacter` | 普通持械敌人的武器/剑鞘装配和攻击中断清理 |
 | `UActionRequestComponent` | Layer 1 输入边沿、防连发屏蔽、带离散 TTL 过期裁剪（`MaxBufferHoldSeconds`，`MoveCancel` 持续摇杆豁免）的双门控预输入缓冲（`AllowLatch`/`AllowEmit`）、`Interact` 抑制与 AI 请求汇聚 |
 | `UCombatWindowComponent` | Layer 2A 脉冲窗口托管，按 `MontageInstanceId` + 纪元防残留回收并对称同步近战检测 |
@@ -54,7 +59,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 - [EscapeAttributeSet.h](../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.h)：属性、访问器和变化事件（含 `OnHealthChanged`/`OnStaminaChanged`/`OnPostureChanged`/`OnDeathRequested`）；基础属性包含攻击、防御、暴击率和暴击伤害。
 - [SprintComponent.cpp](../../Source/EscapeGame/Character/Components/SprintComponent.cpp)：只缓存 GAS 对象引用，耐力查询和修改通过属性集/ASC。
-- [GameHUDWidget.h](../../Source/EscapeGame/UI/GameHUDWidget.h)：`InitializeGASWidget(AttributeSet, Inventory)`、`BindInteractComponent(InteractComp)`、`BindHotbarCharacter(Character)`；绑定血/耐/架势条、底部 5 格快捷栏、右上角任务追踪及底部居中 `[E]` 交互提示，销毁时对称解除订阅。
+- [GameHUDWidget.h](../../Source/EscapeGame/UI/GameHUDWidget.h)：`InitializeGASWidget(AttributeSet, Inventory)`、`BindInteractComponent(InteractComp)`、`BindHotbarCharacter(Character)`；共享 [EscapeUIStyleTokens.h](../../Source/EscapeGame/UI/EscapeUIStyleTokens.h) 视觉令牌，驱动血/耐/架势三联条与扣血延迟残影条、低频附近 Boss 自动探测与 Boss 血/架势双条、顶部罗盘方位刷新、底部 5 格快捷栏、右上角一体化任务追踪及底部居中 `[E]` 交互提示，销毁时对称解除订阅；锁定点由 [CombatLockMarkerWidget.h](../../Source/EscapeGame/UI/CombatLockMarkerWidget.h) 切换常规微星环与可处决古金八芒星双态。
 - [CharacterAttributesMenuWidget.h](../../Source/EscapeGame/UI/CharacterAttributesMenuWidget.h)：`InitializeForCharacter(Character)` 渲染独立 `ComputeCombatPower()` 战斗力与实时 GAS 属性，经 `UEquipmentComponent` 绑定全部 11 个装备槽（`Slot_MainWeapon` + 10 个防具/饰品槽）的图标、稀有度色调边框、属性悬浮说明与左/右键点击卸下，空白立绘 `Image_CharacterPortrait` 自动折叠。
 - [角色战斗属性默认值](../Reference/Guides/character_attribute_defaults.md)：角色蓝图中的初始值入口，以及详情面板与模块加载问题。
 
@@ -89,7 +94,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 
 角色换装、动作取消和死亡通过 `CombatWindowComponent` 与 `AttackRuntime` 同步作废对应窗口与攻击身份，避免幽灵 Hitbox 或残留无敌。具体动作衔接、成本、伤害和中断规则读取各 Ability 与[4 层 FSM 设计](../Designs/Combat/2026-11-27-elden-ring-fsm-overhaul-design.md)。
 
-敌人 AI 的请求入口在 `AI/Tasks/`；普通小怪与 Boss 的动作选择不能混为同一套规则。Director 管理遭遇阶段，Benchmark 与 Debug 提供观察数据，这些源码入口本身不证明完整 Demo 已通过验收。
+敌人 AI 的请求入口在 `AI/Tasks/`；普通小怪与 Boss 的动作选择分离管理：Boss 采用 `UBossTacticalBrainComponent` + 薄行为树（[BTService_BossTacticalEval.h](../../Source/EscapeGame/AI/Services/BTService_BossTacticalEval.h)、[BTTask_BossSelectMove.h](../../Source/EscapeGame/AI/Tasks/BTTask_BossSelectMove.h)、[BTTask_BossApproachAndFace.h](../../Source/EscapeGame/AI/Tasks/BTTask_BossApproachAndFace.h)、[BTTask_BossCombatStrafe.h](../../Source/EscapeGame/AI/Tasks/BTTask_BossCombatStrafe.h)）驱动单一数据驱动 [EscapeBossAttackAbility.h](../../Source/EscapeGame/Combat/GAS/Abilities/EscapeBossAttackAbility.h)（支持 `WeaponSockets` 大斧轨迹扫掠、`AreaSphere` 全向冲击波、TAE 60Hz `TurnSpeedSegments` 招中追角、`Window.Combat.SuperArmor` 局部霸体与 `Window.AI.ComboBranch` 招中无缝派生，并向后兼容旧 CDO 模式）。最终 Boss「接肢」葛孚亚（`c4750`）全套资产位于 `/Game/AI/BOSS/Godefroy/`（保留旧 `/Game/AI/BOSS/BOSS_Gate_Keeper` 资产不变），并已接入 `BattleScene` 的 `BP_CombatEncounter`。Director 管理遭遇阶段，Benchmark 与 Debug 提供观察数据，这些源码入口本身不证明完整 Demo 已通过验收。
 
 ## 5. 对话、任务与显示快照
 
@@ -130,7 +135,7 @@ Subsystem 状态变化
 
 Journal 普通关闭使用 `Collapsed` 并保留缓存；退出生命周期才解绑。不能用 `IsInViewport` 代替逻辑打开状态，也不应在 Tick 中重新构建整个任务列表。
 
-WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图共同决定；只读 C++ 无法证明当前资产装配和实际画面正确。最新装配记录见[任务 UI 重装日志](../DevelopmentLogs/2026-11-12-quest-ui-reassembly.md)。
+WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图共同决定；只读 C++ 无法证明当前资产装配和实际画面正确。最新装配记录见[《星月断章》UI v2 全量拼装与精修日志](../DevelopmentLogs/2026-12-07-ui-v2-astral-elden-assembly.md)（历史重装见[任务 UI 重装日志](../DevelopmentLogs/2026-11-12-quest-ui-reassembly.md)）。
 
 ## 7. 背包、物品与交互
 
@@ -152,7 +157,7 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 - [ClothLODControllerComponent.h](../../Source/EscapeGame/Character/Components/ClothLODControllerComponent.h)：按距离、可见性和 Mesh LOD 调整布料质量，包含传送重置。
 - [WindSimulationComponent.h](../../Source/EscapeGame/Character/Components/WindSimulationComponent.h)：合成基础风、移动风和噪声风，供动画表现读取。
 - [WeaponImportToolLibrary.h](../../Source/EscapeGameEditor/Public/WeaponImportToolLibrary.h)：武器资源与定义资产导入工具（已迁入 `EscapeGameEditor` 并支持失败事务回滚）。
-- [QuestJournalWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/QuestJournalWidgetBuilderLibrary.h)、[QuestTrackerWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/QuestTrackerWidgetBuilderLibrary.h)、[InventoryWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/InventoryWidgetBuilderLibrary.h)、[CharacterAttributesWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/CharacterAttributesWidgetBuilderLibrary.h)、[DialogueWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/DialogueWidgetBuilderLibrary.h)：均已收敛至 `EscapeGameEditor` 并复用共享 `EscapeWidgetBlueprintBuilderUtils`，运行时任务/库存/属性规则仍归各系统。
+- [GameHUDWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/GameHUDWidgetBuilderLibrary.h)（含 `BuildAllEscapeUIv2Widgets` 一键重建 6 组 14 份规范 WBP）、[QuestJournalWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/QuestJournalWidgetBuilderLibrary.h)、[QuestTrackerWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/QuestTrackerWidgetBuilderLibrary.h)、[InventoryWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/InventoryWidgetBuilderLibrary.h)、[CharacterAttributesWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/CharacterAttributesWidgetBuilderLibrary.h)、[DialogueWidgetBuilderLibrary.h](../../Source/EscapeGameEditor/Public/DialogueWidgetBuilderLibrary.h)：均已收敛至 `EscapeGameEditor` 并复用共享 `EscapeWidgetBlueprintBuilderUtils`（含 `MakeNineSlice2xBox` 2× 超采样 1× 护角封装与 `BuildUnifiedMenuHeader` `1640×920` 统一页眉），运行时任务/库存/属性规则仍归各系统。
 - [ResourceImportToolLibrary.h](../../Plugins/ResourceImporter/Source/ResourceImporterEditor/Public/ResourceImportToolLibrary.h)：独立插件中的资源导入后端；安装和重建步骤见[使用指南](../Reference/Guides/resource_importer_euw_setup.md)。
 - [UTACurveToolLibrary.h](../../Source/EscapeGameEditor/Public/UTACurveToolLibrary.h)：数学曲线采样与编辑器资产写入（已迁入 `EscapeGameEditor`）。
 
@@ -173,6 +178,26 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
 - **非 Editor 独立游戏目标构建**：`Build.bat EscapeGame Win64 Development` 退出码 `0`（`39.86s`，成功生成 `EscapeGame.exe`，本项目源码 `0` 错 `0` 警），实证 Runtime/Editor 模块边界持续保持纯净。
 - **全量无头自动化测试**：`EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`（`-NullRHI`）共 **`77/77` 全部通过（`0` 失败，`LOGCLASS_INIT_ISSUES=0`）**，含新增的 `BufferTTLAndAirborneJumpGate`（离散预输入 TTL 与滞空防落地二连跳）与 `PowerAttackPreemptionProtectionAndComboInputBool`（重击活跃期防轻击抢占、第四段默认禁循环及未开窗防吞键）。
 - **编辑器资产与契约巡检（`ue-mcp`）**：`/Game/ThirdPerson/Blueprints`（11/11）、`/Game/EditorTools`（2/2，已修复 `EUW_WeaponImporter` 失效 `BaseDamage` 引脚）、`/Game/UI`（185/185）与 `/Game/AI`（357/357）全量校验有效且零报错零警告；轻击 1–4 段与重击蒙太奇已按 60fps 骨骼采样校准 `BlendIn`、`ANS_ComboWindow` 与 `MoveCancel`；`BP_GA_LightCombo_Yuno` 已同步关闭 `bLoopLightCombo`。
-- **尚未覆盖边界**：2026-11-29 已完成 UI 拼接优化与后端接入收尾；2026-11-30 已完成仓库目录整理、合入 `main`（`d08ad64`）以及 11 槽装备后端扩展（`UEquipmentDefinition`/`UEquipmentComponent`/`UEscapeEquipmentBonusEffect`/`UEscapeEquipmentSaveGame`/UI 11 槽与背包接线，已通过独立游戏目标 `EscapeGame Win64 Development` 0 错 0 警编译链接，因本地 `UnrealEditor` 持续运行暂未跑 `EscapeGameEditor` 冷编译与 `-NullRHI` 自动化测试）。战斗手感（轻重击、翻滚、跳劈 `MoveCancel`）、Boss 三阶段（待填入 `BP_GA_BossAttack.AttackMontage`）、处决配对以及装备模块编辑器冷编译/测试/示例资产 PIE 穿脱仍待后续实测与验证。
+- **尚未覆盖边界**：2026-11-30 已完成仓库目录整理、合入 `main`（`d08ad64`）、11 槽装备后端扩展，以及 **Boss 战术大脑与「接肢」葛孚亚（`c4750`）全套战斗闭环**：
+  - `Tools/build/Build-Cold.ps1`（`EscapeGameEditor Win64 Development`）与 `Build.bat EscapeGame Win64 Development` 双目标均 `0` 错 `0` 警通过；
+  - `-NullRHI` 全域回归（`EscapeGame.BossBrain+EscapeGame.GAS+EscapeGame.CombatEncounter+EscapeGame.Combat.FSM+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`）共 **`86/86` 通过（`0` 失败，`LOGCLASS_INIT_ISSUES=0`）**；另注：既有前置 `EscapeGame.Equipment.AllTenSlotsAndGASStats` 在 `EscapeEquipmentTest.cpp:48` 存在 `AbilityActorInfo.IsValid()` 断言失败（属独立装备分支历史遗留，未在 Boss 轮次改动）；
+  - `/Game/AI/BOSS/Godefroy` 下 121 份资产（骨架/网格/38 贴图/4 PBR 主材质/16 MI/29 动画含 `bUseNormalizedRootMotionScale=false` 校准/23 蒙太奇含 TAE 窗口与中文轨道/BlendSpace/ABP/DA/BB/BT/Controller/BP）全量校验有效（`0` 错 `0` 警）；
+  - `BattleScene` PIE 实机验证确认 `BP_CombatEncounter` 自动生成 `BP_Boss_Godefroy`，完成材质渲染、接地站位、接近转向、大斧插槽轨迹命中（`BP_Yuno0` 扣血）及 60% 血量切入三阶段并触发 `StormWhirlwind` 范围攻击（PIE 日志 `0` 错 `0` 警）。玩家侧手动操作连招手感、弹反/处决配对与完整通关体验仍待后续人工实战微调。
+- **2026-12-07《星月断章》UI v2 专题验证边界**（详见[UI v2 全量拼装与精修日志](../DevelopmentLogs/2026-12-07-ui-v2-astral-elden-assembly.md)）：
+  - `Build.bat EscapeGameEditor Win64 Development`（含 UHT `-WarningsAsErrors`）0 错 0 警通过（最终增量 `8.47s`）；`BuildAllEscapeUIv2Widgets` 成功重建并保存全部 6 组 14 份规范 WBP，`BattleScene.umap` 零修改；
+  - 编辑器内自动化测试 `EscapeGame.UI`（`6/6`）+ `EscapeGame.Editor`（`11/11`）共 **`17/17` 通过（`0` 失败、`0` 错误）**；
+  - `BattleScene` PIE 实机截图（`2552×1329`）经两轮视觉终审全部 **`5/5 PASS`**（战斗 HUD、行囊背包、角色属性、任务日志、叙事对话）；
+  - 未覆盖项：本 UI 轮次未复跑独立游戏目标 `EscapeGame.exe` 及非 UI 模块全量 `-NullRHI` 回归。
+
+- **2026-12-07 ~ 2026-12-08 摄像机防穿墙与通用实时参数调优台专题验证边界**（详见[摄像机防穿墙与实时参数调优台日志](../DevelopmentLogs/2026-12-07-camera-anticlip-and-runtime-property-tuner.md)）：
+  - `Tools/build/Build-Cold.ps1`（`EscapeGameEditor Win64 Development`）与 `Build.bat EscapeGame Win64 Development -NoUBTMakefiles` 双目标均 `0` 错 `0` 警通过（已清除历史 HotReload DLL，确认 `Source/EscapeGame` 零编辑器依赖泄漏）；
+  - 无头 CDO & `BattleScene` 审计实证 `BP_Yuno:CameraBoom` 已切换为 `EscapeSpringArmComponent`，且 `BP_Yuno` / `BP_Enemy_Katana` / `BP_Boss_Godefroy` 胶囊体与骨骼网格均对 `ECC_Camera = ECR_Ignore`；
+  - `-NullRHI` 专项测试 `EscapeGame.UI` **`8/8` 全部通过**（`0` 失败、`0` `ensure`、`0` `LogClass` 错误，含新增 `CameraAntiClipAndCloseLock`、`RuntimePropertyTunerReflection`、`RuntimePropertyTunerGASAndTiering`）；
+  - 未覆盖项：冷编译后的防穿墙手感与三段式 `F6` 调优面板待重开编辑器在 PIE 中实机确认，且未在本专题内复跑非 UI 模块全量跨系统 `-NullRHI` 回归。
+
+- **2026-12-07 Boss 葛孚亚与敌人出招朝向/RootMotion 追踪修复边界**（详见[Boss 闭环与朝向追踪修复日志](../DevelopmentLogs/2026-12-07-boss-godefroy-ai-assets-and-targeting.md)）：
+  - `BTTask_BossApproachAndFace` 解耦 `ApproachFaceToleranceDeg = 22°` 与选招宽扇区，改用无胶囊体半径叠加的 `FAIMoveRequest` 消除近距死区并在后撤期保持面朝目标；`EscapeBossAttackAbility` 与 `EscapeEnemyMeleeAbility` 均接入基于 `ExtractRootMotionFromTrackRange(0, Position)` 的累计 RootMotion 偏航补偿（追踪对准 `TargetYaw + AnimRootYaw`），并在命中判定窗口期锁向；`DA_Boss_Godefroy_Profile` 13 招 `TurnSpeedSegments` 已按真实检测帧重配；
+  - `Build.bat EscapeGameEditor Win64 Development`（含同步升级的 `UE_MCP_Bridge 1.4.15`）`0` 错 `0` 警通过（增量 `6.01s`）；`-NullRHI` `EscapeGame.BossBrain.*` **`5/5` 通过**；`BattleScene` PIE 实机复测确认消除 `LungeDoubleSlash` 反向倒冲与 `355 cm` 死区罚站；
+  - 未覆盖项：本朝向修复轮次尚未复跑独立游戏目标 `EscapeGame.exe` 及除 `BossBrain` 外的跨模块全量 `-NullRHI` 测试。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

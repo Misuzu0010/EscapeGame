@@ -26,6 +26,7 @@
 #include "Inventory/ItemDefinition.h"
 #include "Inventory/UI/InventorySlotWidget.h"
 #include "Inventory/UI/InventoryWidgetStyle.h"
+#include "UI/EscapeUIStyleTokens.h"
 #include "Engine/World.h"
 
 namespace InventoryMenuView
@@ -152,8 +153,7 @@ void UInventoryMenuWidget::BuildInteractionView()
 		if (!Button)
 		{
 			Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), CategoryNames[Index]);
-			// 三态统一为 62 像素主体和 18 像素指示区，避免激活态主体被压矮。
-			Place(Canvas, Button, FVector2D(318.0f + Index * 129.0f, 174.0f), FVector2D(123.0f, 80.0f * 60.0f / 62.0f));
+			Place(Canvas, Button, FVector2D(498.0f + Index * 106.0f, 214.0f), FVector2D(100.0f, 44.0f));
 		}
 		Button->SetIsEnabled(true);
 		Button->SetToolTipText(FText::FromString(CategoryTips[Index] + TEXT("；再次点击恢复全部")));
@@ -169,15 +169,17 @@ void UInventoryMenuWidget::BuildInteractionView()
 
 	const FName ActionNames[] = {TEXT("FooterSortButton"), TEXT("FooterSplitButton"), TEXT("FooterDiscardButton"), TEXT("FooterMarkButton"), TEXT("FooterCloseButton")};
 	const FString ActionAssets[] = {TEXT("sort"), TEXT("split"), TEXT("discard"), TEXT("mark"), TEXT("close")};
+	const FString ActionLabels[] = {TEXT("排序"), TEXT("拆分"), TEXT("丢弃"), TEXT("标记"), TEXT("关闭")};
 	for (int32 Index = 0; Index < 5; ++Index)
 	{
 		UButton* Button = Cast<UButton>(GetWidgetFromName(ActionNames[Index]));
 		if (!Button)
 		{
-			Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), ActionNames[Index]);
-			Place(Canvas, Button, FVector2D(323.0f + Index * 216.0f, 774.0f), FVector2D(195.0f, 56.0f));
+			Button = MakeButton(WidgetTree, Canvas, ActionNames[Index], ActionLabels[Index],
+				FVector2D(498.0f + Index * 170.0f, 864.0f), FVector2D(158.0f, 46.0f));
 		}
 		Button->SetStyle(InventoryWidgetStyle::ActionStyle(ActionAssets[Index]));
+		Button->SetIsEnabled(true);
 		ActionButtons.Add(Button);
 	}
 	ActionButtons[0]->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleSortClicked);
@@ -188,11 +190,21 @@ void UInventoryMenuWidget::BuildInteractionView()
 	ActionButtons[0]->SetToolTipText(FText::FromString(TEXT("切换显示排序：名称 / 类型 / 数量 / 原槽位；快捷栏位置不受影响")));
 	ActionButtons[4]->SetToolTipText(FText::FromString(TEXT("关闭背包（Esc 或当前背包快捷键）")));
 
+	if (UButton* TopCloseButton = Cast<UButton>(GetWidgetFromName(TEXT("Button_CloseMenu"))))
+	{
+		TopCloseButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleCloseButtonClicked);
+	}
+
 	if (UWidget* OldSearch = GetWidgetFromName(TEXT("SearchButton")))
 	{
 		OldSearch->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	SearchInput = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("InventorySearchInput"));
+	SearchInput = Cast<UEditableTextBox>(GetWidgetFromName(TEXT("InventorySearchInput")));
+	if (!SearchInput)
+	{
+		SearchInput = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("InventorySearchInput"));
+		Place(Canvas, SearchInput, FVector2D(1070.0f, 216.0f), FVector2D(206.0f, 38.0f));
+	}
 	FEditableTextBoxStyle SearchStyle = SearchInput->GetWidgetStyle();
 	FSlateBrush Transparent;
 	Transparent.DrawAs = ESlateBrushDrawType::NoDrawType;
@@ -200,32 +212,31 @@ void UInventoryMenuWidget::BuildInteractionView()
 	SearchStyle.BackgroundImageHovered = Transparent;
 	SearchStyle.BackgroundImageFocused = Transparent;
 	SearchStyle.BackgroundImageReadOnly = Transparent;
-	SearchStyle.ForegroundColor = FSlateColor(FLinearColor(0.95f, 0.80f, 0.50f));
-	SearchStyle.TextStyle.Font.Size = 19;
+	SearchStyle.ForegroundColor = FSlateColor(EscapeUIv2::BodyIvory());
+	SearchStyle.TextStyle.Font.Size = 14;
 	SearchInput->SetWidgetStyle(SearchStyle);
+	// 规避 UE 5.7 UEditableTextBox::SetWidgetStyle 将栈参 &InStyle 传给 SEditableTextBox 的悬空指针缺陷：
+	// 立即调用 SynchronizeProperties 将底层样式指针重绑回 UObject 成员 &WidgetStyle。
+	SearchInput->SynchronizeProperties();
 	SearchInput->SetHintText(FText::FromString(TEXT("搜索物品名称或描述")));
 	SearchInput->SetRevertTextOnEscape(true);
-	Place(Canvas, SearchInput, FVector2D(1062.0f, 180.0f), FVector2D(309.0f, 40.0f));
 	SearchInput->OnTextChanged.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleSearchChanged);
+
 	UButton* FilterButton = Cast<UButton>(GetWidgetFromName(TEXT("ChooseButton")));
 	if (!FilterButton)
 	{
-		FilterButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ChooseButton"));
-		Place(Canvas, FilterButton, FVector2D(1378.0f, 179.0f), FVector2D(42.0f, 42.0f));
+		FilterButton = MakeButton(WidgetTree, Canvas, TEXT("ChooseButton"), TEXT("重置"),
+			FVector2D(1284.0f, 214.0f), FVector2D(54.0f, 42.0f));
 	}
 	if (FilterButton)
 	{
-		FButtonStyle FilterStyle;
-		FilterStyle.Normal = InventoryWidgetStyle::TextureBrush(TEXT("search/T_filter_button"));
-		FilterStyle.Hovered = InventoryWidgetStyle::TextureBrush(TEXT("search/T_filter_button"), FLinearColor(1.25f, 1.2f, 0.9f));
-		FilterStyle.Pressed = InventoryWidgetStyle::TextureBrush(TEXT("search/T_filter_button"), FLinearColor(0.7f, 0.8f, 1.0f));
-		FilterButton->SetStyle(FilterStyle);
+		InventoryWidgetStyle::ApplySurfaceStyle(FilterButton);
 		FilterButton->SetIsEnabled(true);
 		FilterButton->SetToolTipText(FText::FromString(TEXT("清空搜索和筛选，恢复原槽位顺序")));
 		FilterButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleFilterClicked);
 	}
 
-	// 避免原有静态占位文字与真实下拉框叠在一起。
+	// 兼容旧版蓝图：折叠静态占位文字避免叠字。
 	const FName OldLabels[] = {TEXT("TextBlock_42"), TEXT("TextBlock_2"), TEXT("TextBlock_1"), TEXT("TextBlock")};
 	for (FName Name : OldLabels)
 	{
@@ -243,23 +254,44 @@ void UInventoryMenuWidget::BuildInteractionView()
 	bUpdatingControls = true;
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
-		UComboBoxString* Combo = WidgetTree->ConstructWidget<UComboBoxString>(UComboBoxString::StaticClass(),
-			FName(*FString::Printf(TEXT("InventoryFilter%d"), Index)));
+		const FName ComboName(*FString::Printf(TEXT("InventoryFilter%d"), Index));
+		UComboBoxString* Combo = Cast<UComboBoxString>(GetWidgetFromName(ComboName));
+		if (!Combo)
+		{
+			Combo = WidgetTree->ConstructWidget<UComboBoxString>(UComboBoxString::StaticClass(), ComboName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			Combo->ForegroundColor = FSlateColor(EscapeUIv2::BodyIvory());
+			Combo->Font.Size = 14;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			Place(Canvas, Combo, FVector2D(256.0f, 360.0f + Index * 56.0f), FVector2D(204.0f, 38.0f));
+		}
+		Combo->ClearOptions();
 		for (const FString& Option : Options[Index])
 		{
 			Combo->AddOption(Option);
 		}
 		FComboBoxStyle ComboStyle = Combo->GetWidgetStyle();
 		ComboStyle.ComboButtonStyle.ButtonStyle.Normal = Transparent;
-		ComboStyle.ComboButtonStyle.ButtonStyle.Hovered = FSlateColorBrush(FLinearColor(0.2f, 0.3f, 0.5f, 0.25f));
-		ComboStyle.ComboButtonStyle.ButtonStyle.Pressed = Transparent;
-		ComboStyle.ComboButtonStyle.ButtonStyle.NormalPadding = FMargin(2.0f);
-		ComboStyle.ComboButtonStyle.ButtonStyle.PressedPadding = FMargin(2.0f);
+		ComboStyle.ComboButtonStyle.ButtonStyle.Hovered = FSlateColorBrush(EscapeUIv2::SelectedInner(0.32f));
+		ComboStyle.ComboButtonStyle.ButtonStyle.Pressed = FSlateColorBrush(EscapeUIv2::SelectedInner(0.45f));
+		ComboStyle.ComboButtonStyle.ButtonStyle.NormalPadding = FMargin(10.0f, 2.0f);
+		ComboStyle.ComboButtonStyle.ButtonStyle.PressedPadding = FMargin(10.0f, 2.0f);
 		Combo->SetWidgetStyle(ComboStyle);
+		FTableRowStyle RowStyle = Combo->GetItemStyle();
+		RowStyle.SetTextColor(FSlateColor(EscapeUIv2::BodyIvory()));
+		RowStyle.SetSelectedTextColor(FSlateColor(EscapeUIv2::TitleGold()));
+		RowStyle.ActiveBrush = FSlateColorBrush(EscapeUIv2::SelectedInner(0.85f));
+		RowStyle.ActiveHoveredBrush = FSlateColorBrush(EscapeUIv2::SelectedInner(0.95f));
+		RowStyle.InactiveBrush = FSlateColorBrush(EscapeUIv2::MenuBackingDark(0.95f));
+		RowStyle.InactiveHoveredBrush = FSlateColorBrush(EscapeUIv2::SelectedInner(0.55f));
+		RowStyle.EvenRowBackgroundBrush = FSlateColorBrush(EscapeUIv2::MenuBackingDark(0.95f));
+		RowStyle.EvenRowBackgroundHoveredBrush = FSlateColorBrush(EscapeUIv2::SelectedInner(0.55f));
+		RowStyle.OddRowBackgroundBrush = FSlateColorBrush(EscapeUIv2::SlotInterior(0.95f));
+		RowStyle.OddRowBackgroundHoveredBrush = FSlateColorBrush(EscapeUIv2::SelectedInner(0.55f));
+		Combo->SetItemStyle(RowStyle);
 		Combo->SetHasDownArrow(false);
 		Combo->SetMaxListHeight(320.0f);
 		Combo->SetSelectedIndex(0);
-		Place(Canvas, Combo, FVector2D(123.0f, 415.0f + Index * 50.5f), FVector2D(150.0f, 39.0f));
 		FilterCombos.Add(Combo);
 	}
 	bUpdatingControls = false;
@@ -272,58 +304,115 @@ void UInventoryMenuWidget::BuildInteractionView()
 	FilterCombos[2]->SetToolTipText(FText::FromString(TEXT("按当前堆叠数量筛选")));
 	FilterCombos[3]->SetToolTipText(FText::FromString(TEXT("按玩家标记筛选")));
 
-	CapacityText = MakeText(WidgetTree, Canvas, TEXT("InventoryCapacityText"), FVector2D(98.0f, 329.0f), FVector2D(186.0f, 28.0f), 17);
-	CapacityText->SetJustification(ETextJustify::Center);
-	CapacityBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("InventoryCapacityBar"));
-	CapacityBar->SetFillColorAndOpacity(FLinearColor(0.88f, 0.61f, 0.22f));
+	CapacityText = Cast<UTextBlock>(GetWidgetFromName(TEXT("InventoryCapacityText")));
+	if (!CapacityText)
+	{
+		CapacityText = MakeText(WidgetTree, Canvas, TEXT("InventoryCapacityText"), FVector2D(256.0f, 260.0f), FVector2D(204.0f, 26.0f), 15);
+		CapacityText->SetJustification(ETextJustify::Center);
+	}
+	CapacityBar = Cast<UProgressBar>(GetWidgetFromName(TEXT("InventoryCapacityBar")));
+	if (!CapacityBar)
+	{
+		CapacityBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("InventoryCapacityBar"));
+		Place(Canvas, CapacityBar, FVector2D(256.0f, 294.0f), FVector2D(204.0f, 10.0f));
+	}
+	InventoryWidgetStyle::ApplyCapacityProgressBarStyle(CapacityBar);
 	CapacityBar->SetVisibility(ESlateVisibility::HitTestInvisible);
-	Place(Canvas, CapacityBar, FVector2D(108.0f, 301.0f), FVector2D(158.0f, 8.0f));
-	UTextBlock* CapacityLabel = MakeText(WidgetTree, Canvas, TEXT("InventoryCapacityLabel"), FVector2D(151.0f, 354.0f), FVector2D(125.0f, 27.0f), 16);
-	CapacityLabel->SetText(FText::FromString(TEXT("背包格数")));
-	EquipmentMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryAttributesButton"), TEXT("角色属性 (O)"), FVector2D(99.0f, 637.0f), FVector2D(176.0f, 42.0f));
+
+	if (!GetWidgetFromName(TEXT("InventoryCapacityLabel")))
+	{
+		UTextBlock* CapacityLabel = MakeText(WidgetTree, Canvas, TEXT("InventoryCapacityLabel"), FVector2D(256.0f, 232.0f), FVector2D(204.0f, 24.0f), 14);
+		CapacityLabel->SetText(FText::FromString(TEXT("背包容量")));
+	}
+
+	EquipmentMenuButton = Cast<UButton>(GetWidgetFromName(TEXT("InventoryAttributesButton")));
+	if (!EquipmentMenuButton)
+	{
+		EquipmentMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryAttributesButton"), TEXT("角色属性 (O)"), FVector2D(256.0f, 740.0f), FVector2D(204.0f, 42.0f));
+	}
 	EquipmentMenuButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleAttributesClicked);
-	QuestJournalMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryQuestButton"), TEXT("任务日志 (J)"), FVector2D(99.0f, 687.0f), FVector2D(176.0f, 42.0f));
+
+	QuestJournalMenuButton = Cast<UButton>(GetWidgetFromName(TEXT("InventoryQuestButton")));
+	if (!QuestJournalMenuButton)
+	{
+		QuestJournalMenuButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryQuestButton"), TEXT("任务日志 (J)"), FVector2D(256.0f, 792.0f), FVector2D(204.0f, 42.0f));
+	}
 	QuestJournalMenuButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleQuestJournalClicked);
 
-	// 图标由 ScaleBox 等比缩放，避免细长物品图被压成方形。
-	UScaleBox* IconScale = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("InventoryDetailIconScale"));
-	IconScale->SetStretch(EStretch::ScaleToFit);
-	IconScale->SetVisibility(ESlateVisibility::HitTestInvisible);
-	DetailIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("InventoryDetailIcon"));
-	IconScale->SetContent(DetailIcon);
-	Place(Canvas, IconScale, FVector2D(1237.0f, 262.0f), FVector2D(160.0f, 137.0f));
-	DetailName = MakeText(WidgetTree, Canvas, TEXT("InventoryDetailName"), FVector2D(1196.0f, 425.0f), FVector2D(244.0f, 40.0f), 21, true);
-	DetailName->SetJustification(ETextJustify::Center);
-	DetailMeta = MakeText(WidgetTree, Canvas, TEXT("InventoryDetailMeta"), FVector2D(1200.0f, 475.0f), FVector2D(236.0f, 42.0f), 16, true);
+	DetailIcon = Cast<UImage>(GetWidgetFromName(TEXT("InventoryDetailIcon")));
+	if (!DetailIcon)
+	{
+		UScaleBox* IconScale = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("InventoryDetailIconScale"));
+		IconScale->SetStretch(EStretch::ScaleToFit);
+		IconScale->SetVisibility(ESlateVisibility::HitTestInvisible);
+		DetailIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("InventoryDetailIcon"));
+		IconScale->SetContent(DetailIcon);
+		Place(Canvas, IconScale, FVector2D(1452.0f, 244.0f), FVector2D(136.0f, 136.0f));
+	}
+
+	DetailName = Cast<UTextBlock>(GetWidgetFromName(TEXT("InventoryDetailName")));
+	if (!DetailName)
+	{
+		DetailName = MakeText(WidgetTree, Canvas, TEXT("InventoryDetailName"), FVector2D(1374.0f, 402.0f), FVector2D(292.0f, 34.0f), 20);
+		DetailName->SetJustification(ETextJustify::Center);
+	}
+	DetailMeta = Cast<UTextBlock>(GetWidgetFromName(TEXT("InventoryDetailMeta")));
+	if (!DetailMeta)
+	{
+		DetailMeta = MakeText(WidgetTree, Canvas, TEXT("InventoryDetailMeta"), FVector2D(1374.0f, 440.0f), FVector2D(292.0f, 28.0f), 14, true);
+		DetailMeta->SetJustification(ETextJustify::Center);
+	}
 	DetailDescription = Cast<UTextBlock>(GetWidgetFromName(TEXT("Description")));
 	if (!DetailDescription)
 	{
-		DetailDescription = MakeText(WidgetTree, Canvas, TEXT("Description"), FVector2D(1200.0f, 526.0f), FVector2D(236.0f, 128.0f), 16, true);
+		DetailDescription = MakeText(WidgetTree, Canvas, TEXT("Description"), FVector2D(1374.0f, 488.0f), FVector2D(292.0f, 330.0f), 15, true);
 	}
 	else
 	{
-		InventoryWidgetStyle::ApplyTextStyle(DetailDescription, 16, true);
+		InventoryWidgetStyle::ApplyTextStyle(DetailDescription, 15, true);
 		DetailDescription->SetAutoWrapText(true);
-		if (UCanvasPanelSlot* DescriptionLayoutSlot = Cast<UCanvasPanelSlot>(DetailDescription->Slot))
-		{
-			DescriptionLayoutSlot->SetPosition(FVector2D(1200.0f, 526.0f));
-			DescriptionLayoutSlot->SetSize(FVector2D(236.0f, 128.0f));
-		}
 	}
-	UseButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryUseButton"), TEXT("使用物品"), FVector2D(1217.0f, 665.0f), FVector2D(200.0f, 47.0f));
+
+	// 若设计器尚未将 Description 放入滚动框，则动态包装一层滚动框防止溢出。
+	if (UScrollBox* ExistingDescScroll = Cast<UScrollBox>(DetailDescription->GetParent()))
+	{
+		InventoryWidgetStyle::ApplyScrollStyle(ExistingDescScroll);
+	}
+	else
+	{
+		DetailDescription->RemoveFromParent();
+		UScrollBox* DescriptionScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("InventoryDescriptionScroll"));
+		InventoryWidgetStyle::ApplyScrollStyle(DescriptionScroll);
+		UScrollBoxSlot* DescriptionLayout = CastChecked<UScrollBoxSlot>(DescriptionScroll->AddChild(DetailDescription));
+		DescriptionLayout->SetHorizontalAlignment(HAlign_Fill);
+		DescriptionLayout->SetPadding(FMargin(0.0f, 0.0f, 4.0f, 0.0f));
+		Place(Canvas, DescriptionScroll, FVector2D(1374.0f, 488.0f), FVector2D(292.0f, 330.0f));
+	}
+
+	UseButton = Cast<UButton>(GetWidgetFromName(TEXT("InventoryUseButton")));
+	if (!UseButton)
+	{
+		UseButton = MakeButton(WidgetTree, Canvas, TEXT("InventoryUseButton"), TEXT("使用物品"), FVector2D(1378.0f, 840.0f), FVector2D(284.0f, 48.0f));
+	}
+	else
+	{
+		InventoryWidgetStyle::ApplySurfaceStyle(UseButton);
+	}
 	UseButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleUseClicked);
-	// 长描述单独滚动，不让文字溢出到使用按钮上。
-	DetailDescription->RemoveFromParent();
-	UScrollBox* DescriptionScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("InventoryDescriptionScroll"));
-	InventoryWidgetStyle::ApplyScrollStyle(DescriptionScroll);
-	UScrollBoxSlot* DescriptionLayout = CastChecked<UScrollBoxSlot>(DescriptionScroll->AddChild(DetailDescription));
-	DescriptionLayout->SetHorizontalAlignment(HAlign_Fill);
-	DescriptionLayout->SetPadding(FMargin(0.0f, 0.0f, 4.0f, 0.0f));
-	Place(Canvas, DescriptionScroll, FVector2D(1200.0f, 526.0f), FVector2D(236.0f, 128.0f));
-	EmptyText = MakeText(WidgetTree, Canvas, TEXT("InventoryEmptyText"), FVector2D(458.0f, 405.0f), FVector2D(556.0f, 100.0f), 22, true);
-	EmptyText->SetJustification(ETextJustify::Center);
-	StatusText = MakeText(WidgetTree, Canvas, TEXT("InventoryStatusText"), FVector2D(342.0f, 739.0f), FVector2D(797.0f, 28.0f), 15, true);
-	StatusText->SetText(FText::FromString(TEXT("单击查看 · 右键使用 · 拖拽交换 · 再点分类查看全部")));
+
+	EmptyText = Cast<UTextBlock>(GetWidgetFromName(TEXT("InventoryEmptyText")));
+	if (!EmptyText)
+	{
+		EmptyText = MakeText(WidgetTree, Canvas, TEXT("InventoryEmptyText"), FVector2D(540.0f, 460.0f), FVector2D(756.0f, 96.0f), 20, true);
+		EmptyText->SetJustification(ETextJustify::Center);
+	}
+
+	StatusText = Cast<UTextBlock>(GetWidgetFromName(TEXT("InventoryStatusText")));
+	if (!StatusText)
+	{
+		StatusText = MakeText(WidgetTree, Canvas, TEXT("InventoryStatusText"), FVector2D(506.0f, 824.0f), FVector2D(824.0f, 28.0f), 14, true);
+	}
+	StatusText->SetText(FText::FromString(TEXT("单击查看 · 右键/双击使用或装备 · 拖拽交换 · 再点分类查看全部")));
 
 	if (ItemGrid && Cast<UCanvasPanelSlot>(ItemGrid->Slot))
 	{
@@ -332,18 +421,21 @@ void UInventoryMenuWidget::BuildInteractionView()
 		const FVector2D Size = OldSlot->GetSize();
 		ItemGrid->RemoveFromParent();
 		ItemScrollBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("InventoryGridScroll"));
-		// 滚动条占用原网格内部空间，不向外扩宽压到右侧详情边框。
 		Place(Canvas, ItemScrollBox, Position, Size, 3);
 		UScrollBoxSlot* GridLayout = CastChecked<UScrollBoxSlot>(ItemScrollBox->AddChild(ItemGrid));
 		GridLayout->SetHorizontalAlignment(HAlign_Fill);
 		GridLayout->SetVerticalAlignment(VAlign_Top);
 		ItemGrid->SetExplicitWrapSize(true);
-		ItemGrid->SetWrapSize(FMath::Max(1.0f, Size.X - 14.0f));
+		ItemGrid->SetWrapSize(FMath::Max(1.0f, Size.X - 18.0f));
 	}
 	else if (ItemGrid)
 	{
-		// 兼容设计器已预先放入 ScrollBox 的背包，不再套第二层滚动容器。
 		ItemScrollBox = Cast<UScrollBox>(ItemGrid->GetParent());
+		if (ItemScrollBox && !ItemGrid->UseExplicitWrapSize())
+		{
+			ItemGrid->SetExplicitWrapSize(true);
+			ItemGrid->SetWrapSize(792.0f);
+		}
 	}
 	ConfigureGridScrollBox();
 	BuildConfirmationPanel(Canvas);
@@ -407,26 +499,45 @@ void UInventoryMenuWidget::BuildConfirmationPanel(UCanvasPanel* Canvas)
 {
 	using namespace InventoryMenuView;
 	ModalShield = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InventoryModalShield"));
-	ModalShield->SetBrush(FSlateColorBrush(FLinearColor(0.005f, 0.01f, 0.025f, 0.82f)));
-	Place(Canvas, ModalShield, FVector2D::ZeroVector, FVector2D(1518.0f, 881.0f), 50);
+	ModalShield->SetBrush(FSlateColorBrush(EscapeUIv2::HudSmoke(0.82f)));
+	if (UCanvasPanelSlot* ShieldSlot = Canvas->AddChildToCanvas(ModalShield))
+	{
+		ShieldSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+		ShieldSlot->SetOffsets(FMargin(0.0f));
+		ShieldSlot->SetZOrder(50);
+	}
 	ModalPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("InventoryModalPanel"));
-	ModalPanel->SetBrush(FSlateColorBrush(FLinearColor(0.015f, 0.035f, 0.075f)));
+	if (UTexture2D* ModalTex = EscapeUIv2::LoadTexture(EscapeUIv2::Textures::ModalFrame))
+	{
+		ModalPanel->SetBrush(EscapeUIv2::MakeNineSliceBrush2x(ModalTex, 88.f, 88.f, 88.f, 88.f));
+	}
+	else
+	{
+		ModalPanel->SetBrush(FSlateColorBrush(EscapeUIv2::MenuBackingDark(0.96f)));
+	}
 	ModalPanel->SetPadding(FMargin(0.0f));
-	Place(Canvas, ModalPanel, FVector2D(489.0f, 293.0f), FVector2D(540.0f, 295.0f), 51);
+	Place(Canvas, ModalPanel, FVector2D(690.0f, 392.0f), FVector2D(540.0f, 296.0f), 51);
 	UCanvasPanel* Content = WidgetTree->ConstructWidget<UCanvasPanel>();
 	ModalPanel->SetContent(Content);
-	ModalTitle = MakeText(WidgetTree, Content, TEXT("InventoryModalTitle"), FVector2D(30.0f, 20.0f), FVector2D(480.0f, 38.0f), 25);
+	if (UTexture2D* ClaspTex = EscapeUIv2::LoadTexture(EscapeUIv2::Textures::StarClasp))
+	{
+		UImage* ClaspImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("InventoryModalClasp"));
+		ClaspImage->SetBrush(EscapeUIv2::MakeImageBrush2x(ClaspTex));
+		ClaspImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Place(Content, ClaspImage, FVector2D(238.0f, -10.0f), FVector2D(64.0f, 24.0f), 2);
+	}
+	ModalTitle = MakeText(WidgetTree, Content, TEXT("InventoryModalTitle"), FVector2D(30.0f, 24.0f), FVector2D(480.0f, 36.0f), 22);
 	ModalTitle->SetJustification(ETextJustify::Center);
-	ModalDescription = MakeText(WidgetTree, Content, TEXT("InventoryModalDescription"), FVector2D(35.0f, 72.0f), FVector2D(470.0f, 74.0f), 17);
+	ModalDescription = MakeText(WidgetTree, Content, TEXT("InventoryModalDescription"), FVector2D(35.0f, 72.0f), FVector2D(470.0f, 70.0f), 16, true);
 	ModalDescription->SetJustification(ETextJustify::Center);
 	AmountInput = WidgetTree->ConstructWidget<USpinBox>(USpinBox::StaticClass(), TEXT("InventoryAmountInput"));
 	AmountInput->SetMinFractionalDigits(0);
 	AmountInput->SetMaxFractionalDigits(0);
 	AmountInput->SetDelta(1.0f);
 	AmountInput->SetAlwaysUsesDeltaSnap(true);
-	Place(Content, AmountInput, FVector2D(175.0f, 153.0f), FVector2D(190.0f, 43.0f));
-	ConfirmButton = MakeButton(WidgetTree, Content, TEXT("InventoryConfirmButton"), TEXT("确认"), FVector2D(60.0f, 225.0f), FVector2D(185.0f, 44.0f));
-	CancelButton = MakeButton(WidgetTree, Content, TEXT("InventoryCancelButton"), TEXT("取消（Esc）"), FVector2D(295.0f, 225.0f), FVector2D(185.0f, 44.0f));
+	Place(Content, AmountInput, FVector2D(175.0f, 152.0f), FVector2D(190.0f, 42.0f));
+	ConfirmButton = MakeButton(WidgetTree, Content, TEXT("InventoryConfirmButton"), TEXT("确认"), FVector2D(60.0f, 224.0f), FVector2D(185.0f, 44.0f));
+	CancelButton = MakeButton(WidgetTree, Content, TEXT("InventoryCancelButton"), TEXT("取消 (Esc)"), FVector2D(295.0f, 224.0f), FVector2D(185.0f, 44.0f));
 	ConfirmButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleConfirmClicked);
 	CancelButton->OnClicked.AddUniqueDynamic(this, &UInventoryMenuWidget::HandleCancelClicked);
 	ModalShield->SetVisibility(ESlateVisibility::Collapsed);
@@ -471,18 +582,35 @@ void UInventoryMenuWidget::RefreshInventory()
 		CachedSlotWidget->SetSelected(RealIndex != INDEX_NONE && RealIndex == SelectedIndex);
 		CachedSlotWidget->SetVisibility(RealIndex != INDEX_NONE ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
+	const int32 HighlightIndex = (FilterState.ActiveCategory >= 0 && FilterState.ActiveCategory < 4)
+		? FilterState.ActiveCategory
+		: 4;
 	for (int32 Index = 0; Index < CategoryButtons.Num(); ++Index)
 	{
-		CategoryButtons[Index]->SetStyle(FilterState.ActiveCategory == Index ? CategorySelectedStyles[Index] : CategoryNormalStyles[Index]);
+		CategoryButtons[Index]->SetStyle(HighlightIndex == Index ? CategorySelectedStyles[Index] : CategoryNormalStyles[Index]);
 	}
 	CapacityText->SetText(FText::Format(FText::FromString(TEXT("已用 {0} / {1} 格")), FText::AsNumber(UsedCount), FText::AsNumber(Capacity)));
 	CapacityBar->SetPercent(Capacity > 0 ? static_cast<float>(UsedCount) / Capacity : 0.0f);
 	CapacityBar->SetFillColorAndOpacity(UsedCount >= Capacity && Capacity > 0
-		? FLinearColor(0.85f, 0.22f, 0.12f) : FLinearColor(0.88f, 0.61f, 0.22f));
+		? EscapeUIv2::WarningCrimson() : FLinearColor::White);
+	const bool bShowCenteredEmpty = !InventoryRef.IsValid() || VisibleIndices.Num() == 0;
 	EmptyText->SetText(FText::FromString(!InventoryRef.IsValid() ? TEXT("暂时无法读取背包")
 		: UsedCount == 0 ? TEXT("背包还是空的\n拾取物品后会显示在这里") : TEXT("没有匹配的物品\n可点击搜索右侧按钮重置筛选")));
-	EmptyText->SetVisibility(VisibleIndices.Num() == 0 || UsedCount == 0
+	EmptyText->SetVisibility(bShowCenteredEmpty
 		? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (StatusText)
+	{
+		static const FString EmptyStatusPrompt = TEXT("背包当前为空 · 拾取物品后会显示在上方格子中 · 可切换分类或查看角色属性");
+		static const FString DefaultStatusPrompt = TEXT("单击查看 · 右键/双击使用或装备 · 拖拽交换 · 再点分类查看全部");
+		if (InventoryRef.IsValid() && UsedCount == 0 && VisibleIndices.Num() > 0)
+		{
+			StatusText->SetText(FText::FromString(EmptyStatusPrompt));
+		}
+		else if (UsedCount > 0 && StatusText->GetText().ToString() == EmptyStatusPrompt)
+		{
+			StatusText->SetText(FText::FromString(DefaultStatusPrompt));
+		}
+	}
 	RefreshSelection();
 	QueueGridScrollRefresh();
 }
