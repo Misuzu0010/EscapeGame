@@ -87,3 +87,29 @@ class ESCAPEGAME_API UEscapeEquipmentBonusEffect : public UGameplayEffect
 public:
 	UEscapeEquipmentBonusEffect();
 };
+
+/**
+ * 独立眩晕 Duration GameplayEffect。
+ * 通过 Data.SetByCaller.StunDuration 控制时长并唯一授予 State.Debuff.Stun 标签（直接驱动 AnimBP::bIsStunned）。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeStunEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeStunEffect();
+};
+
+/**
+ * 死亡状态 Infinite GameplayEffect。
+ * 唯一授予 Action.State.Dead 标签，持续至 ResetPassiveReactionsForRespawn 移除句柄。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeDeadEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeDeadEffect();
+};

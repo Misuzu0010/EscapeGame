@@ -4,7 +4,7 @@
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "KnockDownMontageBuilderLibrary.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -74,10 +74,10 @@ bool FKnockDownMontageBuilderLibraryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("整合蒙太奇总时长应等于三段序列之和（允许帧量化误差）。"),
 		FMath::IsNearlyEqual(TransientMontage->GetPlayLength(), ExpectedTotalLength, 0.05f));
 
-	UStateMachineComponent* StateMachine = NewObject<UStateMachineComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-	StateMachine->KnockDownMontage = TransientMontage;
-	TestTrue(TEXT("生成的整合蒙太奇必须通过 StateMachineComponent::HasValidUnifiedKnockDownMontage() 校验。"),
-		StateMachine->HasValidUnifiedKnockDownMontage());
+	UCombatReactionProfileDataAsset* ReactionProfile = NewObject<UCombatReactionProfileDataAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+	ReactionProfile->KnockDownMontage = TransientMontage;
+	TestTrue(TEXT("生成的整合蒙太奇必须通过 UCombatReactionProfileDataAsset::HasValidUnifiedKnockDownMontage() 校验。"),
+		ReactionProfile->HasValidUnifiedKnockDownMontage());
 
 	// 幂等二次调用不得重复堆叠片段或 Section。
 	TestTrue(TEXT("重复配置应幂等成功。"),

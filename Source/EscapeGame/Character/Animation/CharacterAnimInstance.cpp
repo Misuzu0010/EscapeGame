@@ -8,8 +8,9 @@
 #include "Kismet/KismetMathLibrary.h" // 用于数学计算
 #include "Character/Components/ClothLODControllerComponent.h"
 #include "Character/Components/SprintComponent.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Core/EscapeGameplayTags.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNode_StateMachine.h"
 #include "AnimNodes/AnimNode_BlendSpacePlayer.h"
@@ -67,7 +68,7 @@ void UCharacterAnimInstance::NativeInitializeAnimation()
 		ClothLODComponent = OwnerCharacter->FindComponentByClass<UClothLODControllerComponent>();
         
         SprintComp=OwnerCharacter->FindComponentByClass<USprintComponent>();
-		StateMachineComp = OwnerCharacter->FindComponentByClass<UStateMachineComponent>();
+		CachedASC = OwnerCharacter->FindComponentByClass<UEscapeAbilitySystemComponent>();
 		CombatArbiterComp = OwnerCharacter->FindComponentByClass<UCombatActionArbiterComponent>();
     }
 }
@@ -241,7 +242,8 @@ void UCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
         }
         CachedRotation = OwnerCharacter->GetActorRotation();
     }
-	bIsStunned = StateMachineComp.IsValid() && StateMachineComp->IsState(ECharacterState::Stunned);
+	// 仅在独立眩晕（State.Debuff.Stun）期间为 true，HitBreak（State.Debuff.HitBreak）与 Parried 不会误触发 ABP MainLocomotion::Stunned。
+	bIsStunned = CachedASC.IsValid() && CachedASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun);
 	bIsCrouching = OwnerCharacter && OwnerCharacter->bIsCrouched;
 	bIsInCombat = CombatArbiterComp.IsValid() && CombatArbiterComp->IsInCombat();
 

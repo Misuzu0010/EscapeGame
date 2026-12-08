@@ -1,6 +1,6 @@
 # 战斗运行时职责与当前证据
 
-整理日期：2026-11-27。本页集中维护战斗源码中的职责和已记录的验证边界。本轮已记录 `Build-Cold.ps1` 冷编译、无头自动化测试及通过 `ue-mcp` 完成的输入/蓝图校验，不包含 PIE 游戏内实操验收。
+整理日期：2026-12-08。本页集中维护战斗源码中的职责和已记录的验证边界（已同步旧 `UStateMachineComponent`/`UEscapeCombatComponent` 退役与 GAS 被动反应重构）。本轮记录的编译、无头自动化测试与蓝图清残复检均不包含 PIE 游戏内实操验收。
 
 [返回文档导航](../../README.md) · [项目技术迭代过程](../../History/project_technical_evolution.md) · [11 月 27 日重构日志](../../DevelopmentLogs/2026-11-27.md)
 
@@ -13,18 +13,18 @@
 | `UCombatWindowComponent` | 以 `MontageInstanceId` + 脉冲纪元隔离托管战斗窗口，`BlendOut`/打断时对称关闭窗口与近战检测 | [战斗窗口组件](../../../Source/EscapeGame/Combat/FSM/CombatWindowComponent.h) |
 | `UCombatActionArbiterComponent` | 唯一 `EMasterCombatState` 与 `State.Master.*` 仲裁中枢（`Level 1 被动抢占 > Level 2 主动请求`） | [动作仲裁组件](../../../Source/EscapeGame/Combat/FSM/CombatActionArbiterComponent.h) |
 | GameplayAbility | 编排当前动作、成本、动作合法性、Montage 与结束清理；含独立 `L2` 架势能力 `UEscapeStanceAbility` | [能力目录](../../../Source/EscapeGame/Combat/GAS/Abilities)、[架势能力](../../../Source/EscapeGame/Combat/GAS/Abilities/EscapeStanceAbility.h) |
-| `UEscapeAbilitySystemComponent` | 接通 GAS、能力激活、处决/转阶段锁与数值修改入口 | [ASC](../../../Source/EscapeGame/Combat/GAS/EscapeAbilitySystemComponent.h) |
+| `UEscapeAbilitySystemComponent` | 接通 GAS、能力激活、被动受击/破势/弹反/眩晕/倒地/死亡统一路由（`DispatchDamageReaction` / `ApplyStunReaction` / `RequestDeathReaction`）、处决/转阶段锁与数值修改入口 | [ASC](../../../Source/EscapeGame/Combat/GAS/EscapeAbilitySystemComponent.h) |
 | `UEscapeAttributeSet` | 保存生命、耐力、架势等数值，维护属性约束及变化回调（`OnDeathRequested`） | [属性集](../../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.h) |
 | `UEscapeAttackRuntimeComponent` | 持有单次攻击身份、上下文、目标去重和检测器，受理候选命中 | [攻击运行组件](../../../Source/EscapeGame/Combat/Attack/EscapeAttackRuntimeComponent.h) |
 | `UEscapeMeleeWeaponDetector` | 跟踪武器 Start/End Socket 的运动，产生候选命中 | [近战检测器](../../../Source/EscapeGame/Combat/Attack/EscapeMeleeWeaponDetector.h) |
 | `FEscapeAttackHitResolver` | 接收已准入的候选，接通既有防御与 GAS 数值结算 | [命中结算](../../../Source/EscapeGame/Combat/Attack/EscapeAttackHitResolver.h) |
 | AnimNotify / AnimNotifyState | 只向 `CombatWindowComponent`（回退 ASC）转发带 `MontageInstanceId` 的动画脉冲与来源身份 | [动画通知目录](../../../Source/EscapeGame/Combat/Animation) |
-| `UStateMachineComponent` | 被动反应（受击/破防/倒地/死亡/被弹反后摇）执行层与 `Arbiter` 镜像同步（兼容 `ABP_Final_Samurai`） | [状态组件](../../../Source/EscapeGame/Character/Components/StateMachineComponent.h) |
+| `UCombatReactionProfileDataAsset` & GAS 被动反应能力 | 承载全部 29 项受击/破势/弹反后摇/空中大受击/倒地/死亡数据资产（`DA_Reaction_*`），由 `UEscapeHitReactAbility`、`UEscapeStunAbility`（`UEscapeStunEffect`）、`UEscapeKnockDownAbility`、`UEscapeDeathAbility`（`UEscapeDeadEffect`）与 `UCombatPostureRecoveryComponent` 架势滞回协同执行，直接通过 `State.Debuff.Stun` 驱动 `CharacterAnimInstance::bIsStunned`（`ABP_Final_Samurai` 零修改兼容） | [反应配置资产](../../../Source/EscapeGame/Combat/CombatReactionProfileDataAsset.h)、[共享反应类型](../../../Source/EscapeGame/Combat/CombatReactionTypes.h) |
 | Controller / Behavior Tree | 选择目标与动作，通过 `ActionRequestComponent` / Arbiter 请求能力执行 | [AI目录](../../../Source/EscapeGame/AI) |
 
 玩家 `PossessedBy` 与 `BeginPlay` 接通幂等的 ActorInfo 初始化并绑定 `OnDeathRequested`；AI 在 `BeginPlay` 初始化 ASC 并在权限允许时授予启动能力。这里仅描述已读源码与无头测试覆盖范围，不据此声称网络同步或完整联机验收通过。
 
-`UEscapeCombatComponent` 已被退场为仅保留 UPROPERTY 反序列化兼容性的空壳（不再在 `AEscapeGameCharacter` 创建，旧 `BeginPlay` 挂载与提示日志已清除）。新增战斗动作与窗口必须接入 `ActionRequestComponent`、`CombatWindowComponent` 与 `CombatActionArbiterComponent`。
+`UStateMachineComponent`、`ECharacterState` 与 `UEscapeCombatComponent` 均已彻底退役删除（相关配置已全部迁移至 `/Game/Combat/Reactions/DA_Reaction_*.uasset`）。新增战斗动作、窗口与被动反应必须接入 `ActionRequestComponent`、`CombatWindowComponent`、`CombatActionArbiterComponent` 与 GAS `Ability.Combat.*` / `Ability.Reaction.*`。
 
 ## 近战与动画的连接
 
@@ -89,7 +89,7 @@ Enhanced Input 将实体按键映射为布尔动作，[`EscapeGameCharacterInput
 
 太刀小怪进入 `Block` 时，先让战斗动作门禁失效，再取消当前近战能力并清除武器检测。行为树的战斗和巡逻分支沿用现有受控门禁。`BP_Enemy_Katana` 只使用 `AM_Enemy_Block_Hit_Break`，其素材为 `AS_Block_Hit_Break_Seq`，不联播其它 Block 片段。普通受击与重复弹反不重播或延长后摇，死亡、倒地和眩晕仍可抢占。
 
-手感配置位于敌人蓝图的 `StateMachineComp`：`Combat → Hit Reaction` 有「普通受击硬直时长」和「破势硬直时长」；`Combat → Block` 有「被弹反后摇时长」。后者填 `0` 时使用蒙太奇实际时长（播放失败时用破势硬直时长兜底），填正数时以配置秒数解除行动锁且不改变播放速率。时长小于动画时，解锁时会淡出仍在播放的蒙太奇；大于动画时，动画结束后仍会等剩余后摇。
+手感配置位于各角色/敌人蓝图绑定的 `ReactionProfile`（`UCombatReactionProfileDataAsset`，资产位于 `/Game/Combat/Reactions/DA_Reaction_*`）：`Combat → Hit Reaction` 有「普通受击硬直时长」和「破势硬直时长」；`Combat → Block` 有「被弹反后摇时长」。后者填 `0` 时使用蒙太奇实际时长（播放失败时用破势硬直时长兜底），填正数时以配置秒数解除行动锁且不改变播放速率。时长小于动画时，解锁时会淡出仍在播放的蒙太奇；大于动画时，动画结束后仍会等剩余后摇。
 
 ## 属性与道具
 
@@ -107,6 +107,7 @@ Buff 与喝药共用“动画只报告提交点”的原则，但消费时机不
 | 2026-11-12 | 普通小怪源码与独立资产装配日志 | 当批用户报告 C++ 编译成功，资产引用和导航查询有回读 | 仍不能据此标记普通小怪战斗和移动运行验收完成 |
 | 2026-11-13 | 属性配置和模块加载诊断日志 | 默认值回读与新旧 DLL 状态有记录 | 新面板加载、最终构建和 PIE 结果需各自证据 |
 | 2026-11-27 | 4 层 FSM 重构、魂系独立分键、非战斗↔战斗闭环、探索/交战双模式与第一人称退役：`Build-Cold.ps1` 退出码 `0`、`42/42` 无头自动化测试（GAS/Encounter/FSM/Dialogue）及 `ue-mcp` 9 份蓝图/输入校验 | 新 FSM 组件与 42 项自动化用例（含非战斗闭环/复活与脱战免耐冲刺）、9 个蓝图/AnimBP `compile_all`/`validate`（0 错 0 警）及 `IMC_Default` / `BP_Yuno` / `BP_ThirdPersonCharacter` / `BP_GA_PowerAttack_Yuno` 持久化修改已有证据 | 不替代 PIE 实机手感试玩、下蹲/收拔刀动画实景表现与 Boss 三阶段完整通关验证 |
+| 2026-12-08 | 退役 `UStateMachineComponent`/`UEscapeCombatComponent` 并迁移被动反应至 GAS（工作树 `refactor/retire-statemachine-to-gas`）：`EscapeGameEditor` 与非 Editor `EscapeGame.exe` 双目标编译退出码 `0`、6 份 `DA_Reaction_*` 无损迁移与 6 份角色/敌人/Boss 蓝图 + `ABP_Final_Samurai` 复检 `0` 错 `0` 警、`-NullRHI` 全域自动化测试 `102/102` 通过（`0` 失败） | 4 项被动 GAS 能力、2 项 GE、架势滞回迁移、Arbiter 瘦身、历史 3 处战斗/测试 Bug 修复、Runtime/Editor 边界纯净与 6 份蓝图清残均有构建与无头实测证据 | 不替代编辑器 PIE 实机手感与动画表现（含空中大受击与三段倒地/起身实机验收） |
 
 来源：[9月17日日志](../../DevelopmentLogs/2026-09-17.md)、[Montage审计](../../DevelopmentLogs/2026-10-23-animation-notify-montage-editor-audit.md)、[普通小怪日志](../../DevelopmentLogs/2026-11-12-normal-enemy-melee.md)、[属性迁移复盘](../../DevelopmentLogs/2026-11-13.md)、[4 层 FSM 架构与移植设计](../../Designs/Combat/2026-11-27-elden-ring-fsm-overhaul-design.md)。
 

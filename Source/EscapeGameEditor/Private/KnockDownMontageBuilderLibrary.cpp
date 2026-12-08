@@ -6,8 +6,8 @@
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "Character/EscapeGameCharacter.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "EditorAssetLibrary.h"
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMesh.h"
@@ -249,42 +249,34 @@ bool UKnockDownMontageBuilderLibrary::BuildAndWireYunoKnockDownMontage(bool bSav
 	}
 
 	AEscapeGameCharacter* YunoCDO = Cast<AEscapeGameCharacter>(YunoBP->GeneratedClass->GetDefaultObject());
-	if (!YunoCDO || !YunoCDO->StateMachineComp)
+	if (!YunoCDO || !YunoCDO->ReactionProfile)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] BP_Yuno CDO 缺少 StateMachineComp。"));
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] BP_Yuno CDO 缺少 ReactionProfile (DA_Reaction_Yuno)。"));
 		return false;
 	}
 
-	YunoBP->Modify();
-	YunoCDO->StateMachineComp->Modify();
-	YunoCDO->StateMachineComp->KnockDownMontage = KnockDownMontage;
-	YunoCDO->StateMachineComp->KnockDownStartSectionName = KnockDownStartSection;
-	YunoCDO->StateMachineComp->KnockDownLoopSectionName = KnockDownLoopSection;
-	YunoCDO->StateMachineComp->KnockDownEndSectionName = KnockDownEndSection;
-	YunoCDO->StateMachineComp->bWaitLoopCycleBeforeKnockDownEnd = true;
-	YunoBP->MarkPackageDirty();
+	UCombatReactionProfileDataAsset* Profile = YunoCDO->ReactionProfile.Get();
+	Profile->Modify();
+	Profile->KnockDownMontage = KnockDownMontage;
+	Profile->KnockDownStartSectionName = KnockDownStartSection;
+	Profile->KnockDownLoopSectionName = KnockDownLoopSection;
+	Profile->KnockDownEndSectionName = KnockDownEndSection;
+	Profile->bWaitLoopCycleBeforeKnockDownEnd = true;
+	Profile->MarkPackageDirty();
 
-	FKismetEditorUtilities::CompileBlueprint(YunoBP);
-
-	// 核验编译后的新 CDO 仍正确持有整合倒地蒙太奇引用。
-	AEscapeGameCharacter* CompiledCDO = YunoBP->GeneratedClass
-		? Cast<AEscapeGameCharacter>(YunoBP->GeneratedClass->GetDefaultObject())
-		: nullptr;
-	if (!CompiledCDO || !CompiledCDO->StateMachineComp ||
-		CompiledCDO->StateMachineComp->KnockDownMontage != KnockDownMontage ||
-		!CompiledCDO->StateMachineComp->HasValidUnifiedKnockDownMontage())
+	if (Profile->KnockDownMontage != KnockDownMontage || !Profile->HasValidUnifiedKnockDownMontage())
 	{
-		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] BP_Yuno 编译后 KnockDownMontage 回读校验失败。"));
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] DA_Reaction_Yuno KnockDownMontage 回读校验失败。"));
 		return false;
 	}
 
-	if (bSaveAssets && !UEditorAssetLibrary::SaveLoadedAsset(YunoBP, false))
+	if (bSaveAssets && !UEditorAssetLibrary::SaveLoadedAsset(Profile, false))
 	{
-		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] 保存 BP_Yuno 失败。"));
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] 保存 DA_Reaction_Yuno 失败。"));
 		return false;
 	}
 
-	UE_LOG(LogTemp, Display, TEXT("[KnockDownMontageBuilder] 已完成 BP_Yuno 装配、编译与保存：KnockDownMontage=%s"),
+	UE_LOG(LogTemp, Display, TEXT("[KnockDownMontageBuilder] 已完成 DA_Reaction_Yuno 装配与保存：KnockDownMontage=%s"),
 		*KnockDownMontage->GetPathName());
 	return true;
 }

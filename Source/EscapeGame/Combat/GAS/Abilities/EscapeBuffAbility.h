@@ -19,6 +19,14 @@ class ESCAPEGAME_API UEscapeBuffAbility : public UEscapeGameplayAbility
 public:
 	UEscapeBuffAbility();
 
+	/** 激活前校验是否存在待执行的 Buff 定义，防止 Arbiter 预检误通过后打断玩家当前动作。 */
+	virtual bool CanActivateAbility(
+		const FGameplayAbilitySpecHandle Handle,
+		const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr,
+		const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 	/** 校验 Notify 来源、当前动作身份和起始地空状态后提交 Buff。 */
 	bool NotifyBuffCommit(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 ActionId, int32 MontageInstanceId);
 

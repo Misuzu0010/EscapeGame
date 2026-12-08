@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
+#include "GameplayEffectComponents/TargetTagsGameplayEffectComponent.h"
 
 namespace
 {
@@ -183,4 +184,32 @@ UEscapeEquipmentBonusEffect::UEscapeEquipmentBonusEffect()
 	AddEquipmentModifier(UEscapeAttributeSet::GetDefenseAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_Defense);
 	AddEquipmentModifier(UEscapeAttributeSet::GetCriticalChanceAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_CriticalChance);
 	AddEquipmentModifier(UEscapeAttributeSet::GetCriticalDamageAttribute(), EscapeGameplayTags::Data_SetByCaller_Equipment_CriticalDamage);
+}
+
+UEscapeStunEffect::UEscapeStunEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::HasDuration;
+
+	FSetByCallerFloat StunDurationMagnitude;
+	StunDurationMagnitude.DataTag = EscapeGameplayTags::Data_SetByCaller_StunDuration;
+	DurationMagnitude = FGameplayEffectModifierMagnitude(StunDurationMagnitude);
+
+	UTargetTagsGameplayEffectComponent* TargetTagsComp =
+		CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("StunTargetTagsComponent"));
+	FInheritedTagContainer TagContainer;
+	TagContainer.Added.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	TargetTagsComp->SetAndApplyTargetTagChanges(TagContainer);
+	GEComponents.Add(TargetTagsComp);
+}
+
+UEscapeDeadEffect::UEscapeDeadEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+
+	UTargetTagsGameplayEffectComponent* TargetTagsComp =
+		CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(TEXT("DeadTargetTagsComponent"));
+	FInheritedTagContainer TagContainer;
+	TagContainer.Added.AddTag(EscapeGameplayTags::Action_State_Dead);
+	TargetTagsComp->SetAndApplyTargetTagChanges(TagContainer);
+	GEComponents.Add(TargetTagsComp);
 }

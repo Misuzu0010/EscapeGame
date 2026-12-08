@@ -122,10 +122,6 @@ public:
     UPROPERTY()
     class UCharacterMovementComponent* MovementComp = nullptr;
 
-    /** 接收冲刺状态切换的状态机组件。 */
-    UPROPERTY()
-    class UStateMachineComponent* StateMachine = nullptr;
-
 	/** 动作仲裁器弱引用；存在时冲刺状态互斥权及主态写回统一由仲裁器裁决。 */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<class UCombatActionArbiterComponent> CombatArbiterComp;

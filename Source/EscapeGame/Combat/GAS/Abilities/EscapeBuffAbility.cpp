@@ -20,6 +20,24 @@ UEscapeBuffAbility::UEscapeBuffAbility()
 	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Executable);
 }
 
+bool UEscapeBuffAbility::CanActivateAbility(
+	const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+
+	const UEscapeAbilitySystemComponent* ASC = ActorInfo
+		? Cast<UEscapeAbilitySystemComponent>(ActorInfo->AbilitySystemComponent.Get())
+		: nullptr;
+	return ASC && ASC->HasPendingBuffAction();
+}
+
 void UEscapeBuffAbility::ActivateAbility(
 	const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo,

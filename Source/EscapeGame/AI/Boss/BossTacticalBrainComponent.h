@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "AI/Boss/BossCombatTypes.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionTypes.h"
 #include "GameplayTagContainer.h"
 #include "BossTacticalBrainComponent.generated.h"
 

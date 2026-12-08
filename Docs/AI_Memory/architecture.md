@@ -1,6 +1,6 @@
 # EscapeGame 项目架构记忆
 
-更新日期：2026-12-08（同步《星月断章》UI v2 装配、摄像机防穿墙重构、通用实时参数调优台 F6 与 Boss/敌人朝向及 RootMotion 追踪修复边界）。
+更新日期：2026-12-08（已完成旧 `UStateMachineComponent` 与 `UEscapeCombatComponent` 彻底退役及被动反应全量迁移至 GAS；保留既有 UI v2、防穿墙摄像机、实时调优台与 Boss 朝向/架势闭环边界）。
 
 本页用于恢复当前源码的职责划分。2026-11-29 已完成两波双 Worktree 架构重构与首轮 PIE 战斗手感调优封版：Wave 1（`wt-build-editor` + `wt-combat-core`）完成 Runtime/Editor 模块边界拆离与战斗 FSM/GAS/攻击运行时/AI 收敛；Wave 2（`wt-dialogue-quest` + `wt-inventory-interact`）完成对话任务跨世界生命周期/存档闭环/控件池、统一世界交互协议、消耗品与增益物品统一异步预留事务及背包 UI 视图模型解耦；随后完成轻重击抢占防护、滞空禁二段跳与离散缓冲 TTL、5 组攻击蒙太奇帧位校准及 BossAttack 空蒙太奇预检与 BT 告警静默。全量通过 Editor 冷编译、非 Editor 独立游戏目标编译、`77/77` 全域回归（增量修改后 `EscapeGame` `70/70` 复跑通过，`LogClass` 未初始化反射错误归零）、555 份核心目录资产校验与 `BattleScene` PIE 基础操控验证（Boss 出招实战待填入 `BP_GA_BossAttack.AttackMontage` 后验收）。
 
@@ -27,18 +27,18 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 | `AEscapeGamePlayerController` | 输入上下文、第三人称锁定镜头近身俯仰抑制与偏航死区（`CombatLockCamera.cpp` / `ComputeCombatLockDesiredRotation`，缓存 `CachedLockSpringArm`/`CachedLockTargeting`）、本地玩家唯一 `HUDWidgetInstance` 托管与换 Pawn 重绑（任意全屏菜单或对话开启时自动折叠主 HUD、关闭后自动恢复）、统一 `EscapeUIZOrder`（`MainHUD=0`/`GameplayMenu=20`/`Dialogue=30`/`DebugHUD=100`/`PropertyTuner=110`）、非 Shipping `F6`/`TogglePropertyTuner` 通用实时参数调优台托管（默认非阻塞输入模式）、菜单开启门禁（战斗动作/硬控禁开）、通过解耦委托（含 `QuestJournalWidget::OnCloseRequested`）零闪屏互斥切换背包/属性/任务日志、按 `ActiveSession.bLockPlayer` 控制对话锁移动/显示鼠标、被动受击/入战按中断策略自动中断对话与 UI |
 | `UEscapeSpringArmComponent` | 定制第三人称弹簧臂（继承 `USpringArmComponent`）：复用父类延迟与偏移，按 `ProbeChannel`（默认 `ECC_Camera`）扫掠并迭代剔除全部 `APawn`/角色附着物/`ECC_Pawn` 与（开启 `bOnlyCollideWithWorldStatic` 时的）非 `WorldStatic` 物体，提供撞墙拉近与离墙平滑恢复（`CollisionPullInSpeed`/`CollisionRecoverySpeed`） |
 | `URuntimePropertyTunerWidget` / `FRuntimePropertyTunerModel` | 非 Shipping 原生 Slate 悬浮调参工作台（`F6` / `TogglePropertyTuner`，零 WBP 依赖，承袭 UI v2 视觉令牌）：纯反射后端严格按「核心自研参数 → 战斗数值 GAS → 引擎基座核心白名单 → 可选引擎进阶」四层稳定排序，支持玩家/敌人/Boss `UEscapeAttributeSet` 实时修改（经 `IsASCReadyForAttributeSet` 守卫走 `SetNumericAttributeBase` 同步 HUD 与实战结算）及一键快捷测试（满血满耐/一键破架势/半血转阶段/1HP 残血）、震动试播、资产下钻、单项/全量恢复、差异导出与 `#if WITH_EDITOR` 回写蓝图 CDO / DataAsset |
-| `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、被动状态机、胶囊体/骨骼网格忽略 `ECC_Camera` 防顶偏镜头及死亡清理 |
+| `AAICharacter_1` | 敌人的 ASC、AttributeSet、攻击运行时、4 层 FSM 组件、反应资产配置（`ReactionProfile`）、胶囊体/骨骼网格忽略 `ECC_Camera` 防顶偏镜头及死亡清理 |
 | `AEscapeBossCharacter` | Boss 专属角色基类（继承 `AAICharacter_1`），挂载 `UBossTacticalBrainComponent` 作为上层战术大脑；下层动作仲裁与受击/霸体/破势/死亡完全复用既有 4 层 FSM，不污染 `EMasterCombatState` |
 | `UBossTacticalBrainComponent` | 数据驱动 Boss 战术大脑（读取 `UBossCombatProfile` DataAsset）：管理阶段筛选、距离/夹角门禁、`SetCoolTime` 冷却降权、防连续复读、玩家公开状态公平“读指令”（含拟人反应延迟、概率与独立规则冷却）、招中 `Window.AI.ComboBranch` 动态派生与 `afterActOdds` 招后对峙节奏；在 `OnRegister`/`BeginPlay` 订阅 `Arbiter::OnPassivePreempted` 与 `OnAdditiveHitReactionRequested`（被动打断即触发 Replan，霸体轻击在 `AdditiveSlot` 叠加晃动），兼容 `CombatEncounterDirector` 外部转阶段与独立血量阈值自触发 Phase 3 |
 | `UBossAnimInstance` | Boss 线程安全动画实例（`NativeUpdateAnimation` 采样世界速度/朝向 → `NativeThreadSafeUpdateAnimation` 计算 `ForwardSpeed`/`RightSpeed`/`GroundSpeed`/`bIsMoving`/`bIsDead`/`bIsPhase3`） |
 | `AEscapeMeleeEnemyCharacter` | 普通持械敌人的武器/剑鞘装配和攻击中断清理 |
 | `UActionRequestComponent` | Layer 1 输入边沿、防连发屏蔽、带离散 TTL 过期裁剪（`MaxBufferHoldSeconds`，`MoveCancel` 持续摇杆豁免）的双门控预输入缓冲（`AllowLatch`/`AllowEmit`）、`Interact` 抑制与 AI 请求汇聚 |
 | `UCombatWindowComponent` | Layer 2A 脉冲窗口托管，按 `MontageInstanceId` + 纪元防残留回收并对称同步近战检测 |
-| `UCombatActionArbiterComponent` | Layer 2B 唯一 `EMasterCombatState`（含 `Crouching`/`Interacting`）/ `State.Master.*` 与 `EExplorationCombatMode`（`OutOfCombat`/`InCombat`）仲裁中枢，实施两阶段原子切招预检（活跃期保留 `BlockAbilitiesWithTag`，仅在 `MoveCancel`/`BlendOut` 解除）、滞空禁锁存二次跳跃、收招 `MoveCancel` 开放轻重击重开、被动单调优先级表（`Dead > Execution > KnockDown > Stunned > HitReact`）、自洽订阅宿主 `OnDeathRequested` 与 `ResetForRespawn` |
-| `UEscapeAbilitySystemComponent` | 能力激活、独立 `UEscapeStaminaCostEffect`（`ConsumeStamina` 不受无敌拦截）、处决/转阶段锁与 GAS 数值提交接口 |
+| `UCombatActionArbiterComponent` | Layer 2B 唯一 `EMasterCombatState`（含 `Crouching`/`Interacting`）/ `State.Master.*` 与 `EExplorationCombatMode`（`OutOfCombat`/`InCombat`）仲裁中枢，实施两阶段原子切招预检（活跃期保留 `BlockAbilitiesWithTag`，仅在 `MoveCancel`/`BlendOut` 解除）、滞空禁锁存二次跳跃、收招 `MoveCancel` 开放轻重击重开、被动单调优先级表（`Dead > Execution > KnockDown > Stunned > HitReact`）、自洽订阅宿主 `OnDeathRequested` 与 `ResetForRespawn`；不再直接裸写 `State.Debuff.*`/`Action.State.Dead` 或同步任何旧镜像状态机 |
+| `UEscapeAbilitySystemComponent` | 能力激活、被动受击/破势/弹反后摇/眩晕/倒地/死亡统一路由（`DispatchDamageReaction` / `ApplyStunReaction` / `RequestDeathReaction` / 4 项 `Ability.Reaction.*` 被动能力自动授予与引用计数移动输入锁）、独立 `UEscapeStaminaCostEffect`（`ConsumeStamina` 不受无敌拦截）、处决/转阶段锁与 GAS 数值提交接口 |
 | `UEscapeAttributeSet` | 玩家与敌人的生命、耐力、架势和基础战斗属性；在 `Pre/PostAttributeChange` 统一维护不变量与 `State.Status.Executable` / 死亡广播锁复位（含 `SetHealth`/`SetPosture` 重生路径） |
 | `UEscapeAttackRuntimeComponent` | 单次攻击身份、活动实例、池化复用检测器、阵营防友伤过滤与目标去重（默认关 Tick，仅在活跃攻击时开启） |
-| `UStateMachineComponent` | 被动反应（含与三段动画同步的 `AirLargeHitChain`）执行层、`Arbiter` 只读镜像同步与独立 `bDeathApplied` 幂等保护；不是主动仲裁源或数值源 |
+| `UCombatReactionProfileDataAsset` / `Ability.Reaction.*` | 替代已退役削除的 `UStateMachineComponent`：DataAsset（`DA_Reaction_*`）统一承载全部 29 项受击/破势/弹反后摇/空中大受击/倒地/死亡配置；4 项被动 GAS 能力（`UEscapeHitReactAbility`、`UEscapeStunAbility`、`UEscapeKnockDownAbility`、`UEscapeDeathAbility`）与 2 项 GE（`UEscapeStunEffect`、`UEscapeDeadEffect`）及 `UCombatPostureRecoveryComponent` 架势滞回构成唯一被动反应真源；`State.Debuff.Stun` 仅由独立眩晕授予并驱动 `CharacterAnimInstance::bIsStunned`，`ABP_Final_Samurai` 零修改兼容 |
 | `USprintComponent` | 冲刺请求、速度、监听 `OnStaminaChanged` 统一刷新回耐延迟与架势移速缩放；脱战 `OutOfCombat` 跑图免耗耐力，支持 `ResetForRespawn` |
 | `UInventoryComponent` | 槽位、数量、未预留库存查询（`GetUnreservedCountOfItem`）、同步物品使用、面向 `Consumable` / `BuffItem` 的统一原子预留事务（`CreateItemUseReservation` / `StartConsumableUse` / `StartBuffItemUse` / `CommitConsumableUse` / `CancelConsumableUse`），以及将 `UEquipmentDefinition`/`UWeaponDefinition` 路由至 `UEquipmentComponent` 执行满包原位原子穿脱换装 |
 | `UEquipmentComponent` | 角色 11 槽装备运行时单一事实源（`MainWeapon` + 10 个防具/饰品槽：`Offhand`/`Helmet`/`Chest`/`Gloves`/`Legs`/`Boots`/`Amulet`/`RelicBelt`/`RingLeft`/`RingRight`）；负责 `UEquipmentDefinition` / `UWeaponDefinition` 原子穿脱与满包原位换装、双戒自动择空、按槽施加/回收常驻 `UEscapeEquipmentBonusEffect`（7 维属性聚合）与引用计数 `GrantedTags`，以及 `UEscapeEquipmentSaveGame` 软路径读写闭环 |
@@ -90,7 +90,7 @@ EscapeGame 是 UE 5.7 第三人称探索与战斗原型，包含近战、敌人 
 - [ANS_ComboWindow.h](../../Source/EscapeGame/Combat/Animation/ANS_ComboWindow.h)：连段输入窗口；转发 `MontageInstanceId` 心跳脉冲并交由 `ActionRequestComponent` 双门控消费。
 - 处决与转阶段使用 `State.Lock.PhaseTransition` 与 `State.Lock.DeathDeferred` 协同锁定，避免处决过程卡死 Boss 转阶段或触发异步死亡竞态。
 
-`UEscapeCombatComponent` 已彻底掏空为 56 行反序列化兼容空桩（并移除 `BlueprintSpawnableComponent`），不再承担任何运行时状态机、碰撞或输入逻辑。`UEscapeGameplayAbility` 分层基类现统一提供 `ScopeLockCount` 延迟结束守卫、`OnGiveAbility` 异步 Montage 预加载、MontageTask/Arbiter 同步及面向 [IEscapeCombatWeaponProvider](../../Source/EscapeGame/Interfaces/EscapeCombatWeaponProvider.h) 的近战窗口模板；索敌系统通过 [IEscapeCombatTargetable](../../Source/EscapeGame/Interfaces/EscapeCombatTargetable.h) 解耦具体敌人类；`UEscapeBossAttackAbility` 已统一经由 `AttackRuntime` + `HitResolver` 结算，受击物理冲量与 AI 黑板仇恨已归位至现役 `RequestDamageReaction`。
+`UStateMachineComponent`、`ECharacterState` 与 `UEscapeCombatComponent` 已彻底物理删除；6 份角色/敌人/Boss 蓝图的 29 项反应配置已无损迁移至 `/Game/Combat/Reactions/DA_Reaction_*.uasset` 并完成蓝图清残重保存。`UEscapeGameplayAbility` 分层基类现统一提供 `ScopeLockCount` 延迟结束守卫、`OnGiveAbility` 异步 Montage 预加载、硬控/死亡基类 `ActivationBlockedTags` 门禁、MontageTask/Arbiter 同步及面向 [IEscapeCombatWeaponProvider](../../Source/EscapeGame/Interfaces/EscapeCombatWeaponProvider.h) 的近战窗口模板；索敌系统通过 [IEscapeCombatTargetable](../../Source/EscapeGame/Interfaces/EscapeCombatTargetable.h) 解耦具体敌人类；`UEscapeBossAttackAbility` 已统一经由 `AttackRuntime` + `HitResolver` 结算，受击物理冲量与 AI 黑板仇恨已归位至现役 `RequestDamageReaction`。
 
 角色换装、动作取消和死亡通过 `CombatWindowComponent` 与 `AttackRuntime` 同步作废对应窗口与攻击身份，避免幽灵 Hitbox 或残留无敌。具体动作衔接、成本、伤害和中断规则读取各 Ability 与[4 层 FSM 设计](../Designs/Combat/2026-11-27-elden-ring-fsm-overhaul-design.md)。
 
@@ -199,5 +199,11 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
   - `BTTask_BossApproachAndFace` 解耦 `ApproachFaceToleranceDeg = 22°` 与选招宽扇区，改用无胶囊体半径叠加的 `FAIMoveRequest` 消除近距死区并在后撤期保持面朝目标；`EscapeBossAttackAbility` 与 `EscapeEnemyMeleeAbility` 均接入基于 `ExtractRootMotionFromTrackRange(0, Position)` 的累计 RootMotion 偏航补偿（追踪对准 `TargetYaw + AnimRootYaw`），并在命中判定窗口期锁向；`DA_Boss_Godefroy_Profile` 13 招 `TurnSpeedSegments` 已按真实检测帧重配；
   - `Build.bat EscapeGameEditor Win64 Development`（含同步升级的 `UE_MCP_Bridge 1.4.15`）`0` 错 `0` 警通过（增量 `6.01s`）；`-NullRHI` `EscapeGame.BossBrain.*` **`5/5` 通过**；`BattleScene` PIE 实机复测确认消除 `LungeDoubleSlash` 反向倒冲与 `355 cm` 死区罚站；
   - 未覆盖项：本朝向修复轮次尚未复跑独立游戏目标 `EscapeGame.exe` 及除 `BossBrain` 外的跨模块全量 `-NullRHI` 测试。
+
+- **2026-12-08 旧 `UStateMachineComponent` / `UEscapeCombatComponent` 彻底退役与被动反应 GAS 化验证边界**（隔离工作树 `refactor/retire-statemachine-to-gas`）：
+  - 物理删除 `StateMachineComponent.{h,cpp}` 与 `EscapeCombatComponent.{h,cpp}`，全部 29 项序列化配置无损迁入 `/Game/Combat/Reactions/DA_Reaction_*.uasset` 并绑定到 6 份角色/敌人/Boss 蓝图；重保存后无头复检 6 份蓝图与 `ABP_Final_Samurai` 均 **0 错 0 警** 加载（`ReactionProfile` 全量一致）；
+  - `Build.bat EscapeGameEditor Win64 Development` 与非 Editor 独立游戏目标 `Build.bat EscapeGame Win64 Development`（含 UHT `-WarningsAsErrors`）双目标均 `0` 错 `0` 项目告警通过（成功生成 `EscapeGame.exe`，实证 Runtime/Editor 模块边界纯净）；
+  - `-NullRHI` 全域回归（`EscapeGame.Combat.FSM+EscapeGame.GAS+EscapeGame.BossBrain+EscapeGame.Equipment+EscapeGame.CombatEncounter+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`）共 **`102/102` 全部通过（`0` 失败，`StateMachineComp`/`EscapeCombatComp`/`LogClass` 告警 `0` 条）**，含修复的历史 `EscapeGame.Equipment` `4/4` 回归以及新增的 `EscapeGame.Combat.FSM.GASPassiveReactionsAndBugFixes`（覆盖非法眩晕拦截、`HitBreak`/`Stun` 标签语义分离、`UEscapeBuffAbility` 空载荷预检、Dodge→Roll 重叠 I-Frame 保持）；
+  - 未覆盖项：编辑器 PIE 实机受击/破势/弹反后摇/倒地起身/死亡/空中大受击手感与动画表现待合并或切换工作树后人工实机验收。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

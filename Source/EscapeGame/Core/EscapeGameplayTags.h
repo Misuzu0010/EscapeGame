@@ -75,6 +75,16 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_BossAttack);
 	/** 普通近战敌人的单次攻击，不沿用 Boss 的弹反分类。 */
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Combat_EnemyMelee);
+	/** 所有被动受击/控制/死亡 GAS 能力的父标签（与主动 Ability.Combat.* 层级正交，互不误取消）。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Reaction);
+	/** 被动受击能力：承接普通受击、破势硬直（HitBreak）、被弹反硬直（Parried）与空中三段大型受击。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Reaction_HitReact);
+	/** 被动独立眩晕能力：唯一授予 State.Debuff.Stun 并驱动 AnimBP 眩晕态。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Reaction_Stun);
+	/** 被动倒地能力：托管统一三段式 AM_KnockDown、旧回退三段蒙太奇与起身回满架势闭环。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Reaction_KnockDown);
+	/** 被动死亡能力：唯一负责死亡停机、死亡蒙太奇与延迟死亡结算闭环。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Reaction_Death);
 	// 允许锁存预输入（AllowLatchMask）的通用动画脉冲窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_InputLatch);
 	// 允许缓存下一段轻攻击输入的动画窗口。
@@ -114,9 +124,15 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Status_Parrying);
 	// Posture 归零后可被处决的派生状态。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Status_Executable);
-    //被控
+    //被控（旧被弹反后摇兼容标签，逐步由 State.Debuff.Parried 取代）
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Status_Blocking);
-    //减速
+	/** 常规受击硬直态（可经闪避脱出窗口/连击脱出保护打断）。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Control_HitReact);
+	/** 韧性破势硬直态（独立于 State.Debuff.Stun，避免误触发 ABP MainLocomotion::Stunned）。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debuff_HitBreak);
+	/** 攻击被玩家弹反后的硬直态（独立于 State.Debuff.Stun，语义清晰）。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debuff_Parried);
+    //独立眩晕（唯一驱动 CharacterAnimInstance::bIsStunned）
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debuff_Stun);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Debuff_Knockdown);
     //燃烧
@@ -155,6 +171,15 @@ namespace EscapeGameplayTags
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Montage_ComboWindow_Open);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Montage_ComboWindow_Close);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Hit);
+	/** 经 SendGameplayEventToActor 触发被动受击反应能力族的规范事件标签。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Reaction_Hit);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Reaction_HitBreak);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Reaction_Parried);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Reaction_Stun);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Reaction_KnockDown);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Combat_Reaction_Death);
+	/** 独立眩晕时长 SetByCaller 键（秒）。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_StunDuration);
 
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage_Physical);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Damage_Fire);

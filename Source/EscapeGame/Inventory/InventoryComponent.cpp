@@ -2,9 +2,12 @@
 
 #include "Inventory/InventoryComponent.h"
 
-#include "Character/Components/StateMachineComponent.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/WeaponDefinition.h"
+#include "Core/EscapeGameplayTags.h"
 #include "Equipment/EquipmentComponent.h"
 #include "Equipment/EquipmentDefinition.h"
 #include "GameFramework/Actor.h"
@@ -444,12 +447,16 @@ bool UInventoryComponent::CreateItemUseReservation(int32 SlotIndex, FGuid& OutRe
 
 	UItemDefinition* ItemLogic = Stack.ItemData.ItemLogic;
 	AActor* OwnerActor = GetOwner();
-	const UStateMachineComponent* StateMachine = OwnerActor
-		? OwnerActor->FindComponentByClass<UStateMachineComponent>()
+	const UAbilitySystemComponent* ASC = OwnerActor
+		? UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(OwnerActor)
 		: nullptr;
-	if (!IsValid(ItemLogic) ||
-		(StateMachine && StateMachine->GetCurrentState() == ECharacterState::Dead) ||
-		!ItemLogic->CanUse(OwnerActor))
+	const UCombatActionArbiterComponent* Arbiter = OwnerActor
+		? OwnerActor->FindComponentByClass<UCombatActionArbiterComponent>()
+		: nullptr;
+	const bool bOwnerDead =
+		(ASC && ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead)) ||
+		(Arbiter && Arbiter->GetMasterState() == EMasterCombatState::Dead);
+	if (!IsValid(ItemLogic) || bOwnerDead || !ItemLogic->CanUse(OwnerActor))
 	{
 		UE_LOG(LogEscapeInventory, Verbose, TEXT("创建物品使用预留失败：Slot=%d, ItemID=%s, Logic=%s 不满足使用前置条件。"),
 			SlotIndex, *ItemId.ToString(), *GetNameSafe(ItemLogic));

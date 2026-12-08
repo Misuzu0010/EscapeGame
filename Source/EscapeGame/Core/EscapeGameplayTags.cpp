@@ -39,6 +39,11 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_DrinkPotion, "Ability.Combat.DrinkPotion");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_BossAttack, "Ability.Combat.BossAttack");
 	UE_DEFINE_GAMEPLAY_TAG(Ability_Combat_EnemyMelee, "Ability.Combat.EnemyMelee");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Reaction, "Ability.Reaction");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Reaction_HitReact, "Ability.Reaction.HitReact");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Reaction_Stun, "Ability.Reaction.Stun");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Reaction_KnockDown, "Ability.Reaction.KnockDown");
+	UE_DEFINE_GAMEPLAY_TAG(Ability_Reaction_Death, "Ability.Reaction.Death");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_InputLatch, "Window.Combat.InputLatch");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_Combo, "Window.Combat.Combo");
 	UE_DEFINE_GAMEPLAY_TAG(Window_Combat_DodgeCancel, "Window.Combat.DodgeCancel");
@@ -60,6 +65,9 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(State_Status_Parrying, "State.Status.Parrying");
 	UE_DEFINE_GAMEPLAY_TAG(State_Status_Executable, "State.Status.Executable");
     UE_DEFINE_GAMEPLAY_TAG(State_Status_Blocking, "State.Status.Blocking");
+	UE_DEFINE_GAMEPLAY_TAG(State_Control_HitReact, "State.Control.HitReact");
+	UE_DEFINE_GAMEPLAY_TAG(State_Debuff_HitBreak, "State.Debuff.HitBreak");
+	UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Parried, "State.Debuff.Parried");
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Stun, "State.Debuff.Stun");
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Knockdown, "State.Debuff.Knockdown");
     UE_DEFINE_GAMEPLAY_TAG(State_Debuff_Burn, "State.Debuff.Burn");
@@ -88,6 +96,13 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Event_Montage_ComboWindow_Open, "Event.Montage.ComboWindow.Open");
     UE_DEFINE_GAMEPLAY_TAG(Event_Montage_ComboWindow_Close, "Event.Montage.ComboWindow.Close");
     UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Hit, "Event.Combat.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Reaction_Hit, "Event.Combat.Reaction.Hit");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Reaction_HitBreak, "Event.Combat.Reaction.HitBreak");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Reaction_Parried, "Event.Combat.Reaction.Parried");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Reaction_Stun, "Event.Combat.Reaction.Stun");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Reaction_KnockDown, "Event.Combat.Reaction.KnockDown");
+	UE_DEFINE_GAMEPLAY_TAG(Event_Combat_Reaction_Death, "Event.Combat.Reaction.Death");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_StunDuration, "Data.SetByCaller.StunDuration");
 
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Physical, "Data.Damage.Physical");
     UE_DEFINE_GAMEPLAY_TAG(Data_Damage_Fire, "Data.Damage.Fire");

@@ -3,7 +3,7 @@
 
 #include "AI/AICharacter_1.h"
 #include "AbilitySystemGlobals.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
@@ -33,7 +33,6 @@ AAICharacter_1::AAICharacter_1()
 	AttackRuntimeComp = CreateDefaultSubobject<UEscapeAttackRuntimeComponent>(TEXT("AttackRuntimeComp"));
 	AbilityAttributeSet = CreateDefaultSubobject<UEscapeAttributeSet>(TEXT("AbilityAttributeSet"));
 	PostureRecoveryComp = CreateDefaultSubobject<UCombatPostureRecoveryComponent>(TEXT("PostureRecoveryComp"));
-	StateMachineComp = CreateDefaultSubobject<UStateMachineComponent>(TEXT("StateMachineComp"));
 	ActionRequestComp = CreateDefaultSubobject<UActionRequestComponent>(TEXT("ActionRequestComp"));
 	CombatWindowComp = CreateDefaultSubobject<UCombatWindowComponent>(TEXT("CombatWindowComp"));
 	CombatArbiterComp = CreateDefaultSubobject<UCombatActionArbiterComponent>(TEXT("CombatArbiterComp"));
@@ -74,6 +73,7 @@ void AAICharacter_1::BeginPlay()
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
+		AbilitySystemComponent->SetReactionProfile(ReactionProfile);
 		GrantStartupAbilities();
 	}
 	if (AbilityAttributeSet)
@@ -238,9 +238,9 @@ void AAICharacter_1::RequestDamageReaction_Implementation(
 		}
 	}
 
-	if (StateMachineComp)
+	if (AbilitySystemComponent)
 	{
-		StateMachineComp->RequestDamageReaction(DamageContext, DamageResult);
+		AbilitySystemComponent->DispatchDamageReaction(DamageContext, DamageResult);
 	}
 }
 
@@ -254,7 +254,8 @@ void AAICharacter_1::HandleDeath()
 
 	if (AbilitySystemComponent)
 	{
-		AbilitySystemComponent->AddLooseGameplayTag(EscapeGameplayTags::Action_State_Dead);
+		// 统一经 GAS 被动死亡能力施加 Infinite UEscapeDeadEffect，避免重复写入散装 Action.State.Dead。
+		AbilitySystemComponent->RequestDeathReaction(false);
 	}
 
 	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())

@@ -13,10 +13,10 @@
 class UAbilitySystemComponent;
 class UGameplayAbility;
 class UCombatPostureRecoveryComponent;
+class UCombatReactionProfileDataAsset;
 class UActionRequestComponent;
 class UCombatWindowComponent;
 class UCombatActionArbiterComponent;
-class UStateMachineComponent;
 class UEscapeAbilitySystemComponent;
 class UEscapeAttackRuntimeComponent;
 class UEscapeAttributeSet;
@@ -115,9 +115,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|FSM", meta = (DisplayName = "动作仲裁状态机组件"))
 	TObjectPtr<UCombatActionArbiterComponent> CombatArbiterComp;
 
-	/** 接收敌人完整受击结果的通用状态与动画请求入口。 */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "状态机组件"))
-	TObjectPtr<UStateMachineComponent> StateMachineComp;
+	/** 敌人受击/破势/弹反后摇/倒地/死亡配置数据资产（替代已退役的旧 StateMachineComp）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击与控制反应配置"))
+	TObjectPtr<UCombatReactionProfileDataAsset> ReactionProfile = nullptr;
 
 	/** 敌人生成时默认授予的 Ability，例如 Boss 的 BossAttack。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|GAS", meta = (DisplayName = "初始授予能力"))

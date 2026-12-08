@@ -3,7 +3,6 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemInterface.h"
 #include "Animation/AnimMontage.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/Abilities/EscapeStanceAbility.h"
@@ -91,10 +90,10 @@ bool UEscapePowerAttackAbility::CanActivateAbility(
 	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
 	{
 		// 只读失败时的现场，不重复运行蓝图或消耗检查。
-		const UStateMachineComponent* StateMachine = AvatarActor ? AvatarActor->FindComponentByClass<UStateMachineComponent>() : nullptr;
+		const UCombatActionArbiterComponent* Arbiter = AvatarActor ? AvatarActor->FindComponentByClass<UCombatActionArbiterComponent>() : nullptr;
 		const FGameplayAbilitySpec* Spec = AbilitySystem ? AbilitySystem->FindAbilitySpecFromHandle(Handle) : nullptr;
-		const FString Reason = FString::Printf(TEXT("基类门禁未通过：状态=%s，权限允许=%d，ASC有效=%d，Spec有效=%d，GAS输入抑制=%d，输入ID阻止=%d，ASC拥有标签=[%s]，ASC阻止能力标签=[%s]，失败标签=[%s]"),
-			StateMachine ? *UEnum::GetValueAsString(StateMachine->GetCurrentState()) : TEXT("None"),
+		const FString Reason = FString::Printf(TEXT("基类门禁未通过：主态=%s，权限允许=%d，ASC有效=%d，Spec有效=%d，GAS输入抑制=%d，输入ID阻止=%d，ASC拥有标签=[%s]，ASC阻止能力标签=[%s]，失败标签=[%s]"),
+			Arbiter ? *UEnum::GetValueAsString(Arbiter->GetMasterState()) : TEXT("None"),
 			AvatarActor && ShouldActivateAbility(AvatarActor->GetLocalRole()), AbilitySystem != nullptr, Spec != nullptr,
 			AbilitySystem && AbilitySystem->GetUserAbilityActivationInhibited(),
 			Spec && AbilitySystem->IsAbilityInputBlocked(Spec->InputID),

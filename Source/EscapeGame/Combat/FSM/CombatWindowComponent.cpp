@@ -171,6 +171,15 @@ void UCombatWindowComponent::PulseWindow(
 	{
 		DispatchTagWindowOpened(NewEntry.WindowTag);
 	}
+	else if (NewEntry.WindowTag == EscapeGameplayTags::Window_Combat_DodgeIFrame ||
+			 NewEntry.WindowTag == EscapeGameplayTags::Window_Combat_Parry)
+	{
+		// Dodge->Roll 升级等跨蒙太奇重叠窗口场景下，新激活的能力仍需收到窗口开启通知，防止漏授无敌帧/弹反窗。
+		if (UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC())
+		{
+			ASC->BeginCombatWindow(NewEntry.WindowTag);
+		}
+	}
 	// 实例层：每个独立 (MontageInstanceId, ChannelName) 新增条目均须派发，确保跨动画或同动画多部位重叠时不漏发 Begin。
 	DispatchInstanceWindowOpened(NewEntry);
 }

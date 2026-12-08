@@ -1,14 +1,23 @@
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
+#include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/GAS/Abilities/EscapeDeathAbility.h"
 #include "Combat/GAS/Abilities/EscapeExecutionAbility.h"
 #include "Combat/GAS/Abilities/EscapeBuffAbility.h"
 #include "Combat/GAS/Abilities/EscapeDrinkPotionAbility.h"
-
+#include "Combat/GAS/Abilities/EscapeHitReactAbility.h"
+#include "Combat/GAS/Abilities/EscapeKnockDownAbility.h"
+#include "Combat/GAS/Abilities/EscapeStunAbility.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeGameplayEffectTypes.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/GAS/Abilities/EscapeParryAbility.h"
 #include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Combat/Debug/CombatDebugSubsystem.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/Items/ItemAction_Boosting.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -93,6 +102,13 @@ void UEscapeAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 	{
 		World->GetTimerManager().ClearTimer(PowerAttackReadyTimerHandle);
 	}
+	if (DeathDeferredTagDelegateHandle.IsValid())
+	{
+		RegisterGameplayTagEvent(EscapeGameplayTags::State_Lock_DeathDeferred, EGameplayTagEventType::NewOrRemoved)
+			.Remove(DeathDeferredTagDelegateHandle);
+		DeathDeferredTagDelegateHandle.Reset();
+	}
+	ClearAllHardControlMoveLocks();
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -654,4 +670,599 @@ void UEscapeAbilitySystemComponent::InitializeAbilityActorInfo(AActor* InOwnerAc
 	}
 
 	InitAbilityActorInfo(InOwnerActor, InAvatarActor);
+	EnsurePassiveReactionAbilitiesGranted();
+}
+
+void UEscapeAbilitySystemComponent::EnsurePassiveReactionAbilitiesGranted()
+{
+	if (!DeathDeferredTagDelegateHandle.IsValid())
+	{
+		DeathDeferredTagDelegateHandle = RegisterGameplayTagEvent(
+			EscapeGameplayTags::State_Lock_DeathDeferred,
+			EGameplayTagEventType::NewOrRemoved).AddUObject(
+				this, &UEscapeAbilitySystemComponent::HandleDeathDeferredTagChanged);
+	}
+
+	if (bPassiveReactionAbilitiesGranted)
+	{
+		return;
+	}
+
+	AActor* ResolvedOwner = GetOwner();
+	if (!ResolvedOwner || !ResolvedOwner->HasAuthority())
+	{
+		return;
+	}
+
+	const TSubclassOf<UGameplayAbility> PassiveClasses[] = {
+		UEscapeHitReactAbility::StaticClass(),
+		UEscapeStunAbility::StaticClass(),
+		UEscapeKnockDownAbility::StaticClass(),
+		UEscapeDeathAbility::StaticClass()
+	};
+
+	for (const TSubclassOf<UGameplayAbility>& AbilityClass : PassiveClasses)
+	{
+		if (AbilityClass && !FindAbilitySpecFromClass(AbilityClass))
+		{
+			GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, ResolvedOwner));
+		}
+	}
+
+	bPassiveReactionAbilitiesGranted = true;
+}
+
+void UEscapeAbilitySystemComponent::HandleDeathDeferredTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount == 0 && bDeathPending && !bDeathApplied)
+	{
+		RequestDeathReaction(true);
+	}
+}
+
+void UEscapeAbilitySystemComponent::AcquireHardControlMoveLock(FName Reason)
+{
+	if (Reason.IsNone())
+	{
+		return;
+	}
+
+	const bool bWasEmpty = HardControlMoveLockReasons.IsEmpty();
+	HardControlMoveLockReasons.Add(Reason);
+	if (!bWasEmpty)
+	{
+		return;
+	}
+
+	ACharacter* OwnerChar = Cast<ACharacter>(GetAvatarActor());
+	AController* Controller = OwnerChar ? OwnerChar->GetController() : nullptr;
+	if (!Controller)
+	{
+		return;
+	}
+
+	HardControlMoveLockController = Controller;
+	Controller->SetIgnoreMoveInput(true);
+}
+
+void UEscapeAbilitySystemComponent::ReleaseHardControlMoveLock(FName Reason)
+{
+	if (Reason.IsNone() || HardControlMoveLockReasons.Remove(Reason) == 0)
+	{
+		return;
+	}
+
+	if (!HardControlMoveLockReasons.IsEmpty())
+	{
+		return;
+	}
+
+	if (AController* Controller = HardControlMoveLockController.Get())
+	{
+		Controller->SetIgnoreMoveInput(false);
+	}
+	HardControlMoveLockController.Reset();
+}
+
+void UEscapeAbilitySystemComponent::ClearAllHardControlMoveLocks()
+{
+	if (!HardControlMoveLockReasons.IsEmpty())
+	{
+		if (AController* Controller = HardControlMoveLockController.Get())
+		{
+			Controller->SetIgnoreMoveInput(false);
+		}
+	}
+	HardControlMoveLockReasons.Reset();
+	HardControlMoveLockController.Reset();
+}
+
+void UEscapeAbilitySystemComponent::CancelPassiveHitReactAbility()
+{
+	FGameplayTagContainer Tags;
+	Tags.AddTag(EscapeGameplayTags::Ability_Reaction_HitReact);
+	CancelAbilities(&Tags);
+}
+
+void UEscapeAbilitySystemComponent::CancelPassiveReactionAbilities()
+{
+	FGameplayTagContainer Tags;
+	Tags.AddTag(EscapeGameplayTags::Ability_Reaction_HitReact);
+	Tags.AddTag(EscapeGameplayTags::Ability_Reaction_Stun);
+	Tags.AddTag(EscapeGameplayTags::Ability_Reaction_KnockDown);
+	CancelAbilities(&Tags);
+}
+
+bool UEscapeAbilitySystemComponent::ApplyStunReaction(float Duration, bool bNotifyArbiter)
+{
+	if (!FMath::IsFinite(Duration) || Duration <= 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("GAS 眩晕申请被拒绝：Duration 必须为有限正数，Duration=%.2f。"), Duration);
+		return false;
+	}
+	if (bDeathApplied || HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead))
+	{
+		return false;
+	}
+	if (HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+		HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun))
+	{
+		return false;
+	}
+
+	EnsurePassiveReactionAbilitiesGranted();
+
+	AActor* ResolvedAvatar = GetAvatarActor() ? GetAvatarActor() : GetOwner();
+	if (bNotifyArbiter && ResolvedAvatar)
+	{
+		if (UCombatActionArbiterComponent* Arbiter = ResolvedAvatar->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			if (!Arbiter->EnterPassiveReactionState(EDamageReactionType::Stun, FGameplayTag::EmptyTag, nullptr, 0.f, false))
+			{
+				return false;
+			}
+		}
+	}
+
+	UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+	Payload->Selection.ReactionType = EDamageReactionType::Stun;
+	Payload->StunDuration = Duration;
+
+	FGameplayEventData EventData;
+	EventData.EventTag = EscapeGameplayTags::Event_Combat_Reaction_Stun;
+	EventData.Target = ResolvedAvatar;
+	EventData.EventMagnitude = Duration;
+	EventData.OptionalObject = Payload;
+
+	return HandleGameplayEvent(EventData.EventTag, &EventData) > 0;
+}
+
+void UEscapeAbilitySystemComponent::RequestDeathReaction(bool bNotifyArbiter)
+{
+	if (bDeathApplied)
+	{
+		return;
+	}
+
+	if (HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred))
+	{
+		bDeathPending = true;
+		bPendingKnockDownDeathContext = bPendingKnockDownDeathContext ||
+			HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown);
+		if (bNotifyArbiter)
+		{
+			if (AActor* ResolvedAvatar = GetAvatarActor() ? GetAvatarActor() : GetOwner())
+			{
+				if (UCombatActionArbiterComponent* Arbiter = ResolvedAvatar->FindComponentByClass<UCombatActionArbiterComponent>())
+				{
+					Arbiter->RequestDeferredDeath();
+				}
+			}
+		}
+		return;
+	}
+
+	EnsurePassiveReactionAbilitiesGranted();
+	bDeathPending = false;
+	bPendingKnockDownDeathContext = bPendingKnockDownDeathContext ||
+		HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown);
+
+	AActor* ResolvedAvatar = GetAvatarActor() ? GetAvatarActor() : GetOwner();
+	if (bNotifyArbiter && ResolvedAvatar)
+	{
+		if (UCombatActionArbiterComponent* Arbiter = ResolvedAvatar->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->EnterPassiveReactionState(EDamageReactionType::Death, FGameplayTag::EmptyTag, nullptr, 1.f, false);
+		}
+	}
+
+	UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+	Payload->Selection.ReactionType = EDamageReactionType::Death;
+	Payload->bWasKnockedDownAtDeath = bPendingKnockDownDeathContext;
+
+	FGameplayEventData EventData;
+	EventData.EventTag = EscapeGameplayTags::Event_Combat_Reaction_Death;
+	EventData.Target = ResolvedAvatar;
+	EventData.OptionalObject = Payload;
+	HandleGameplayEvent(EventData.EventTag, &EventData);
+}
+
+bool UEscapeAbilitySystemComponent::TriggerPassiveReactionAbilityFromArbiter(
+	EDamageReactionType ReactionType,
+	float OptionalStunDuration)
+{
+	EnsurePassiveReactionAbilitiesGranted();
+	AActor* ResolvedAvatar = GetAvatarActor() ? GetAvatarActor() : GetOwner();
+
+	switch (ReactionType)
+	{
+	case EDamageReactionType::Death:
+		RequestDeathReaction(false);
+		return bDeathApplied;
+
+	case EDamageReactionType::KnockDown:
+	{
+		if (HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown))
+		{
+			return true;
+		}
+		UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+		Payload->Selection.ReactionType = EDamageReactionType::KnockDown;
+		FGameplayEventData EventData;
+		EventData.EventTag = EscapeGameplayTags::Event_Combat_Reaction_KnockDown;
+		EventData.Target = ResolvedAvatar;
+		EventData.OptionalObject = Payload;
+		return HandleGameplayEvent(EventData.EventTag, &EventData) > 0;
+	}
+
+	case EDamageReactionType::Stun:
+		return ApplyStunReaction(OptionalStunDuration > 0.f ? OptionalStunDuration : 1.0f, false);
+
+	case EDamageReactionType::HitBreak:
+	case EDamageReactionType::Block:
+	case EDamageReactionType::Hit:
+	{
+		if ((ReactionType == EDamageReactionType::HitBreak || ReactionType == EDamageReactionType::Block) &&
+			HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact))
+		{
+			CancelPassiveHitReactAbility();
+		}
+		UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+		Payload->Selection.ReactionType = ReactionType;
+		FGameplayEventData EventData;
+		EventData.EventTag = (ReactionType == EDamageReactionType::HitBreak)
+			? EscapeGameplayTags::Event_Combat_Reaction_HitBreak
+			: ((ReactionType == EDamageReactionType::Block)
+				? EscapeGameplayTags::Event_Combat_Reaction_Parried
+				: EscapeGameplayTags::Event_Combat_Reaction_Hit);
+		EventData.Target = ResolvedAvatar;
+		EventData.OptionalObject = Payload;
+		return HandleGameplayEvent(EventData.EventTag, &EventData) > 0;
+	}
+
+	default:
+		return false;
+	}
+}
+
+void UEscapeAbilitySystemComponent::DispatchDamageReaction(
+	const FCombatDamageContext& DamageContext,
+	const FCombatDamageResult& DamageResult)
+{
+	EnsurePassiveReactionAbilitiesGranted();
+
+	const UCombatReactionProfileDataAsset* Profile = GetReactionProfile();
+	FDamageReactionSelection Selection;
+	Selection.HitSize = DamageContext.HitSize;
+
+	const bool bIsParry = DamageContext.ActionTag == EscapeGameplayTags::Ability_Combat_Parry;
+	if (bIsParry && !DamageResult.bPostureDamageApplied && (!Profile || !Profile->BlockHitBreakMontage))
+	{
+		// 未装配被弹反后摇的角色继续沿用原规则，不为零架势伤害额外启动普通受击。
+		return;
+	}
+
+	AActor* ResolvedAvatar = GetAvatarActor() ? GetAvatarActor() : GetOwner();
+	const UEscapeAttributeSet* Attributes = GetSet<UEscapeAttributeSet>();
+	const float CurrentPosture = Attributes ? Attributes->GetPosture() : -1.f;
+	const float PreviousPosture = (CurrentPosture >= 0.f)
+		? (CurrentPosture + DamageResult.ActualPostureDamage)
+		: -1.f;
+
+	UCombatPostureRecoveryComponent* PostureRecovery = ResolvedAvatar
+		? ResolvedAvatar->FindComponentByClass<UCombatPostureRecoveryComponent>()
+		: nullptr;
+	if (PostureRecovery && Profile)
+	{
+		PostureRecovery->EnsurePostureThresholdDelegateBound(Profile, PreviousPosture);
+	}
+
+	Selection.Direction = UCombatReactionProfileDataAsset::ComputeHitDirection(ResolvedAvatar, DamageContext);
+
+	const bool bPostureEnabled = Profile && Profile->bPostureReactionEnabled;
+	if (bPostureEnabled && !Attributes)
+	{
+		UE_LOG(LogTemp, Error, TEXT("受击规则配置错误：%s 启用了架势反应，但没有可读取的 EscapeAttributeSet。"),
+			*GetNameSafe(ResolvedAvatar));
+	}
+	if (bPostureEnabled && Attributes && PostureRecovery &&
+		Profile->HitBreakThreshold > 0.f && CurrentPosture > Profile->HitBreakThreshold)
+	{
+		PostureRecovery->ClearHitBreakTriggered();
+	}
+
+	UCombatActionArbiterComponent* Arbiter = ResolvedAvatar
+		? ResolvedAvatar->FindComponentByClass<UCombatActionArbiterComponent>()
+		: nullptr;
+	const float PostureRatio = (Attributes && Attributes->GetMaxPosture() > 0.f)
+		? (DamageResult.ActualPostureDamage / Attributes->GetMaxPosture())
+		: 0.f;
+
+	// 全部运行态均从唯一真相源 GAS Tags 读取，彻底消除 ECharacterState 与 Arbiter 的双写分叉。
+	const bool bIsDead = bDeathApplied || HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead);
+	const bool bIsKnockedDown = HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown);
+	const bool bHasStandaloneStun = HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun);
+	const bool bHasBlockReaction =
+		HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+		HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Blocking);
+	const bool bHasHitBreakReaction = HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak);
+	const bool bHasNormalHitReact = HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact);
+
+	// 查询当前是否正在播放空中大型受击链（若被 HitBreak 打断需记录续播意图）。
+	const UEscapeHitReactAbility* ActiveHitReactAbility = nullptr;
+	if (const FGameplayAbilitySpec* HitReactSpec = FindAbilitySpecFromClass(UEscapeHitReactAbility::StaticClass());
+		HitReactSpec && HitReactSpec->IsActive())
+	{
+		ActiveHitReactAbility = Cast<UEscapeHitReactAbility>(HitReactSpec->GetPrimaryInstance());
+	}
+	const bool bAirLargeHitActive = ActiveHitReactAbility && ActiveHitReactAbility->IsAirLargeHitActive();
+
+	bool bResumeAirLargeHitAfterHitBreak = false;
+
+	if (DamageResult.bKilled || (Attributes && Attributes->GetHealth() <= 0.f) || bIsDead)
+	{
+		if (HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_DeathDeferred))
+		{
+			bDeathPending = true;
+			bPendingKnockDownDeathContext = bPendingKnockDownDeathContext || bIsKnockedDown;
+			if (Arbiter)
+			{
+				Arbiter->RequestDeferredDeath();
+			}
+			return;
+		}
+
+		const bool bWasKnockedDown = bIsKnockedDown || bPendingKnockDownDeathContext;
+		Selection.ReactionType = EDamageReactionType::Death;
+		if (Profile)
+		{
+			Selection.ReactionMontage = bWasKnockedDown
+				? Profile->ResolveKnockDownDeathMontage(Selection.Direction)
+				: Profile->ResolveStandingDeathMontage(Selection.HitSize);
+		}
+
+		if (Arbiter)
+		{
+			Arbiter->EnterPassiveReactionState(
+				EDamageReactionType::Death, DamageContext.ActionTag, DamageContext.InstigatorActor, PostureRatio, false);
+		}
+
+		if (!bDeathApplied)
+		{
+			UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+			Payload->DamageContext = DamageContext;
+			Payload->DamageResult = DamageResult;
+			Payload->Selection = Selection;
+			Payload->bWasKnockedDownAtDeath = bWasKnockedDown;
+
+			FGameplayEventData EventData;
+			EventData.EventTag = EscapeGameplayTags::Event_Combat_Reaction_Death;
+			EventData.Instigator = DamageContext.InstigatorActor;
+			EventData.Target = ResolvedAvatar;
+			EventData.OptionalObject = Payload;
+			HandleGameplayEvent(EventData.EventTag, &EventData);
+		}
+		else if (Selection.ReactionMontage && !bDeathMontagePlayed)
+		{
+			// 若 OnDeathRequested 已在同帧先完成物理停机，此处按致死受击方向/倒地上下文补播一次死亡蒙太奇。
+			bDeathMontagePlayed = true;
+			if (ACharacter* OwnerCharacter = Cast<ACharacter>(ResolvedAvatar))
+			{
+				OwnerCharacter->PlayAnimMontage(Selection.ReactionMontage);
+			}
+		}
+
+		bPendingKnockDownDeathContext = false;
+	}
+	else if (bIsKnockedDown)
+	{
+		Selection.ReactionType = EDamageReactionType::KnockDown;
+		Selection.bShouldStartReaction = false;
+	}
+	else if (bPostureEnabled && Attributes && DamageResult.bPostureDamageApplied &&
+		PreviousPosture > 0.f && CurrentPosture <= 0.f &&
+		(!PostureRecovery || PostureRecovery->IsKnockDownArmed()))
+	{
+		if (!Arbiter || Arbiter->EnterPassiveReactionState(
+			EDamageReactionType::KnockDown, DamageContext.ActionTag, DamageContext.InstigatorActor, PostureRatio, false))
+		{
+			if (PostureRecovery)
+			{
+				PostureRecovery->DisarmKnockDown();
+			}
+			Selection.ReactionType = EDamageReactionType::KnockDown;
+
+			UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+			Payload->DamageContext = DamageContext;
+			Payload->DamageResult = DamageResult;
+			Payload->Selection = Selection;
+
+			FGameplayEventData EventData;
+			EventData.EventTag = EscapeGameplayTags::Event_Combat_Reaction_KnockDown;
+			EventData.Instigator = DamageContext.InstigatorActor;
+			EventData.Target = ResolvedAvatar;
+			EventData.OptionalObject = Payload;
+			HandleGameplayEvent(EventData.EventTag, &EventData);
+		}
+		else
+		{
+			Selection.bShouldStartReaction = false;
+		}
+	}
+	else if (bHasStandaloneStun)
+	{
+		Selection.ReactionType = EDamageReactionType::Stun;
+		Selection.bShouldStartReaction = false;
+	}
+	else if (bHasBlockReaction)
+	{
+		Selection.ReactionType = EDamageReactionType::Block;
+		Selection.bShouldStartReaction = false;
+	}
+	else if (bIsParry && Profile && Profile->BlockHitBreakMontage)
+	{
+		Selection.ReactionType = EDamageReactionType::Block;
+		Selection.ReactionMontage = Profile->BlockHitBreakMontage;
+	}
+	else if (bHasHitBreakReaction)
+	{
+		Selection.ReactionType = EDamageReactionType::HitBreak;
+		Selection.bShouldStartReaction = false;
+	}
+	else if (bPostureEnabled && DamageResult.bPostureDamageApplied && Attributes)
+	{
+		if (Profile->HitBreakThreshold <= 0.f)
+		{
+			UE_LOG(LogTemp, Error, TEXT("受击规则配置错误：%s 启用了架势反应，但 HitBreakThreshold 未配置为正数。"),
+				*GetNameSafe(ResolvedAvatar));
+		}
+		else if (CurrentPosture < Profile->HitBreakThreshold && PreviousPosture >= Profile->HitBreakThreshold &&
+			(!PostureRecovery || !PostureRecovery->IsHitBreakTriggered()))
+		{
+			Selection.ReactionType = EDamageReactionType::HitBreak;
+			Selection.ReactionMontage = Profile->HitBreakMontage;
+			if (PostureRecovery)
+			{
+				PostureRecovery->MarkHitBreakTriggered();
+			}
+		}
+	}
+	else if (bHasNormalHitReact)
+	{
+		Selection.ReactionType = EDamageReactionType::Hit;
+		Selection.bShouldStartReaction = false;
+	}
+
+	if (bHasNormalHitReact && Selection.ReactionType == EDamageReactionType::Hit)
+	{
+		Selection.bShouldStartReaction = false;
+	}
+
+	if (Selection.ReactionType == EDamageReactionType::Hit)
+	{
+		const ACharacter* OwnerCharacter = Cast<ACharacter>(ResolvedAvatar);
+		const UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+		Selection.bAirborneLargeHit = Selection.HitSize == ECombatHitSize::Large && Movement &&
+			Movement->IsFalling() && Profile && Profile->HasValidAirLargeHitChain();
+		if (Profile)
+		{
+			Selection.ReactionMontage = Selection.bAirborneLargeHit
+				? Profile->AirLargeHitToAirMontage.Get()
+				: Profile->ResolveDirectionalHitMontage(Selection.HitSize, Selection.Direction);
+		}
+	}
+
+	if (bAirLargeHitActive && Selection.ReactionType == EDamageReactionType::Hit)
+	{
+		Selection.bShouldStartReaction = false;
+	}
+	if (bAirLargeHitActive && Selection.ReactionType == EDamageReactionType::HitBreak)
+	{
+		const ACharacter* OwnerCharacter = Cast<ACharacter>(ResolvedAvatar);
+		const UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
+		bResumeAirLargeHitAfterHitBreak = Movement && Movement->IsFalling();
+	}
+
+	if (Selection.bShouldStartReaction &&
+		(Selection.ReactionType == EDamageReactionType::Hit ||
+		 Selection.ReactionType == EDamageReactionType::HitBreak ||
+		 Selection.ReactionType == EDamageReactionType::Block))
+	{
+		if (Arbiter && !Arbiter->EnterPassiveReactionState(
+			Selection.ReactionType, DamageContext.ActionTag, DamageContext.InstigatorActor, PostureRatio, false))
+		{
+			// 持 SuperArmor/HyperArmor/Boss 常驻基础韧性或处于处决锁定时，分流至叠加反应并保留当前动作。
+			Selection.bShouldStartReaction = false;
+		}
+		else
+		{
+			// 破势或被弹反抢占常规 HitReact 时，先干净取消旧受击能力，再启动更高优先级硬直。
+			if (bHasNormalHitReact &&
+				(Selection.ReactionType == EDamageReactionType::HitBreak ||
+				 Selection.ReactionType == EDamageReactionType::Block))
+			{
+				CancelPassiveHitReactAbility();
+			}
+
+			UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
+			Payload->DamageContext = DamageContext;
+			Payload->DamageResult = DamageResult;
+			Payload->Selection = Selection;
+			Payload->bResumeAirLargeHitAfterHitBreak = bResumeAirLargeHitAfterHitBreak;
+
+			FGameplayEventData EventData;
+			EventData.EventTag = (Selection.ReactionType == EDamageReactionType::HitBreak)
+				? EscapeGameplayTags::Event_Combat_Reaction_HitBreak
+				: ((Selection.ReactionType == EDamageReactionType::Block)
+					? EscapeGameplayTags::Event_Combat_Reaction_Parried
+					: EscapeGameplayTags::Event_Combat_Reaction_Hit);
+			EventData.Instigator = DamageContext.InstigatorActor;
+			EventData.Target = ResolvedAvatar;
+			EventData.OptionalObject = Payload;
+			HandleGameplayEvent(EventData.EventTag, &EventData);
+		}
+	}
+
+	OnDamageReactionRequested.Broadcast(DamageContext, DamageResult);
+	OnDamageReactionSelected.Broadcast(DamageContext, DamageResult, Selection);
+}
+
+void UEscapeAbilitySystemComponent::ResetPassiveReactionsForRespawn()
+{
+	if (ActiveDeathEffectHandle.IsValid())
+	{
+		RemoveActiveGameplayEffect(ActiveDeathEffectHandle);
+		ActiveDeathEffectHandle.Invalidate();
+	}
+	// 兜底清除可能残留的死亡 GE 与散装 Action.State.Dead 标签。
+	FGameplayTagContainer DeadTags;
+	DeadTags.AddTag(EscapeGameplayTags::Action_State_Dead);
+	RemoveActiveEffectsWithGrantedTags(DeadTags);
+	SetLooseGameplayTagCount(EscapeGameplayTags::Action_State_Dead, 0);
+
+	FGameplayTagContainer AllReactionTags;
+	AllReactionTags.AddTag(EscapeGameplayTags::Ability_Reaction);
+	CancelAbilities(&AllReactionTags);
+
+	bDeathApplied = false;
+	bDeathMontagePlayed = false;
+	bDeathPending = false;
+	bPendingKnockDownDeathContext = false;
+	ClearAllHardControlMoveLocks();
+
+	if (AActor* ResolvedAvatar = GetAvatarActor() ? GetAvatarActor() : GetOwner())
+	{
+		if (UCombatPostureRecoveryComponent* PostureRecovery = ResolvedAvatar->FindComponentByClass<UCombatPostureRecoveryComponent>())
+		{
+			PostureRecovery->ResetReactionThresholds();
+		}
+		if (ACharacter* OwnerCharacter = Cast<ACharacter>(ResolvedAvatar))
+		{
+			if (UCharacterMovementComponent* CharMoveComp = OwnerCharacter->GetCharacterMovement();
+				CharMoveComp && CharMoveComp->MovementMode == MOVE_None)
+			{
+				CharMoveComp->SetMovementMode(MOVE_Walking);
+			}
+		}
+	}
 }

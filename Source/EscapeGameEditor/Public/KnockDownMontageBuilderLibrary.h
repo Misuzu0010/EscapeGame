@@ -50,7 +50,7 @@ public:
 
 	/**
 	 * 一键创建/更新尤诺整合倒地蒙太奇 `/Game/ThirdPerson/AnimationAsset/Montages/Knock_Down/AM_KnockDown`，
-	 * 并自动装配至 `/Game/ThirdPerson/Blueprints/BP_Yuno` 的 `StateMachineComp->KnockDownMontage`、编译并落盘保存。
+	 * 并自动装配至 `/Game/ThirdPerson/Blueprints/BP_Yuno` 绑定的 `ReactionProfile`（`DA_Reaction_Yuno->KnockDownMontage`）并落盘保存。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "EscapeGame|Animation|Editor")
 	static bool BuildAndWireYunoKnockDownMontage(bool bSaveAssets = true);

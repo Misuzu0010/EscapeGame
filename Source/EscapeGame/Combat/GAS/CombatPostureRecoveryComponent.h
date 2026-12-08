@@ -4,7 +4,9 @@
 #include "Components/ActorComponent.h"
 #include "CombatPostureRecoveryComponent.generated.h"
 
+class UCombatReactionProfileDataAsset;
 class UEscapeAbilitySystemComponent;
+struct FOnAttributeChangeData;
 
 /**
  * GAS Posture 延迟恢复组件。
@@ -40,8 +42,28 @@ public:
 	/** 查询已有暂停状态，避免处决结束时解除其他来源的暂停。 */
 	bool IsRecoveryPaused() const { return bRecoveryPaused || PauseReasons.Num() > 0; }
 
+	// ==========================================
+	// 破势与倒地架势滞回状态机（取代旧 StateMachineComponent 滞回追踪）
+	// ==========================================
+
+	/** 确保已订阅 ASC 的 Posture 属性变更委托；首次绑定支持传入受击前架势覆盖值，避免懒绑定误初始化。 */
+	void EnsurePostureThresholdDelegateBound(const UCombatReactionProfileDataAsset* Profile, float InitialPostureOverride = -1.f);
+	/** 查询当前轮次 HitBreak 是否已触发过（须严格高于 HitBreakThreshold 后才重臂）。 */
+	bool IsHitBreakTriggered() const { return bHitBreakTriggered; }
+	/** 标记当前轮次 HitBreak 已触发。 */
+	void MarkHitBreakTriggered() { bHitBreakTriggered = true; }
+	/** 清除 HitBreak 触发标记（用于架势严格高于阈值时的显式同步）。 */
+	void ClearHitBreakTriggered() { bHitBreakTriggered = false; }
+	/** 查询当前是否拥有倒地资格（须严格高于 KnockDownRearmThreshold 后才重臂）。 */
+	bool IsKnockDownArmed() const { return bKnockDownArmed; }
+	/** 消耗当前轮次倒地资格。 */
+	void DisarmKnockDown() { bKnockDownArmed = false; }
+	/** 复活/重置时恢复默认滞回状态并清除暂停原因。 */
+	void ResetReactionThresholds();
+
 protected:
-	/** 组件退出世界时清理恢复延迟和周期恢复计时器。 */
+	virtual void BeginPlay() override;
+	/** 组件退出世界时清理恢复延迟、周期恢复计时器及架势属性委托。 */
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
@@ -56,8 +78,21 @@ private:
 	/** 执行一次架势恢复步进，并在死亡、回满或不可恢复时立即停表。 */
 	void RecoverPosture();
 
+	/** 监听 GAS Posture 变更，严格按 > Threshold 规则重臂 HitBreak 与 KnockDown。 */
+	void HandlePostureAttributeChanged(const FOnAttributeChangeData& ChangeData);
+	/** 安全解绑 Posture 属性变更委托。 */
+	void UnbindPostureThresholdDelegate();
+
 	/** 缓存的宿主项目 ASC 弱引用。 */
 	TWeakObjectPtr<UEscapeAbilitySystemComponent> CachedASC;
+
+	/** 当前轮次 HitBreak 是否已触发（架势严格高于 HitBreakThreshold 后重置为 false）。 */
+	bool bHitBreakTriggered = false;
+	/** 当前是否已装备倒地资格（架势归零消耗后，须严格高于 KnockDownRearmThreshold 才重置为 true）。 */
+	bool bKnockDownArmed = true;
+	/** 已绑定架势属性委托的 ASC 弱引用与句柄。 */
+	TWeakObjectPtr<UEscapeAbilitySystemComponent> BoundThresholdASC;
+	FDelegateHandle PostureThresholdDelegateHandle;
 
 	/** 是否暂停架势恢复；新受击创建的计时器也遵守该状态。 */
 	bool bRecoveryPaused = false;

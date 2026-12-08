@@ -38,39 +38,6 @@ namespace
 	constexpr uint32 AirborneLatchMask =
 		NeutralActionMask & ~CombatFSMHelpers::ToActionMask(ECombatActionRequest::Jump);
 
-	/** 将仲裁器主态映射回旧 StateMachineComponent 枚举以保持 UI/AnimBP 兼容。 */
-	ECharacterState ToLegacyCharacterState(EMasterCombatState MasterState)
-	{
-		switch (MasterState)
-		{
-		case EMasterCombatState::Moving:
-		case EMasterCombatState::Crouching:
-		case EMasterCombatState::Jumping:
-			return ECharacterState::Moving;
-		case EMasterCombatState::Sprinting:
-			return ECharacterState::Sprinting;
-		case EMasterCombatState::Stance:
-		case EMasterCombatState::Attacking:
-		case EMasterCombatState::Dodging:
-		case EMasterCombatState::Parrying:
-		case EMasterCombatState::UsingItem:
-		case EMasterCombatState::Execution:
-			return ECharacterState::Attacking;
-		case EMasterCombatState::HitReact:
-			return ECharacterState::HitReact;
-		case EMasterCombatState::KnockDown:
-			return ECharacterState::KnockDown;
-		case EMasterCombatState::Stunned:
-			return ECharacterState::Stunned;
-		case EMasterCombatState::Dead:
-			return ECharacterState::Dead;
-		case EMasterCombatState::Interacting:
-		case EMasterCombatState::Idle:
-		default:
-			return ECharacterState::Idle;
-		}
-	}
-
 	/** 对 ASC 精准对齐某个唯一状态 Tag（保证出现次数至多为 1，防止 LooseTag 计数泄漏）。 */
 	void SetUniqueLooseTag(UEscapeAbilitySystemComponent* ASC, const FGameplayTag& Tag, bool bShouldHave)
 	{
@@ -153,10 +120,6 @@ void UCombatActionArbiterComponent::EnsureComponentsCached()
 			SetUniqueLooseTag(ASC, CombatFSMHelpers::MasterCombatStateToTag(CurrentMasterState), true);
 			bMasterTagInitialized = true;
 		}
-		if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
-		{
-			StateMachine->SyncMirrorStateFromArbiter(ToLegacyCharacterState(CurrentMasterState));
-		}
 	}
 }
 
@@ -197,7 +160,6 @@ void UCombatActionArbiterComponent::CacheOwnerComponents()
 	CachedASC = Owner->FindComponentByClass<UEscapeAbilitySystemComponent>();
 	CachedActionRequestComp = Owner->FindComponentByClass<UActionRequestComponent>();
 	CachedWindowComp = Owner->FindComponentByClass<UCombatWindowComponent>();
-	CachedStateMachineComp = Owner->FindComponentByClass<UStateMachineComponent>();
 	CachedSprintComp = Owner->FindComponentByClass<USprintComponent>();
 	CachedAttackRuntimeComp = Owner->FindComponentByClass<UEscapeAttackRuntimeComponent>();
 	CachedTargetingComp = Owner->FindComponentByClass<UCombatTargetingComponent>();
@@ -533,21 +495,15 @@ void UCombatActionArbiterComponent::ResetForRespawn()
 		SetUniqueLooseTag(ASC, CombatFSMHelpers::MasterCombatStateToTag(OldState), false);
 		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Master_Dead, false);
 		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Master_Idle, true);
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::Action_State_Dead, false);
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Debuff_Stun, false);
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Debuff_Knockdown, false);
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Status_Blocking, false);
 		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Lock_DeathDeferred, false);
 		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Lock_PhaseTransition, false);
 		bMasterTagInitialized = true;
+		// 统一由 GAS 清理 GE_Dead、被动反应能力、移动输入锁、MOVE_Walking 与架势阈值重臂。
+		ASC->ResetPassiveReactionsForRespawn();
 	}
 
 	CurrentMasterState = EMasterCombatState::Idle;
 	SetComponentTickEnabled(true);
-	if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
-	{
-		StateMachine->ResetForRespawn();
-	}
 	EnsureStandingFromCrouch();
 	if (OldState != EMasterCombatState::Idle)
 	{
@@ -760,9 +716,9 @@ bool UCombatActionArbiterComponent::EvaluatePassiveTransitions(float DeltaTime)
 		CancelActiveCombatActionsForPreemption(true);
 		ComboContext.ResetAll();
 		SetMasterState(EMasterCombatState::Dead);
-		if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
+		if (ASC)
 		{
-			StateMachine->ApplyDeath();
+			ASC->RequestDeathReaction(false);
 		}
 		OnPassivePreempted.Broadcast(EDamageReactionType::Death, ComboContext.LastIncomingAttackTag);
 		return true;
@@ -1009,7 +965,7 @@ void UCombatActionArbiterComponent::SyncNeutralLocomotionState()
 	SetMasterState(bHasMovement ? EMasterCombatState::Moving : EMasterCombatState::Idle);
 }
 
-void UCombatActionArbiterComponent::SetMasterState(EMasterCombatState NewState, bool bSyncMirrorState)
+void UCombatActionArbiterComponent::SetMasterState(EMasterCombatState NewState)
 {
 	const EMasterCombatState OldState = CurrentMasterState;
 	UEscapeAbilitySystemComponent* ASC = CachedASC.Get();
@@ -1027,11 +983,6 @@ void UCombatActionArbiterComponent::SetMasterState(EMasterCombatState NewState, 
 		}
 		SetUniqueLooseTag(ASC, CombatFSMHelpers::MasterCombatStateToTag(NewState), true);
 		bMasterTagInitialized = true;
-
-		// 由 Arbiter 唯一维护硬控和死亡核心状态标签，不再悬空或遗漏。
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Debuff_Stun, NewState == EMasterCombatState::Stunned);
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Debuff_Knockdown, NewState == EMasterCombatState::KnockDown);
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::Action_State_Dead, NewState == EMasterCombatState::Dead);
 	}
 
 	CurrentMasterState = NewState;
@@ -1049,14 +1000,6 @@ void UCombatActionArbiterComponent::SetMasterState(EMasterCombatState NewState, 
 		if (!ComboContext.bKeepComboAcrossState)
 		{
 			ComboContext.ResetAttackCombo();
-		}
-	}
-
-	if (bSyncMirrorState)
-	{
-		if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
-		{
-			StateMachine->SyncMirrorStateFromArbiter(ToLegacyCharacterState(NewState));
 		}
 	}
 
@@ -1158,7 +1101,7 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 	const FGameplayTag& IncomingAttackTag,
 	AActor* InstigatorActor,
 	float PostureDamageRatio,
-	bool bSyncMirrorState)
+	bool bTriggerPassiveAbility)
 {
 	EnsureComponentsCached();
 	UEscapeAbilitySystemComponent* ASC = CachedASC.Get();
@@ -1244,22 +1187,13 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 	EnsureStandingFromCrouch();
 	CancelActiveCombatActionsForPreemption(true);
 
-	if (ASC)
+	SetMasterState(NewPassiveState);
+	if (bTriggerPassiveAbility && ASC)
 	{
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Status_Blocking, ReactionType == EDamageReactionType::Block);
+		// 当由外部/单元测试直接调用 EnterPassiveReactionState 时，统一经 GAS 被动能力授予对应 Debuff/Dead 标签。
+		ASC->TriggerPassiveReactionAbilityFromArbiter(ReactionType);
 	}
-	SetMasterState(NewPassiveState, bSyncMirrorState);
-	if (NewPassiveState == EMasterCombatState::Dead)
-	{
-		if (bSyncMirrorState)
-		{
-			if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
-			{
-				StateMachine->ApplyDeath();
-			}
-		}
-	}
-	else
+	if (NewPassiveState != EMasterCombatState::Dead)
 	{
 		EnterCombatMode();
 	}
@@ -1292,13 +1226,9 @@ bool UCombatActionArbiterComponent::EnterExecutionVictimState(AActor* Instigator
 	ComboContext.ResetAttackCombo();
 	EnsureStandingFromCrouch();
 	CancelActiveCombatActionsForPreemption(true);
-	if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
-	{
-		StateMachine->CancelActivePassiveReactions();
-	}
 	if (ASC)
 	{
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Status_Blocking, false);
+		ASC->CancelPassiveReactionAbilities();
 	}
 	SetMasterState(EMasterCombatState::Execution);
 	EnterCombatMode();
@@ -1314,12 +1244,29 @@ void UCombatActionArbiterComponent::ExitPassiveReactionState(EMasterCombatState 
 		return;
 	}
 
+	// 若由外部/测试直接提前调用退出，同步取消尚未自然结束的 GAS 被动能力以对称剥离 Debuff 标签与移动锁。
 	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
 	{
-		SetUniqueLooseTag(ASC, EscapeGameplayTags::State_Status_Blocking, false);
+		FGameplayTagContainer LeavingAbilityTags;
+		if (ExpectedLeavingState == EMasterCombatState::HitReact)
+		{
+			LeavingAbilityTags.AddTag(EscapeGameplayTags::Ability_Reaction_HitReact);
+		}
+		else if (ExpectedLeavingState == EMasterCombatState::Stunned)
+		{
+			LeavingAbilityTags.AddTag(EscapeGameplayTags::Ability_Reaction_Stun);
+			LeavingAbilityTags.AddTag(EscapeGameplayTags::Ability_Reaction_HitReact);
+		}
+		else if (ExpectedLeavingState == EMasterCombatState::KnockDown)
+		{
+			LeavingAbilityTags.AddTag(EscapeGameplayTags::Ability_Reaction_KnockDown);
+		}
+		if (!LeavingAbilityTags.IsEmpty())
+		{
+			ASC->CancelAbilities(&LeavingAbilityTags);
+		}
 	}
-	// 先通过权威 SetMasterState 退回 Idle（对称清理 State.Master.* 与 Stun/Knockdown 标签），
-	// 再跑一次 Passive 栈以立刻结算处决结束后的延迟死亡（或回归真实地面/空中运动态）。
+	// 退回 Idle 后再跑一次 Passive 栈以立刻结算处决结束后的延迟死亡（或回归真实地面/空中运动态）。
 	SetMasterState(EMasterCombatState::Idle);
 	if (!EvaluatePassiveTransitions(0.f))
 	{
@@ -1649,12 +1596,12 @@ bool UCombatActionArbiterComponent::TryExecuteDodgeOrRollRequest(bool bForceRoll
 			bNeedsCancel);
 	}
 
-	// 仅在闪避/翻滚真正激活成功后才清理受击硬直计时与受击蒙太奇，避免缺精失败导致受击永久卡死。
+	// 仅在闪避/翻滚真正激活成功后才经 GAS 取消受击硬直能力，自动清理受击标签/计时器/移动输入锁。
 	if (bActivated && bWasHitReact)
 	{
-		if (UStateMachineComponent* StateMachine = CachedStateMachineComp.Get())
+		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
 		{
-			StateMachine->ClearHitReaction();
+			ASC->CancelPassiveHitReactAbility();
 		}
 	}
 	return bActivated;

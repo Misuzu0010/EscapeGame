@@ -50,7 +50,7 @@
 #include "Abilities/GameplayAbilityTypes.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 
 UMeshComponent* AEscapeGameCharacter::GetEquippedWeaponMesh() const
 {
@@ -101,8 +101,6 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	// 第一人称功能已废弃；仅保留空指针槽位维持蓝图序列化兼容。
 	FirstPersonCameraComponent = nullptr;
 	bIsFirstPerson = false;
-	// 创建状态机组件
-	StateMachineComp = CreateDefaultSubobject<UStateMachineComponent>(TEXT("StateMachineComp"));
 	// 创建冲刺组件
 	SprintComp = CreateDefaultSubobject<USprintComponent>(TEXT("SprintComp"));
 	// 战斗数值、技能与状态统一由项目 ASC/AttributeSet 提供。
@@ -240,6 +238,7 @@ void AEscapeGameCharacter::InitializeGASActorInfo()
 	{
 		AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
 	}
+	AbilitySystemComponent->SetReactionProfile(ReactionProfile);
 
 	GrantConfiguredAbilities();
 	if (EquipmentComp)
@@ -263,9 +262,11 @@ void AEscapeGameCharacter::BeginPlay()
 
 	// 本地 BeginPlay 保留为非服务器实例的 ActorInfo 兼容路径。
 	InitializeGASActorInfo();
-	if (StateMachineComp)
+	if (AbilitySystemComponent)
 	{
-		StateMachineComp->OnStateChanged.AddUniqueDynamic(this, &ThisClass::HandleInputStateChanged);
+		AbilitySystemComponent->RegisterGameplayTagEvent(
+			EscapeGameplayTags::Action_State_Dead,
+			EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::HandleDeadTagChanged);
 	}
 	if (AbilityAttributeSet)
 	{
@@ -282,10 +283,6 @@ void AEscapeGameCharacter::BeginPlay()
 	}
 
 	// 基础组件初始化状态诊断，避免运行时刷屏级 Warning。
-	if (!StateMachineComp)
-	{
-		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 StateMachineComp：Character=%s。"), *GetNameSafe(this));
-	}
 	if (!SprintComp)
 	{
 		UE_LOG(LogEscapeGame, Error, TEXT("EscapeGameCharacter 缺少 SprintComp：Character=%s。"), *GetNameSafe(this));
@@ -329,24 +326,18 @@ void AEscapeGameCharacter::Move(const FInputActionValue& Value)
 	{
 		ClearCameraRelativeMoveDirection();
 	}
-	if (StateMachineComp)
+	const bool bBlockedByHardControl =
+		(CombatArbiterComp && CombatArbiterComp->IsHardControlledOrDead()) ||
+		(AbilitySystemComponent &&
+		 (AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
+		  AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+		  AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+		  AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+		  AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+		  AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact)));
+	if (bBlockedByHardControl)
 	{
-		const ECharacterState CurrentState = StateMachineComp->GetCurrentState();
-		if (CurrentState == ECharacterState::Dead || CurrentState == ECharacterState::Stunned ||
-			CurrentState == ECharacterState::HitReact || CurrentState == ECharacterState::KnockDown)
-		{
-			return;
-		}
-	}
-
-	if (!MovementVector.IsNearlyZero() && !CombatArbiterComp && StateMachineComp)
-	{
-		ECharacterState CurrentState = StateMachineComp->GetCurrentState();
-		// 无仲裁器时的旧兼容路径：仅在 Idle 时切为 Moving
-		if (CurrentState == ECharacterState::Idle)
-		{
-			StateMachineComp->SetState(ECharacterState::Moving);
-		}
+		return;
 	}
 	if (ActionRequestComp)
 	{
@@ -619,18 +610,17 @@ UAnimMontage* AEscapeGameCharacter::GetDrinkPotionMontage(bool bIsMoving, bool b
 FCombatDamageResult AEscapeGameCharacter::ApplyDamage_Implementation(const FCombatDamageContext& DamageContext)
 {
 	FCombatDamageResult result;
-	if (!AbilitySystemComponent || !AbilityAttributeSet || !StateMachineComp)
+	if (!AbilitySystemComponent || !AbilityAttributeSet)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("受击失败：GAS AttributeSet=%s, AbilitySystemComponent=%s, StateMachineComp=%s。"),
+		UE_LOG(LogTemp, Warning, TEXT("受击失败：GAS AttributeSet=%s, AbilitySystemComponent=%s。"),
 			*GetNameSafe(AbilityAttributeSet),
-			*GetNameSafe(AbilitySystemComponent),
-			*GetNameSafe(StateMachineComp));
+			*GetNameSafe(AbilitySystemComponent));
 		return result;
 	}
 
-	const bool bIsAlreadyDead = CombatArbiterComp
-		? (CombatArbiterComp->GetMasterState() == EMasterCombatState::Dead)
-		: (StateMachineComp->GetCurrentState() == ECharacterState::Dead);
+	const bool bIsAlreadyDead =
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
+		(CombatArbiterComp && CombatArbiterComp->GetMasterState() == EMasterCombatState::Dead);
 	if (bIsAlreadyDead)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("受击被忽略：角色已经死亡，Instigator=%s, DamageMultiplier=%.2f。"),
@@ -717,9 +707,9 @@ void AEscapeGameCharacter::RequestDamageReaction_Implementation(
 			MoveComp->AddImpulse(DamageContext.HitImpulse, true);
 		}
 	}
-	if (StateMachineComp)
+	if (AbilitySystemComponent)
 	{
-		StateMachineComp->RequestDamageReaction(DamageContext, DamageResult);
+		AbilitySystemComponent->DispatchDamageReaction(DamageContext, DamageResult);
 	}
 }
 
@@ -735,9 +725,9 @@ void AEscapeGameCharacter::HandleDeathRequested()
 		CombatArbiterComp->RequestDeferredDeath();
 		return;
 	}
-	if (StateMachineComp)
+	if (AbilitySystemComponent)
 	{
-		StateMachineComp->ApplyDeath();
+		AbilitySystemComponent->RequestDeathReaction(false);
 	}
 }
 
@@ -782,9 +772,9 @@ void AEscapeGameCharacter::ResetForRespawn()
 	{
 		CombatArbiterComp->ResetForRespawn();
 	}
-	else if (StateMachineComp)
+	else if (AbilitySystemComponent)
 	{
-		StateMachineComp->ResetForRespawn();
+		AbilitySystemComponent->ResetPassiveReactionsForRespawn();
 	}
 	RefreshWeaponAttachmentForCombatMode();
 }
