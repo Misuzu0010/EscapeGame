@@ -1217,10 +1217,11 @@ bool UCombatActionArbiterComponent::EnterPassiveReactionState(
 		}
 	}
 
-	// 4. 霸体 / 韧性保护下承受常规受击：不打断当前主动能力，分流至叠加受击反馈。
-	if (ReactionType == EDamageReactionType::Hit && ASC &&
-		(ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_SuperArmor) ||
-		 ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_HyperArmor)))
+	// 4. 霸体 / 韧性保护（或 Boss 常驻基础韧性）下承受常规受击：不打断当前主动能力或 AI 选招，分流至叠加受击反馈。
+	if (ReactionType == EDamageReactionType::Hit &&
+		(bRouteNormalHitToAdditiveReaction ||
+		 (ASC && (ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_SuperArmor) ||
+				  ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_HyperArmor)))))
 	{
 		++AdditiveReactionCount;
 		OnAdditiveHitReactionRequested.Broadcast(IncomingAttackTag, InstigatorActor, PostureDamageRatio);

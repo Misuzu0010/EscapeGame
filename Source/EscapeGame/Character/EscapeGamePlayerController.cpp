@@ -17,6 +17,7 @@
 #include "UI/CharacterAttributesMenuWidget.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Combat/Debug/CombatPlayerDebugWidget.h"
+#include "UI/RuntimePropertyTunerWidget.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Dialogue/DialogueParticipantComponent.h"
 #include "Interaction/InteractComponent.h"
@@ -27,6 +28,7 @@ namespace EscapeUIZOrder
 	constexpr int32 GameplayMenu = 20;
 	constexpr int32 Dialogue = 30;
 	constexpr int32 DebugHUD = 100;
+	constexpr int32 PropertyTuner = 110;
 }
 
 void AEscapeGamePlayerController::BeginPlay()
@@ -107,6 +109,13 @@ void AEscapeGamePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReas
 	{
 		CombatDebugHUDInstance->RemoveFromParent();
 		CombatDebugHUDInstance = nullptr;
+	}
+	if (PropertyTunerInstance)
+	{
+		PropertyTunerInstance->OnCloseRequested.Unbind();
+		PropertyTunerInstance->OnInputLockToggled.Unbind();
+		PropertyTunerInstance->RemoveFromParent();
+		PropertyTunerInstance = nullptr;
 	}
 	if (InventoryMenuInstance)
 	{
@@ -200,6 +209,15 @@ void AEscapeGamePlayerController::EnsureHUDForPawn(APawn* NewPawn)
 	HUDWidgetInstance->InitializeGASWidget(CharacterPawn->GetAbilityAttributeSet(), CharacterPawn->InventoryComp);
 	HUDWidgetInstance->BindInteractComponent(CharacterPawn->InteractComp);
 	HUDWidgetInstance->BindHotbarCharacter(CharacterPawn);
+
+	const bool bAnyModalOpen =
+		(DialogueWidgetInstance && DialogueWidgetInstance->IsInViewport())
+		|| (CharacterAttributesMenuInstance && CharacterAttributesMenuInstance->IsInViewport())
+		|| (QuestJournalWidgetInstance && QuestJournalWidgetInstance->IsQuestJournalVisible())
+		|| (InventoryMenuInstance && InventoryMenuInstance->IsInViewport());
+	HUDWidgetInstance->SetVisibility(bAnyModalOpen
+		? ESlateVisibility::Collapsed
+		: ESlateVisibility::SelfHitTestInvisible);
 }
 
 void AEscapeGamePlayerController::HandleCombatLockPawnChanged(APawn* PreviousPawn, APawn* NewPawn)
@@ -266,6 +284,10 @@ void AEscapeGamePlayerController::HandleCombatLockPawnChanged(APawn* PreviousPaw
 				CloseCharacterAttributesMenu(true);
 			}
 		}
+		if (PropertyTunerInstance && PropertyTunerInstance->IsTunerOpen())
+		{
+			PropertyTunerInstance->RefreshAllTargets();
+		}
 	}
 }
 
@@ -291,6 +313,38 @@ void AEscapeGamePlayerController::ToggleCombatDebugHUD()
 #endif
 }
 
+void AEscapeGamePlayerController::TogglePropertyTuner()
+{
+#if !UE_BUILD_SHIPPING
+	if (!IsLocalPlayerController())
+	{
+		return;
+	}
+	if (!PropertyTunerInstance)
+	{
+		PropertyTunerInstance = CreateWidget<URuntimePropertyTunerWidget>(this, URuntimePropertyTunerWidget::StaticClass());
+		if (!PropertyTunerInstance)
+		{
+			return;
+		}
+		PropertyTunerInstance->SetToggleKey(PropertyTunerToggleKey);
+		PropertyTunerInstance->OnCloseRequested.BindUObject(this, &AEscapeGamePlayerController::TogglePropertyTuner);
+		PropertyTunerInstance->OnInputLockToggled.BindUObject(this, &AEscapeGamePlayerController::RefreshGameplayInputMode);
+		PropertyTunerInstance->AddToPlayerScreen(EscapeUIZOrder::PropertyTuner);
+		RefreshGameplayInputMode();
+		return;
+	}
+
+	const bool bWillOpen = !PropertyTunerInstance->IsTunerOpen();
+	PropertyTunerInstance->SetVisibility(bWillOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (bWillOpen)
+	{
+		PropertyTunerInstance->RefreshAllTargets();
+	}
+	RefreshGameplayInputMode();
+#endif
+}
+
 void AEscapeGamePlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
@@ -298,6 +352,13 @@ void AEscapeGamePlayerController::SetupInputComponent()
 	// only add IMCs for local player controllers
 	if (IsLocalPlayerController())
 	{
+#if !UE_BUILD_SHIPPING
+		if (InputComponent && PropertyTunerToggleKey.IsValid())
+		{
+			FInputKeyBinding& Binding = InputComponent->BindKey(PropertyTunerToggleKey, IE_Pressed, this, &AEscapeGamePlayerController::TogglePropertyTuner);
+			Binding.bExecuteWhenPaused = true;
+		}
+#endif
 		// Add Input Mapping Contexts
 		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 		{
@@ -686,9 +747,14 @@ void AEscapeGamePlayerController::RefreshGameplayInputMode()
 		FocusWidget = InventoryMenuInstance;
 	}
 
+	const bool bTunerOpen = PropertyTunerInstance && PropertyTunerInstance->IsTunerOpen();
+	const bool bTunerLocksInput = bTunerOpen && PropertyTunerInstance->WantsLockGameplayInput();
+
 	// 非锁玩家移动对话（bLockPlayer=false）保持鼠标可选选项且拦截战斗出招，但不锁死移动输入，允许走远触发 LeaveRange。
-	const bool bShouldLockMoveAndLook = FocusWidget != nullptr
-		&& (!bDialogueActiveInViewport || !DialogueSubsystem || DialogueSubsystem->ActiveSession.bLockPlayer);
+	// 参数调优面板默认不锁移动与镜头，允许边操控角色/锁定边拖滑块；勾选「输入已锁」后才锁定底层输入。
+	const bool bShouldLockMoveAndLook =
+		(FocusWidget != nullptr && (!bDialogueActiveInViewport || !DialogueSubsystem || DialogueSubsystem->ActiveSession.bLockPlayer))
+		|| bTunerLocksInput;
 	bDialogueCursorActive = bDialogueActiveInViewport && !bShouldLockMoveAndLook;
 
 	if (bModalGameplayInput != bShouldLockMoveAndLook)
@@ -700,10 +766,21 @@ void AEscapeGamePlayerController::RefreshGameplayInputMode()
 		FlushPressedKeys();
 	}
 
-	if (FocusWidget)
+	if (HUDWidgetInstance)
+	{
+		HUDWidgetInstance->SetVisibility(FocusWidget != nullptr
+			? ESlateVisibility::Collapsed
+			: ESlateVisibility::SelfHitTestInvisible);
+	}
+
+	UUserWidget* EffectiveUIWidget = FocusWidget ? FocusWidget : (bTunerOpen ? PropertyTunerInstance.Get() : nullptr);
+	if (EffectiveUIWidget)
 	{
 		FInputModeGameAndUI InputMode;
-		InputMode.SetWidgetToFocus(FocusWidget->TakeWidget());
+		if (FocusWidget)
+		{
+			InputMode.SetWidgetToFocus(FocusWidget->TakeWidget());
+		}
 		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 		InputMode.SetHideCursorDuringCapture(false);
 		SetInputMode(InputMode);
@@ -712,7 +789,7 @@ void AEscapeGamePlayerController::RefreshGameplayInputMode()
 	{
 		SetInputMode(FInputModeGameOnly());
 	}
-	bShowMouseCursor = (FocusWidget != nullptr);
+	bShowMouseCursor = (EffectiveUIWidget != nullptr);
 }
 
 bool AEscapeGamePlayerController::CanOpenGameplayMenu() const

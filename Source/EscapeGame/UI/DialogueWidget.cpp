@@ -19,7 +19,9 @@
 #include "Dialogue/DialogueQuestSubsystem.h"
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
+#include "Inventory/UI/InventoryWidgetStyle.h"
 #include "UI/DialogueOptionWidget.h"
+#include "UI/EscapeUIStyleTokens.h"
 
 void UDialogueWidget::NativeOnInitialized()
 {
@@ -347,8 +349,15 @@ void UDialogueWidget::EnsureHistoryOverlayBuilt()
 	}
 
 	HistoryOverlayBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DialogueHistoryOverlay"));
-	HistoryOverlayBorder->SetBrush(FSlateColorBrush(FLinearColor(0.015f, 0.025f, 0.055f, 0.94f)));
-	HistoryOverlayBorder->SetPadding(FMargin(28.0f, 22.0f));
+	if (UTexture2D* MainPanelTex = EscapeUIv2::LoadTexture(EscapeUIv2::Textures::PanelMain))
+	{
+		HistoryOverlayBorder->SetBrush(EscapeUIv2::MakeNineSliceBrush2x(MainPanelTex, 92.f, 92.f, 92.f, 92.f));
+	}
+	else
+	{
+		HistoryOverlayBorder->SetBrush(FSlateColorBrush(EscapeUIv2::MenuBackingDark(0.95f)));
+	}
+	HistoryOverlayBorder->SetPadding(FMargin(32.0f, 26.0f));
 	if (UCanvasPanelSlot* OverlaySlot = RootCanvas->AddChildToCanvas(HistoryOverlayBorder))
 	{
 		OverlaySlot->SetPosition(FVector2D(460.0f, 140.0f));
@@ -365,9 +374,11 @@ void UDialogueWidget::EnsureHistoryOverlayBuilt()
 	UTextBlock* TitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("DialogueHistoryTitle"));
 	TitleText->SetText(FText::FromString(TEXT("对话记录")));
 	FSlateFontInfo TitleFont = TitleText->GetFont();
-	TitleFont.Size = 24;
+	TitleFont.Size = 22;
 	TitleText->SetFont(TitleFont);
-	TitleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.84f, 0.58f, 1.0f)));
+	TitleText->SetColorAndOpacity(FSlateColor(EscapeUIv2::TitleGold()));
+	TitleText->SetShadowOffset(FVector2D(1.0f, 1.0f));
+	TitleText->SetShadowColorAndOpacity(EscapeUIv2::TextShadow());
 	if (UHorizontalBoxSlot* TitleSlot = HeaderBox->AddChildToHorizontalBox(TitleText))
 	{
 		TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -375,16 +386,20 @@ void UDialogueWidget::EnsureHistoryOverlayBuilt()
 	}
 
 	HistoryCloseButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("DialogueHistoryCloseButton"));
+	HistoryCloseButton->SetStyle(EscapeUIv2::MakePrimaryButtonStyle());
 	UTextBlock* CloseLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("DialogueHistoryCloseText"));
 	CloseLabel->SetText(FText::FromString(TEXT("关闭 (Esc)")));
 	FSlateFontInfo CloseFont = CloseLabel->GetFont();
-	CloseFont.Size = 16;
+	CloseFont.Size = 15;
 	CloseLabel->SetFont(CloseFont);
+	CloseLabel->SetColorAndOpacity(FSlateColor(EscapeUIv2::TitleGold()));
+	CloseLabel->SetMargin(FMargin(14.0f, 6.0f));
 	HistoryCloseButton->SetContent(CloseLabel);
 	HistoryCloseButton->OnClicked.AddUniqueDynamic(this, &UDialogueWidget::HandleCloseHistoryClicked);
 	HeaderBox->AddChildToHorizontalBox(HistoryCloseButton);
 
 	HistoryScrollBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("DialogueHistoryScroll"));
+	InventoryWidgetStyle::ApplyScrollStyle(HistoryScrollBox);
 	if (UVerticalBoxSlot* ScrollSlot = RootBox->AddChildToVerticalBox(HistoryScrollBox))
 	{
 		ScrollSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -427,8 +442,8 @@ void UDialogueWidget::RefreshHistoryOverlay()
 		LineFont.Size = 18;
 		LineText->SetFont(LineFont);
 		LineText->SetColorAndOpacity(FSlateColor(Entry.bIsPlayerChoice
-			? FLinearColor(0.68f, 0.86f, 1.0f, 1.0f)
-			: FLinearColor(0.94f, 0.92f, 0.86f, 1.0f)));
+			? EscapeUIv2::LunarMistHighlight()
+			: EscapeUIv2::BodyIvory()));
 		LineText->SetText(FText::Format(
 			FText::FromString(TEXT("【{0}】{1}")),
 			Entry.SpeakerName,

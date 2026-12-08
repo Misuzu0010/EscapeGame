@@ -56,3 +56,4 @@
 - [2026-07-28-character-attributes-menu-design](UI/2026-07-28-character-attributes-menu-design.md)：角色属性面板（Character Attributes Menu）UI 设计
 - [2026-07-28-inventory-umg-builder-design](UI/2026-07-28-inventory-umg-builder-design.md)：全屏背包 UMG Builder 设计
 - [2026-08-03-wbp-native-parent-placeholders-design](UI/2026-08-03-wbp-native-parent-placeholders-design.md)：WBP 原生父类占位设计
+- [2026-11-30-astral-elden-ui-style-guide](UI/2026-11-30-astral-elden-ui-style-guide.md)：EscapeGame UI v2 美术与素材规范：《星月断章》

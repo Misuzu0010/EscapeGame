@@ -93,6 +93,10 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_MeleeDetection);
 	// 预留给处决对位与命中时机的动画窗口。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_Execution);
+	// 动画时间轴局部霸体窗口（供 Boss/重招在挥击核心帧期间开启霸体）。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combat_SuperArmor);
+	// Boss 招中动态派生决策窗口（对应法环 TAE JumpTable 连招派生点）。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_AI_ComboBranch);
 	// 玩家当前持有一次 PowerAttack 使用资格。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Combat_PowerAttackReady);
 
@@ -166,6 +170,14 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_HealthRecovery);
 	// GameplayEffect 的耐力消耗 SetByCaller 键。
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_StaminaCost);
+	// 装备常驻属性加成的 SetByCaller 键集合。
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_MaxHealth);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_MaxStamina);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_MaxPosture);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_AttackPower);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_Defense);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_CriticalChance);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_CriticalDamage);
 	// Boss 当前处于基础战斗阶段。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Boss_Phase_2);
 	// Boss 当前处于追加技能阶段。

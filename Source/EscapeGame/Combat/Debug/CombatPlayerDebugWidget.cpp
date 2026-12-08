@@ -131,11 +131,12 @@ void UCombatPlayerDebugWidget::RefreshDisplay()
 	}
 	if (StateMachine)
 	{
-		Display += FString::Printf(TEXT("镜像状态：%s\n架势反应：%s    破势阈值：%.1f\n破势蒙太奇：%s\n普通受击配置  %s\n大型受击配置  %s\n倒地配置  起始:%s 循环:%s 结束:%s\n"),
+		Display += FString::Printf(TEXT("镜像状态：%s\n架势反应：%s    破势阈值：%.1f\n破势蒙太奇：%s\n普通受击配置  %s\n大型受击配置  %s\n倒地配置  整合:%s  旧回退(起始:%s 循环:%s 结束:%s)\n"),
 			*StaticEnum<ECharacterState>()->GetDisplayNameTextByValue(static_cast<int64>(StateMachine->GetCurrentState())).ToString(),
 			StateMachine->bPostureReactionEnabled ? TEXT("启用") : TEXT("关闭"), StateMachine->HitBreakThreshold,
 			*GetNameSafe(StateMachine->HitBreakMontage.Get()), *DescribeHitMontages(StateMachine->NormalHitMontages),
 			*DescribeHitMontages(StateMachine->LargeHitMontages),
+			StateMachine->HasValidUnifiedKnockDownMontage() ? *GetNameSafe(StateMachine->KnockDownMontage.Get()) : TEXT("缺"),
 			StateMachine->KnockDownStartMontage ? TEXT("有") : TEXT("缺"),
 			StateMachine->KnockDownLoopMontage ? TEXT("有") : TEXT("缺"),
 			StateMachine->KnockDownEndMontage ? TEXT("有") : TEXT("缺"));

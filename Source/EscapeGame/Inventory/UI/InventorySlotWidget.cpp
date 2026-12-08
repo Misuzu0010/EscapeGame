@@ -1,16 +1,34 @@
 #include "Inventory/UI/InventorySlotWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Combat/WeaponDefinition.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/TextBlock.h"
+#include "Equipment/EquipmentDefinition.h"
 #include "Inventory/InventoryComponent.h"
 #include "Inventory/ItemDefinition.h"
 #include "Inventory/UI/InventoryDragDropOperation.h"
 #include "Inventory/UI/InventoryWidgetStyle.h"
 #include "Inventory/UI/ItemToolTipWidget.h"
+#include "UI/EscapeUIStyleTokens.h"
+
+namespace
+{
+	const TCHAR* ResolveSlotRarityTexturePath(EEquipmentRarity Rarity)
+	{
+		switch (Rarity)
+		{
+		case EEquipmentRarity::Uncommon:  return EscapeUIv2::Textures::RarityUncommon;
+		case EEquipmentRarity::Rare:      return EscapeUIv2::Textures::RarityRare;
+		case EEquipmentRarity::Epic:      return EscapeUIv2::Textures::RarityEpic;
+		case EEquipmentRarity::Legendary: return EscapeUIv2::Textures::RarityLegendary;
+		default:                          return EscapeUIv2::Textures::RarityCommon;
+		}
+	}
+}
 
 void UInventorySlotWidget::NativeOnInitialized()
 {
@@ -18,18 +36,23 @@ void UInventorySlotWidget::NativeOnInitialized()
 	if (SlotButton)
 	{
 		BaseStyle = SlotButton->GetStyle();
+		SelectedStyle = EscapeUIv2::MakeSlotButtonStyle(true);
+		bHasSelectedStyle = SelectedStyle.Normal.GetResourceObject() != nullptr;
 		// PreciseClick 让 Slate 的普通点击与达到阈值后的拖拽共存。
 		SlotButton->SetClickMethod(EButtonClickMethod::PreciseClick);
 		SlotButton->OnClicked.AddUniqueDynamic(this, &UInventorySlotWidget::OnSlotClicked);
 	}
-	if (UOverlay* Overlay = Cast<UOverlay>(GetWidgetFromName(TEXT("Overlay_InventorySlot"))))
+	if (!KeyBadgeText && !Image_MarkStar)
 	{
-		BadgeText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SlotBadgeText"));
-		InventoryWidgetStyle::ApplyTextStyle(BadgeText, 14);
-		UOverlaySlot* BadgeSlot = Overlay->AddChildToOverlay(BadgeText);
-		BadgeSlot->SetHorizontalAlignment(HAlign_Left);
-		BadgeSlot->SetVerticalAlignment(VAlign_Top);
-		BadgeSlot->SetPadding(FMargin(8.0f, 4.0f));
+		if (UOverlay* Overlay = Cast<UOverlay>(GetWidgetFromName(TEXT("Overlay_InventorySlot"))))
+		{
+			BadgeText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SlotBadgeText"));
+			InventoryWidgetStyle::ApplyTextStyle(BadgeText, 14);
+			UOverlaySlot* BadgeSlot = Overlay->AddChildToOverlay(BadgeText);
+			BadgeSlot->SetHorizontalAlignment(HAlign_Left);
+			BadgeSlot->SetVerticalAlignment(VAlign_Top);
+			BadgeSlot->SetPadding(FMargin(8.0f, 4.0f));
+		}
 	}
 }
 
@@ -91,6 +114,35 @@ void UInventorySlotWidget::SetItem(const FItemStack& NewItem)
 		CountText->SetText(FText::AsNumber(CurrentItem.Count));
 		CountText->SetVisibility(bOccupied && CurrentItem.Count > 1
 			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	}
+	if (Image_RarityFrame)
+	{
+		if (bOccupied)
+		{
+			EEquipmentRarity Rarity = EEquipmentRarity::Common;
+			if (const UEquipmentDefinition* EquipDef = Cast<UEquipmentDefinition>(CurrentItem.ItemData.ItemLogic))
+			{
+				Rarity = EquipDef->Rarity;
+			}
+			else if (const UWeaponDefinition* WeaponDef = Cast<UWeaponDefinition>(CurrentItem.ItemData.ItemLogic))
+			{
+				Rarity = WeaponDef->Rarity;
+			}
+			if (UTexture2D* RarityTex = EscapeUIv2::LoadTexture(ResolveSlotRarityTexturePath(Rarity)))
+			{
+				Image_RarityFrame->SetBrush(EscapeUIv2::MakeImageBrush2x(RarityTex));
+			}
+			Image_RarityFrame->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			Image_RarityFrame->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	if (Image_MarkStar)
+	{
+		Image_MarkStar->SetVisibility(bOccupied && CurrentItem.bMarked
+			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (!bOccupied)
 	{
@@ -159,16 +211,33 @@ void UInventorySlotWidget::RefreshAppearance()
 {
 	if (SlotButton)
 	{
-		FButtonStyle Style = BaseStyle;
-		if (bSelected || bDropTarget)
+		FButtonStyle Style = (bSelected && bHasSelectedStyle) ? SelectedStyle : BaseStyle;
+		if (bDropTarget)
 		{
-			const FLinearColor Tint = bDropTarget ? FLinearColor(0.50f, 1.0f, 0.80f) : FLinearColor(1.3f, 1.05f, 0.5f);
-			Style.Normal.TintColor = FSlateColor(Tint);
-			Style.Hovered.TintColor = FSlateColor(Tint);
+			const FLinearColor DropTint = EscapeUIv2::LunarMistHighlight();
+			Style.Normal.TintColor = FSlateColor(DropTint);
+			Style.Hovered.TintColor = FSlateColor(DropTint);
+		}
+		else if (bSelected && !bHasSelectedStyle)
+		{
+			const FLinearColor SelTint = EscapeUIv2::TitleGold();
+			Style.Normal.TintColor = FSlateColor(SelTint);
+			Style.Hovered.TintColor = FSlateColor(SelTint);
 		}
 		SlotButton->SetStyle(Style);
 	}
 	SetRenderOpacity(bDragging ? 0.4f : 1.0f);
+	if (KeyBadgeContainer)
+	{
+		KeyBadgeContainer->SetVisibility(ShortcutNumber > 0
+			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (KeyBadgeText)
+	{
+		KeyBadgeText->SetText(ShortcutNumber > 0 ? FText::AsNumber(ShortcutNumber) : FText::GetEmpty());
+		KeyBadgeText->SetVisibility(ShortcutNumber > 0
+			? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
 	if (BadgeText)
 	{
 		const FString Shortcut = ShortcutNumber > 0 ? FString::FromInt(ShortcutNumber) : FString();

@@ -7,7 +7,9 @@
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CombatCameraFeedbackComponent.h"
+#include "Camera/EscapeSpringArmComponent.h"
 #include "Combat/WeaponDefinition.h"
+#include "Equipment/EquipmentComponent.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
@@ -61,6 +63,11 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	AirAttackAbilityClass = UEscapeAirAttackAbility::StaticClass();
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	if (USkeletalMeshComponent* CharMesh = GetMesh())
+	{
+		CharMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
 
 	// Don't rotate when the controller rotates. Let that just affect the camera.
 	bUseControllerRotationPitch = false;
@@ -80,8 +87,8 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	GetCharacterMovement()->BrakingDecelerationWalking = 2000.f;
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 
-	// Create a camera boom (pulls in towards the player if there is a collision)
-	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	// Create a camera boom (环境专属防穿墙，忽略所有 Pawn/敌人，离墙平滑恢复)
+	CameraBoom = CreateDefaultSubobject<UEscapeSpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
 	CameraBoom->TargetArmLength = 400.0f;
 	CameraBoom->bUsePawnControlRotation = true;
@@ -111,8 +118,9 @@ AEscapeGameCharacter::AEscapeGameCharacter()
 	StanceAbilityClass = UEscapeStanceAbility::StaticClass();
 	BuffAbilityClass = UEscapeBuffAbility::StaticClass();
 	DrinkPotionAbilityClass = UEscapeDrinkPotionAbility::StaticClass();
-	// 创建背包组件
+	// 创建背包与装备组件
 	InventoryComp = CreateDefaultSubobject<UInventoryComponent>(TEXT("InventoryComp"));
+	EquipmentComp = CreateDefaultSubobject<UEquipmentComponent>(TEXT("EquipmentComp"));
 
 	InteractComp = CreateDefaultSubobject<UInteractComponent>(TEXT("InteractComp"));
 	CombatTargetingComp = CreateDefaultSubobject<UCombatTargetingComponent>(TEXT("CombatTargetingComp"));
@@ -234,6 +242,10 @@ void AEscapeGameCharacter::InitializeGASActorInfo()
 	}
 
 	GrantConfiguredAbilities();
+	if (EquipmentComp)
+	{
+		EquipmentComp->ReapplyAllGASModifiers();
+	}
 }
 
 void AEscapeGameCharacter::BeginPlay()
@@ -836,6 +848,10 @@ bool AEscapeGameCharacter::EquipWeapon(UWeaponDefinition* WeaponDef)
 	}
 
 	CurrentWeaponDefinition = WeaponDef;
+	if (EquipmentComp)
+	{
+		EquipmentComp->SyncMainWeaponFromCharacter(WeaponDef);
+	}
 	return true;
 }
 
@@ -848,4 +864,8 @@ void AEscapeGameCharacter::UnequipWeapon()
 	}
 	CurrentWeaponDefinition = nullptr;
 	FEscapeWeaponAttachmentHelper::ClearWeaponAndSheathMeshes(EquippedWeaponMesh, EquippedSheathMesh);
+	if (EquipmentComp)
+	{
+		EquipmentComp->SyncMainWeaponFromCharacter(nullptr);
+	}
 }

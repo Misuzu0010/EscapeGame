@@ -2,8 +2,17 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AI/AICharacter_1.h"
+#include "Camera/CombatCameraFeedbackComponent.h"
+#include "Camera/CombatCameraFeedbackProfile.h"
+#include "Camera/EscapeSpringArmComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Character/EscapeGameCharacter.h"
+#include "Character/EscapeGamePlayerController.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Dialogue/DialogueDefinition.h"
 #include "Dialogue/DialogueParticipantComponent.h"
@@ -16,6 +25,7 @@
 #include "Inventory/ItemDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "UI/CharacterAttributesMenuWidget.h"
+#include "UI/RuntimePropertyTunerModel.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FEscapeUIPostureAndCombatPowerTest,
@@ -314,6 +324,315 @@ bool FEscapeUIQuestUntrackAndEnrichmentTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("ClearTrackedQuest succeeds when tracked"), Sub->ClearTrackedQuest());
 	TestFalse(TEXT("TrackedGameplayTag cleared"), Sub->GetTrackedQuestID().IsValid());
 	TestFalse(TEXT("Second ClearTrackedQuest is idempotent false"), Sub->ClearTrackedQuest());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeUIRuntimePropertyTunerTest,
+	"EscapeGame.UI.RuntimePropertyTunerReflection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FEscapeUIRuntimePropertyTunerTest::RunTest(const FString& Parameters)
+{
+	FRuntimePropertyTunerModel Model;
+
+	// 1. 测试引擎组件 USpringArmComponent 反射扫描、Float/Bool/Vector 读写与还原
+	USpringArmComponent* Boom = NewObject<USpringArmComponent>(GetTransientPackage());
+	Boom->TargetArmLength = 400.f;
+	Boom->SocketOffset = FVector(0.f, 0.f, 20.f);
+	Boom->bEnableCameraLag = false;
+
+	const FRuntimeTunerTargetEntry BoomTarget = Model.MakeSingleObjectTarget(Boom, TEXT("玩家与组件"), TEXT("组件"));
+	const TArray<FRuntimeTunerPropertyEntry> BoomProps = Model.CollectProperties(BoomTarget, false);
+
+	const FRuntimeTunerPropertyEntry* ArmProp = BoomProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("TargetArmLength");
+	});
+	const FRuntimeTunerPropertyEntry* OffsetProp = BoomProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("SocketOffset");
+	});
+	const FRuntimeTunerPropertyEntry* LagProp = BoomProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("bEnableCameraLag");
+	});
+
+	TestNotNull(TEXT("SpringArm TargetArmLength discovered"), ArmProp);
+	TestNotNull(TEXT("SpringArm SocketOffset discovered"), OffsetProp);
+	TestNotNull(TEXT("SpringArm bEnableCameraLag discovered"), LagProp);
+	if (!ArmProp || !OffsetProp || !LagProp)
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("Write TargetArmLength=520"), Model.TryWriteFloat(*ArmProp, 520.0));
+	TestEqual(TEXT("Boom->TargetArmLength updated"), Boom->TargetArmLength, 520.f);
+	TestTrue(TEXT("TargetArmLength marked modified"), Model.IsModified(ArmProp->UniqueKey));
+
+	TestTrue(TEXT("Write SocketOffset=(10,35,60)"), Model.TryWriteVector(*OffsetProp, FVector(10.0, 35.0, 60.0)));
+	TestEqual(TEXT("Boom->SocketOffset updated"), Boom->SocketOffset, FVector(10.0, 35.0, 60.0));
+
+	TestTrue(TEXT("Write bEnableCameraLag=true"), Model.TryWriteBool(*LagProp, true));
+	TestTrue(TEXT("Boom->bEnableCameraLag updated"), Boom->bEnableCameraLag);
+	TestEqual(TEXT("3 properties modified"), Model.GetModifiedCount(), 3);
+
+	// 2. 测试嵌套 USTRUCT（DA_CombatCameraFeedback -> HeavyHit.Scale / HeavyHit.Priority）自动递归展开与 Clamp
+	UCombatCameraFeedbackProfile* Profile = NewObject<UCombatCameraFeedbackProfile>(GetTransientPackage());
+	Profile->HeavyHit.Scale = 1.0f;
+	Profile->HeavyHit.Priority = 1;
+	const FRuntimeTunerTargetEntry ProfileTarget = Model.MakeSingleObjectTarget(Profile, TEXT("关联配置资产"), TEXT("DA"));
+	const TArray<FRuntimeTunerPropertyEntry> ProfileProps = Model.CollectProperties(ProfileTarget, false);
+
+	const FRuntimeTunerPropertyEntry* HeavyScaleProp = ProfileProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("HeavyHit.Scale");
+	});
+	const FRuntimeTunerPropertyEntry* HeavyPrioProp = ProfileProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("HeavyHit.Priority");
+	});
+	TestNotNull(TEXT("Nested struct HeavyHit.Scale discovered"), HeavyScaleProp);
+	TestNotNull(TEXT("Nested struct HeavyHit.Priority discovered"), HeavyPrioProp);
+	if (!HeavyScaleProp || !HeavyPrioProp)
+	{
+		return false;
+	}
+
+	TestTrue(TEXT("Write negative HeavyHit.Scale clamps at 0"), Model.TryWriteFloat(*HeavyScaleProp, -3.5));
+	TestEqual(TEXT("HeavyHit.Scale clamped to 0.0"), Profile->HeavyHit.Scale, 0.0f);
+	TestTrue(TEXT("Write HeavyHit.Priority=5"), Model.TryWriteInt(*HeavyPrioProp, 5));
+	TestEqual(TEXT("HeavyHit.Priority updated to 5"), Profile->HeavyHit.Priority, 5);
+
+	// 3. 测试 Name 读写（敌人锁定挂点）与关键词过滤
+	AAICharacter_1* DummyEnemy = NewObject<AAICharacter_1>(GetTransientPackage());
+	DummyEnemy->CombatLockPointSocket = NAME_None;
+	const FRuntimeTunerTargetEntry EnemyTarget = Model.MakeSingleObjectTarget(DummyEnemy, TEXT("敌人"), TEXT("敌"));
+	const TArray<FRuntimeTunerPropertyEntry> EnemyProps = Model.CollectProperties(EnemyTarget, false);
+	const FRuntimeTunerPropertyEntry* SocketProp = EnemyProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("CombatLockPointSocket");
+	});
+	TestNotNull(TEXT("Enemy CombatLockPointSocket discovered"), SocketProp);
+	if (SocketProp)
+	{
+		TestTrue(TEXT("Search matches property name"), FRuntimePropertyTunerModel::MatchesSearchFilter(*SocketProp, TEXT("LockPoint")));
+		TestTrue(TEXT("Write CombatLockPointSocket"), Model.TryWriteTextValue(*SocketProp, TEXT("spine_03")));
+		TestEqual(TEXT("Enemy socket updated"), DummyEnemy->CombatLockPointSocket, FName(TEXT("spine_03")));
+	}
+
+	// 4. 测试变更摘要、单项重置与全量恢复
+	const FString Summary = Model.FormatModifiedSummary();
+	TestTrue(TEXT("Summary contains TargetArmLength"), Summary.Contains(TEXT("TargetArmLength")));
+	TestTrue(TEXT("Reset single property TargetArmLength"), Model.ResetProperty(*ArmProp));
+	TestEqual(TEXT("Boom->TargetArmLength restored to 400"), Boom->TargetArmLength, 400.f);
+	TestFalse(TEXT("TargetArmLength no longer modified"), Model.IsModified(ArmProp->UniqueKey));
+
+	const int32 RestoredCount = Model.ResetAllModified();
+	TestTrue(TEXT("ResetAllModified restored remaining items"), RestoredCount >= 4);
+	TestEqual(TEXT("All changes cleared"), Model.GetModifiedCount(), 0);
+	TestEqual(TEXT("SocketOffset restored"), Boom->SocketOffset, FVector(0.f, 0.f, 20.f));
+	TestFalse(TEXT("bEnableCameraLag restored"), Boom->bEnableCameraLag);
+	TestEqual(TEXT("HeavyHit.Scale restored"), Profile->HeavyHit.Scale, 1.0f);
+	TestEqual(TEXT("HeavyHit.Priority restored"), Profile->HeavyHit.Priority, 1);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCameraAntiClipAndCloseLockTest,
+	"EscapeGame.UI.CameraAntiClipAndCloseLock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FEscapeCameraAntiClipAndCloseLockTest::RunTest(const FString& Parameters)
+{
+	// 1. 校验玩家默认弹簧臂升级为 UEscapeSpringArmComponent，且玩家与敌人均忽略 ECC_Camera
+	const AEscapeGameCharacter* PlayerCDO = GetDefault<AEscapeGameCharacter>();
+	const UEscapeSpringArmComponent* EscapeBoom = PlayerCDO ? Cast<UEscapeSpringArmComponent>(PlayerCDO->GetCameraBoom()) : nullptr;
+	TestNotNull(TEXT("Player CameraBoom uses UEscapeSpringArmComponent"), EscapeBoom);
+	if (EscapeBoom)
+	{
+		TestTrue(TEXT("Default bOnlyCollideWithWorldStatic enabled"), EscapeBoom->bOnlyCollideWithWorldStatic);
+		TestTrue(TEXT("Default bIgnorePawnsInCameraCollision enabled"), EscapeBoom->bIgnorePawnsInCameraCollision);
+		TestTrue(TEXT("Default bSmoothCollisionRecovery enabled"), EscapeBoom->bSmoothCollisionRecovery);
+	}
+	if (PlayerCDO && PlayerCDO->GetCapsuleComponent())
+	{
+		TestEqual(TEXT("Player capsule ignores ECC_Camera"),
+			PlayerCDO->GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Camera), ECR_Ignore);
+	}
+
+	const AAICharacter_1* EnemyCDO = GetDefault<AAICharacter_1>();
+	if (EnemyCDO && EnemyCDO->GetCapsuleComponent() && EnemyCDO->GetMesh())
+	{
+		TestEqual(TEXT("Enemy capsule ignores ECC_Camera"),
+			EnemyCDO->GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Camera), ECR_Ignore);
+		TestEqual(TEXT("Enemy mesh ignores ECC_Camera"),
+			EnemyCDO->GetMesh()->GetCollisionResponseToChannel(ECC_Camera), ECR_Ignore);
+	}
+
+	// 2. 校验弹簧臂撞墙拉近与离墙平滑恢复（不瞬间跳远）
+	UEscapeSpringArmComponent* TestBoom = NewObject<UEscapeSpringArmComponent>(GetTransientPackage());
+	TestBoom->CollisionPullInSpeed = 0.f; // 撞墙立即贴紧
+	TestBoom->CollisionRecoverySpeed = 8.f;
+	TestEqual(TEXT("Initial frame initializes to desired distance"),
+		TestBoom->ComputeBlendedArmDistance(400.0, 400.0, false, 0.016f), 400.0);
+	TestEqual(TEXT("Wall hit pulls in immediately when PullInSpeed=0"),
+		TestBoom->ComputeBlendedArmDistance(400.0, 140.0, true, 0.016f), 140.0);
+	const double RecoverStep = TestBoom->ComputeBlendedArmDistance(400.0, 400.0, false, 0.016f);
+	TestTrue(TEXT("Recovery moves smoothly between 140 and 400"), RecoverStep > 140.0 && RecoverStep < 250.0);
+
+	// 3. 校验近身锁定时不会因贴近敌人而异常上抬或压地，且贴身水平死区保持 Yaw
+	const FRotator StartRot(-5.0, 120.0, 0.0);
+	const FRotator CloseLowerEnemyRot = AEscapeGamePlayerController::ComputeCombatLockDesiredRotation(
+		StartRot, FVector(60.0, 0.0, -55.0), -6.f, -22.f, 15.f, 260.f, 55.f);
+	TestTrue(TEXT("Close enemy pitch stays within comfort floor (-22 deg) and prevents sky lift"),
+		CloseLowerEnemyRot.Pitch >= -22.0 && CloseLowerEnemyRot.Pitch <= -10.0);
+
+	const FRotator CloseTallBossRot = AEscapeGamePlayerController::ComputeCombatLockDesiredRotation(
+		StartRot, FVector(80.0, 0.0, 160.0), 0.f, -22.f, 15.f, 260.f, 55.f);
+	TestEqual(TEXT("Close tall Boss pitch clamped cleanly to +15 deg"), CloseTallBossRot.Pitch, 15.0);
+
+	const FRotator NearPoleRot = AEscapeGamePlayerController::ComputeCombatLockDesiredRotation(
+		StartRot, FVector(15.0, 10.0, -80.0), 0.f, -22.f, 15.f, 260.f, 55.f);
+	TestEqual(TEXT("Yaw stays stable inside deadzone"), NearPoleRot.Yaw, 120.0);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeTunerGASAndTieringTest,
+	"EscapeGame.UI.RuntimePropertyTunerGASAndTiering",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+
+bool FEscapeTunerGASAndTieringTest::RunTest(const FString& Parameters)
+{
+	FRuntimePropertyTunerModel Model;
+
+	// 1. 校验“核心自研 vs 引擎基座核心”严格分离且置顶，冷门引擎字段默认隐藏
+	UEscapeSpringArmComponent* EscapeBoom = NewObject<UEscapeSpringArmComponent>(GetTransientPackage());
+	const FRuntimeTunerTargetEntry EscapeBoomTarget = Model.MakeSingleObjectTarget(EscapeBoom, TEXT("玩家与组件"), TEXT("自研"));
+	const TArray<FRuntimeTunerPropertyEntry> CompactBoomProps = Model.CollectProperties(EscapeBoomTarget, false);
+
+	int32 CustomIdx = INDEX_NONE;
+	int32 EngineCoreIdx = INDEX_NONE;
+	int32 DebugLagIdx = INDEX_NONE;
+	for (int32 i = 0; i < CompactBoomProps.Num(); ++i)
+	{
+		if (CompactBoomProps[i].PropertyPath == TEXT("bOnlyCollideWithWorldStatic"))
+		{
+			CustomIdx = i;
+		}
+		else if (CompactBoomProps[i].PropertyPath == TEXT("TargetArmLength"))
+		{
+			EngineCoreIdx = i;
+		}
+		else if (CompactBoomProps[i].PropertyPath == TEXT("bDrawDebugLagMarkers"))
+		{
+			DebugLagIdx = i;
+		}
+	}
+	TestTrue(TEXT("Custom anti-clip property discovered"), CustomIdx != INDEX_NONE);
+	TestTrue(TEXT("Curated engine TargetArmLength discovered"), EngineCoreIdx != INDEX_NONE);
+	TestTrue(TEXT("ProjectCustom sorted strictly before EngineCore"), CustomIdx != INDEX_NONE && EngineCoreIdx != INDEX_NONE && CustomIdx < EngineCoreIdx);
+	if (CustomIdx != INDEX_NONE && EngineCoreIdx != INDEX_NONE)
+	{
+		TestEqual(TEXT("Custom property has ProjectCustom tier"), CompactBoomProps[CustomIdx].Tier, ERuntimeTunerPropertyTier::ProjectCustom);
+		TestEqual(TEXT("TargetArmLength has EngineCore tier"), CompactBoomProps[EngineCoreIdx].Tier, ERuntimeTunerPropertyTier::EngineCore);
+	}
+	TestEqual(TEXT("Noisy bDrawDebugLagMarkers hidden in compact mode"), DebugLagIdx, INDEX_NONE);
+
+	// 开启「完整引擎参数」后，冷门引擎字段以 EngineExtended 出现且排在末尾
+	const TArray<FRuntimeTunerPropertyEntry> FullBoomProps = Model.CollectProperties(EscapeBoomTarget, true);
+	const FRuntimeTunerPropertyEntry* ExtendedEntry = FullBoomProps.FindByPredicate([](const FRuntimeTunerPropertyEntry& E)
+	{
+		return E.PropertyPath == TEXT("bDrawDebugLagMarkers");
+	});
+	TestNotNull(TEXT("Noisy engine property visible in full engine mode"), ExtendedEntry);
+	if (ExtendedEntry)
+	{
+		TestEqual(TEXT("Extended property classified as EngineExtended"), ExtendedEntry->Tier, ERuntimeTunerPropertyTier::EngineExtended);
+	}
+
+	// 2. 校验 UCharacterMovementComponent 精简白名单过滤冷门游泳/避障参数
+	UCharacterMovementComponent* MoveComp = NewObject<UCharacterMovementComponent>(GetTransientPackage());
+	const FRuntimeTunerTargetEntry MoveTarget = Model.MakeSingleObjectTarget(MoveComp, TEXT("玩家与组件"), TEXT("引擎"));
+	const TArray<FRuntimeTunerPropertyEntry> CompactMoveProps = Model.CollectProperties(MoveTarget, false);
+	TestTrue(TEXT("CharacterMovement compact view stays lean (<= 20 props)"), CompactMoveProps.Num() > 0 && CompactMoveProps.Num() <= 20);
+	const bool bHasWalkSpeed = CompactMoveProps.ContainsByPredicate([](const FRuntimeTunerPropertyEntry& E) { return E.PropertyPath == TEXT("MaxWalkSpeed"); });
+	const bool bHasSwimSpeed = CompactMoveProps.ContainsByPredicate([](const FRuntimeTunerPropertyEntry& E) { return E.PropertyPath == TEXT("MaxSwimSpeed"); });
+	TestTrue(TEXT("CharacterMovement exposes core MaxWalkSpeed"), bHasWalkSpeed);
+	TestFalse(TEXT("CharacterMovement hides MaxSwimSpeed by default"), bHasSwimSpeed);
+
+	// 3. 校验玩家/敌人 GAS 战斗数值反射适配器、有序排序、读写、还原与一键快捷测试动作
+	AAICharacter_1* TestEnemy = NewObject<AAICharacter_1>(GetTransientPackage());
+	UAbilitySystemComponent* EnemyASC = nullptr;
+	UObject* EnemyAttrObj = FRuntimePropertyTunerModel::FindAttributeSetForActor(TestEnemy, EnemyASC);
+	UEscapeAttributeSet* EnemyAttr = Cast<UEscapeAttributeSet>(EnemyAttrObj);
+	TestNotNull(TEXT("Enemy UEscapeAttributeSet discovered"), EnemyAttr);
+	if (!EnemyAttr)
+	{
+		return false;
+	}
+	EnemyAttr->InitMaxHealth(400.f);
+	EnemyAttr->InitHealth(400.f);
+	EnemyAttr->InitMaxPosture(120.f);
+	EnemyAttr->InitPosture(120.f);
+	EnemyAttr->InitAttackPower(35.f);
+
+	const FRuntimeTunerTargetEntry AttrTarget = Model.MakeSingleObjectTarget(EnemyAttr, TEXT("角色与战斗数值"), TEXT("GAS"));
+	const TArray<FRuntimeTunerPropertyEntry> AttrProps = Model.CollectProperties(AttrTarget, false);
+	TestTrue(TEXT("At least 10 GAS combat stats discovered"), AttrProps.Num() >= 10);
+
+	int32 HealthIdx = INDEX_NONE;
+	int32 AttackIdx = INDEX_NONE;
+	int32 CritDmgIdx = INDEX_NONE;
+	for (int32 i = 0; i < AttrProps.Num(); ++i)
+	{
+		if (AttrProps[i].PropertyPath == TEXT("Health")) HealthIdx = i;
+		if (AttrProps[i].PropertyPath == TEXT("AttackPower")) AttackIdx = i;
+		if (AttrProps[i].PropertyPath == TEXT("CriticalDamage")) CritDmgIdx = i;
+	}
+	TestTrue(TEXT("GAS stats ordered Health < AttackPower < CriticalDamage"),
+		HealthIdx != INDEX_NONE && AttackIdx != INDEX_NONE && CritDmgIdx != INDEX_NONE &&
+		HealthIdx < AttackIdx && AttackIdx < CritDmgIdx);
+
+	if (AttackIdx != INDEX_NONE)
+	{
+		const FRuntimeTunerPropertyEntry& AttackEntry = AttrProps[AttackIdx];
+		TestTrue(TEXT("AttackPower flagged as bIsGASAttribute"), AttackEntry.bIsGASAttribute);
+		TestEqual(TEXT("AttackPower classified as CombatStats"), AttackEntry.Tier, ERuntimeTunerPropertyTier::CombatStats);
+
+		double ReadAttack = 0.0;
+		TestTrue(TEXT("TryReadFloat reads AttackPower=35"), Model.TryReadFloat(AttackEntry, ReadAttack));
+		TestEqual(TEXT("Read AttackPower matches 35"), ReadAttack, 35.0);
+
+		TestTrue(TEXT("TryWriteFloat updates AttackPower=99"), Model.TryWriteFloat(AttackEntry, 99.0));
+		TestEqual(TEXT("EnemyAttr AttackPower updated to 99"), EnemyAttr->GetAttackPower(), 99.f);
+		TestTrue(TEXT("AttackPower marked modified"), Model.IsModified(AttackEntry.UniqueKey));
+
+		TestTrue(TEXT("ResetProperty restores AttackPower"), Model.ResetProperty(AttackEntry));
+		TestEqual(TEXT("EnemyAttr AttackPower restored to 35"), EnemyAttr->GetAttackPower(), 35.f);
+	}
+
+	// 4. 校验战斗快捷测试按钮逻辑（一键破架势 / 半血转阶段 / 1HP 残血 / 回满血耐）
+	FString ActionMsg;
+	TestTrue(TEXT("BreakPosture succeeds"), Model.ExecuteCombatQuickAction(TestEnemy, ERuntimeTunerCombatQuickAction::BreakPosture, ActionMsg));
+	TestEqual(TEXT("Enemy posture zeroed"), EnemyAttr->GetPosture(), 0.f);
+
+	TestTrue(TEXT("SetHalfHealth succeeds"), Model.ExecuteCombatQuickAction(TestEnemy, ERuntimeTunerCombatQuickAction::SetHalfHealth, ActionMsg));
+	TestEqual(TEXT("Enemy health halved to 200"), EnemyAttr->GetHealth(), 200.f);
+
+	TestTrue(TEXT("SetOneHealth succeeds"), Model.ExecuteCombatQuickAction(TestEnemy, ERuntimeTunerCombatQuickAction::SetOneHealth, ActionMsg));
+	TestEqual(TEXT("Enemy health set to 1"), EnemyAttr->GetHealth(), 1.f);
+
+	TestTrue(TEXT("RestoreAllVitals succeeds"), Model.ExecuteCombatQuickAction(TestEnemy, ERuntimeTunerCombatQuickAction::RestoreAllVitals, ActionMsg));
+	TestEqual(TEXT("Enemy health restored to 400"), EnemyAttr->GetHealth(), 400.f);
+	TestEqual(TEXT("Enemy posture restored to 120"), EnemyAttr->GetPosture(), 120.f);
 
 	return true;
 }

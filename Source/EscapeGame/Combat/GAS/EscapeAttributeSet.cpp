@@ -109,6 +109,10 @@ void UEscapeAttributeSet::PostAttributeChange(const FGameplayAttribute& Attribut
 	// 4. 架势与最大架势变化：无论通过 GE 还是直接 SetPosture/ApplyModToAttribute，均实时对齐 State.Status.Executable 并广播 HUD。
 	if (Attribute == GetPostureAttribute() || Attribute == GetMaxPostureAttribute())
 	{
+		if (GetPosture() > 0.f)
+		{
+			bPostureDepleted = false;
+		}
 		if (UAbilitySystemComponent* OwningASC = GetOwningAbilitySystemComponent())
 		{
 			const int32 ExecutableTagCount = (GetPosture() <= 0.f && GetMaxPosture() > 0.f) ? 1 : 0;
@@ -134,15 +138,24 @@ void UEscapeAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCall
 	}
 
 	// 只有架势受到负向 Effect 修改才刷新恢复延迟，正向恢复不会反复重置计时器。
+	// 若架势在此前已归零耗尽，连续受击不再无限重置恢复延迟，防止目标被连击永久锁死在 State.Status.Executable。
 	if (Data.EvaluatedData.Attribute == GetPostureAttribute() && Data.EvaluatedData.Magnitude < 0.f)
 	{
-		if (UAbilitySystemComponent* OwningASC = GetOwningAbilitySystemComponent())
+		const bool bAlreadyDepletedBeforeHit = (GetPosture() <= 0.f) && bPostureDepleted;
+		if (GetPosture() <= 0.f)
 		{
-			if (AActor* AvatarActor = OwningASC->GetAvatarActor())
+			bPostureDepleted = true;
+		}
+		if (!bAlreadyDepletedBeforeHit)
+		{
+			if (UAbilitySystemComponent* OwningASC = GetOwningAbilitySystemComponent())
 			{
-				if (UCombatPostureRecoveryComponent* Recovery = AvatarActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+				if (AActor* AvatarActor = OwningASC->GetAvatarActor())
 				{
-					Recovery->NotifyPostureDamaged();
+					if (UCombatPostureRecoveryComponent* Recovery = AvatarActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+					{
+						Recovery->NotifyPostureDamaged();
+					}
 				}
 			}
 		}

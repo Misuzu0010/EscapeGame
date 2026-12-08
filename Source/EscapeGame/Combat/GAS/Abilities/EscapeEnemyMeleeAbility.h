@@ -31,9 +31,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Enemy", meta = (DisplayName = "攻击起手距离（厘米）", ClampMin = "0.0"))
 	float AttackRange = 200.f;
 
-	/** 起手允许的前方半角；不在挥刀途中追加自动转向。 */
+	/** 起手允许的前方半角；前摇蓄力阶段会按 WindupTurnRateDegPerSec 追踪目标并在进入命中窗口时锁死朝向。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Enemy", meta = (DisplayName = "攻击起手最大半角（度）", ClampMin = "0.0", ClampMax = "180.0"))
 	float MaxAttackAngle = 70.f;
+
+	/** 起手前摇阶段（命中检测窗口开启前）平滑转向锁定目标的最大角速度（度/秒；0 表示关闭起手追踪）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Enemy", meta = (DisplayName = "起手前摇转向速率（度/秒）", ClampMin = "0.0"))
+	float WindupTurnRateDegPerSec = 240.f;
 
 	/** 单次斩击的动作倍率，生命伤害读取敌人属性集中的攻击力。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Enemy", meta = (DisplayName = "伤害倍率", ClampMin = "0.0"))
@@ -62,6 +66,11 @@ private:
 	/** 读取目标并复用现有接口/生命门禁；不负责寻路或感知。 */
 	AActor* GetValidAttackTarget(AActor* Avatar) const;
 
+	/** 启停起手前摇追踪转向计时器；命中窗口一旦开启即刻锁死朝向，保证挥刀公平可躲。 */
+	void StartWindupTurnTracking(AActor* TargetActor);
+	void StopWindupTurnTracking();
+	void TickWindupTurnTracking();
+
 	UFUNCTION()
 	void HandleDetectionBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 	UFUNCTION()
@@ -81,4 +90,10 @@ private:
 	FEscapeAttackHandle AttackHandle;
 	/** 已开启检测的动画实例编号，过期 End 不会关闭新实例。 */
 	int32 DetectionMontageInstanceId = INDEX_NONE;
+	/** 本次挥刀起手锁定的目标弱引用，仅在前摇阶段微调朝向。 */
+	TWeakObjectPtr<AActor> LockedAttackTarget;
+	/** 起手前摇追踪转向计时器句柄。 */
+	FTimerHandle WindupTurnTimerHandle;
+	/** 上次前摇转向步进时间。 */
+	double LastWindupTurnWorldTime = 0.0;
 };

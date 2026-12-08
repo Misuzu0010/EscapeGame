@@ -74,3 +74,16 @@ class ESCAPEGAME_API UEscapeStaminaCostEffect : public UGameplayEffect
 public:
 	UEscapeStaminaCostEffect();
 };
+
+/**
+ * 装备常驻属性加成 Infinite GameplayEffect。
+ * 每个装备槽独立施加并持有各自的 ActiveGameplayEffectHandle，通过 7 个 SetByCaller 键聚合修改战斗属性集。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeEquipmentBonusEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeEquipmentBonusEffect();
+};

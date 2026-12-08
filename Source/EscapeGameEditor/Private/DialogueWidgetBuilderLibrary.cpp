@@ -1,6 +1,8 @@
 #include "DialogueWidgetBuilderLibrary.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
@@ -13,150 +15,126 @@
 #include "Components/SafeZone.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
+#include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/Texture2D.h"
 #include "EscapeWidgetBlueprintBuilderUtils.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Styling/SlateBrush.h"
 #include "UI/DialogueOptionWidget.h"
 #include "UI/DialogueWidget.h"
+#include "UI/EscapeUIStyleTokens.h"
 #include "WidgetBlueprint.h"
 
 namespace DialogueWidgetBuilder
 {
-	const TCHAR* ContextLabel = TEXT("dialogue UI");
+	const TCHAR* DefaultAssetDirectory = TEXT("/Game/UI/Dialogue");
+	const TCHAR* ContextLabel = TEXT("dialogue");
 
-	constexpr float DesignWidth = 1920.0f;
-	constexpr float DesignHeight = 1080.0f;
-	constexpr float OptionViewportWidth = 695.04f;
-	constexpr float OptionViewportHeight = 158.76f;
-	constexpr float OptionRowHeight = OptionViewportHeight / 3.0f;
-
-	const TCHAR* DialoguePanelTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_DialoguePanel.T_DialogueUI_DialoguePanel");
-	const TCHAR* PortraitFrameTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_PortraitFrame.T_DialogueUI_PortraitFrame");
-	const TCHAR* NameplateTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_Nameplate.T_DialogueUI_Nameplate");
-	const TCHAR* OptionNormalTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_OptionVariant_01.T_DialogueUI_OptionVariant_01");
-	const TCHAR* OptionHoveredTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_OptionVariant_02.T_DialogueUI_OptionVariant_02");
-	const TCHAR* OptionPressedTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_OptionVariant_03.T_DialogueUI_OptionVariant_03");
-	const TCHAR* OptionDisabledTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_OptionVariant_04.T_DialogueUI_OptionVariant_04");
-	const TCHAR* HistoryButtonTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_HistoryButton.T_DialogueUI_HistoryButton");
-	const TCHAR* SkipButtonTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_SkipButton.T_DialogueUI_SkipButton");
-	const TCHAR* ContinueIndicatorTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_ContinueIndicator.T_DialogueUI_ContinueIndicator");
-	const TCHAR* DividerTexturePath =
-		TEXT("/Game/UI/Dialogue/T_DialogueUI_CelestialDivider.T_DialogueUI_CelestialDivider");
+	constexpr float ReferenceWidth = 1920.0f;
+	constexpr float ReferenceHeight = 1080.0f;
 
 	struct FDialogueTextures
 	{
-		TObjectPtr<UTexture2D> DialoguePanel;
-		TObjectPtr<UTexture2D> PortraitFrame;
-		TObjectPtr<UTexture2D> Nameplate;
-		TObjectPtr<UTexture2D> OptionNormal;
-		TObjectPtr<UTexture2D> OptionHovered;
-		TObjectPtr<UTexture2D> OptionPressed;
-		TObjectPtr<UTexture2D> OptionDisabled;
-		TObjectPtr<UTexture2D> HistoryButton;
-		TObjectPtr<UTexture2D> SkipButton;
-		TObjectPtr<UTexture2D> ContinueIndicator;
-		TObjectPtr<UTexture2D> Divider;
+		UTexture2D* PanelMain = nullptr;
+		UTexture2D* TopStarClasp = nullptr;
+		UTexture2D* Nameplate = nullptr;
+		UTexture2D* PortraitFrame = nullptr;
+		UTexture2D* OptionNormal = nullptr;
+		UTexture2D* OptionHover = nullptr;
+		UTexture2D* OptionDisabled = nullptr;
+		UTexture2D* ContinueIndicator = nullptr;
+		UTexture2D* IconHistory = nullptr;
+		UTexture2D* IconSkip = nullptr;
 	};
 
 	bool LoadRequiredTextures(FDialogueTextures& OutTextures, FString& OutError)
 	{
-		auto LoadTex = [&OutError](const TCHAR* Path)
-		{
-			return EscapeWidgetBuilderUtils::LoadRequiredTexture(Path, OutError, ContextLabel);
-		};
+		OutTextures.PanelMain = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Panel_Main_9Slice.T_Dlg_Panel_Main_9Slice"), OutError, ContextLabel);
+		OutTextures.TopStarClasp = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			EscapeUIv2::Textures::StarClasp, OutError, ContextLabel);
+		OutTextures.Nameplate = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Speaker_Nameplate.T_Dlg_Speaker_Nameplate"), OutError, ContextLabel);
+		OutTextures.PortraitFrame = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Portrait_Frame.T_Dlg_Portrait_Frame"), OutError, ContextLabel);
+		OutTextures.OptionNormal = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Option_Normal.T_Dlg_Option_Normal"), OutError, ContextLabel);
+		OutTextures.OptionHover = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Option_Hover.T_Dlg_Option_Hover"), OutError, ContextLabel);
+		OutTextures.OptionDisabled = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Option_Disabled.T_Dlg_Option_Disabled"), OutError, ContextLabel);
+		OutTextures.ContinueIndicator = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Continue_Indicator.T_Dlg_Continue_Indicator"), OutError, ContextLabel);
+		OutTextures.IconHistory = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Icon_History.T_Dlg_Icon_History"), OutError, ContextLabel);
+		OutTextures.IconSkip = EscapeWidgetBuilderUtils::LoadRequiredTexture(
+			TEXT("/Game/UI/UI_v2/Menus/Dialogue/T_Dlg_Icon_Skip.T_Dlg_Icon_Skip"), OutError, ContextLabel);
 
-		OutTextures.DialoguePanel = LoadTex(DialoguePanelTexturePath);
-		if (!OutTextures.DialoguePanel) return false;
-		OutTextures.PortraitFrame = LoadTex(PortraitFrameTexturePath);
-		if (!OutTextures.PortraitFrame) return false;
-		OutTextures.Nameplate = LoadTex(NameplateTexturePath);
-		if (!OutTextures.Nameplate) return false;
-		OutTextures.OptionNormal = LoadTex(OptionNormalTexturePath);
-		if (!OutTextures.OptionNormal) return false;
-		OutTextures.OptionHovered = LoadTex(OptionHoveredTexturePath);
-		if (!OutTextures.OptionHovered) return false;
-		OutTextures.OptionPressed = LoadTex(OptionPressedTexturePath);
-		if (!OutTextures.OptionPressed) return false;
-		OutTextures.OptionDisabled = LoadTex(OptionDisabledTexturePath);
-		if (!OutTextures.OptionDisabled) return false;
-		OutTextures.HistoryButton = LoadTex(HistoryButtonTexturePath);
-		if (!OutTextures.HistoryButton) return false;
-		OutTextures.SkipButton = LoadTex(SkipButtonTexturePath);
-		if (!OutTextures.SkipButton) return false;
-		OutTextures.ContinueIndicator = LoadTex(ContinueIndicatorTexturePath);
-		if (!OutTextures.ContinueIndicator) return false;
-		OutTextures.Divider = LoadTex(DividerTexturePath);
-		return OutTextures.Divider != nullptr;
+		return OutTextures.PanelMain
+			&& OutTextures.TopStarClasp
+			&& OutTextures.Nameplate
+			&& OutTextures.PortraitFrame
+			&& OutTextures.OptionNormal
+			&& OutTextures.OptionHover
+			&& OutTextures.OptionDisabled
+			&& OutTextures.ContinueIndicator
+			&& OutTextures.IconHistory
+			&& OutTextures.IconSkip;
 	}
 
-	UImage* MakeImage(
+	UButton* MakeToolButton(
 		UWidgetTree* WidgetTree,
-		const FName Name,
-		UTexture2D* Texture,
-		const ESlateBrushDrawType::Type DrawAs = ESlateBrushDrawType::Image,
-		const FMargin& Margin = FMargin(0.0f))
-	{
-		UImage* Image = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), Name);
-		Image->SetBrush(EscapeWidgetBuilderUtils::MakeTextureBrush(Texture, DrawAs, Margin));
-		Image->SetVisibility(ESlateVisibility::HitTestInvisible);
-		return Image;
-	}
-
-	UTextBlock* MakeText(
-		UWidgetTree* WidgetTree,
-		const FName Name,
-		const FString& PreviewText,
-		const int32 FontSize,
-		const ETextJustify::Type Justification,
-		const FLinearColor& Color,
-		const bool bAutoWrap,
-		const bool bIsVariable)
-	{
-		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
-		Text->bIsVariable = bIsVariable;
-		Text->SetText(FText::FromString(PreviewText));
-		Text->SetJustification(Justification);
-		Text->SetAutoWrapText(bAutoWrap);
-		Text->SetColorAndOpacity(FSlateColor(Color));
-		Text->SetClipping(EWidgetClipping::ClipToBounds);
-
-		FSlateFontInfo Font = Text->GetFont();
-		Font.Size = FontSize;
-		Text->SetFont(Font);
-		return Text;
-	}
-
-	UButton* MakeTextureContentButton(
-		UWidgetTree* WidgetTree,
-		const FName ButtonName,
-		const FName ImageName,
-		UTexture2D* Texture)
+		FName ButtonName,
+		FName IconName,
+		FName TextName,
+		UTexture2D* IconTex,
+		const FString& Label)
 	{
 		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), ButtonName);
 		Button->bIsVariable = true;
-		Button->SetStyle(EscapeWidgetBuilderUtils::MakeTransparentButtonStyle());
+		Button->SetStyle(EscapeUIv2::MakePrimaryButtonStyle());
 
-		UImage* Image = MakeImage(WidgetTree, ImageName, Texture);
-		Button->SetContent(Image);
-		if (UButtonSlot* ImageSlot = Cast<UButtonSlot>(Image->Slot))
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(
+			UHorizontalBox::StaticClass(),
+			*FString::Printf(TEXT("HBox_%s"), *ButtonName.ToString()));
+		Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+		USizeBox* IconBox = WidgetTree->ConstructWidget<USizeBox>(
+			USizeBox::StaticClass(),
+			*FString::Printf(TEXT("SizeBox_%s"), *IconName.ToString()));
+		IconBox->SetWidthOverride(18.0f);
+		IconBox->SetHeightOverride(18.0f);
+		UImage* IconImg = EscapeWidgetBuilderUtils::MakeDecorImage(
+			WidgetTree,
+			IconName,
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(IconTex, EscapeUIv2::TitleGold()));
+		IconBox->SetContent(IconImg);
+		if (UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(IconBox))
 		{
-			ImageSlot->SetHorizontalAlignment(HAlign_Fill);
-			ImageSlot->SetVerticalAlignment(VAlign_Fill);
-			ImageSlot->SetPadding(FMargin(0.0f));
+			IconSlot->SetVerticalAlignment(VAlign_Center);
+			IconSlot->SetPadding(FMargin(0.0f, 0.0f, 6.0f, 0.0f));
+		}
+
+		UTextBlock* TextBlock = EscapeWidgetBuilderUtils::MakeStyledText(
+			WidgetTree,
+			TextName,
+			FText::FromString(Label),
+			14,
+			EscapeUIv2::TitleGold(),
+			ETextJustify::Center);
+		if (UHorizontalBoxSlot* TextSlot = Row->AddChildToHorizontalBox(TextBlock))
+		{
+			TextSlot->SetVerticalAlignment(VAlign_Center);
+		}
+
+		Button->SetContent(Row);
+		if (UButtonSlot* BtnSlot = Cast<UButtonSlot>(Row->Slot))
+		{
+			BtnSlot->SetHorizontalAlignment(HAlign_Center);
+			BtnSlot->SetVerticalAlignment(VAlign_Center);
+			BtnSlot->SetPadding(FMargin(10.0f, 4.0f));
 		}
 		return Button;
 	}
@@ -166,67 +144,50 @@ namespace DialogueWidgetBuilder
 		const FDialogueTextures& Textures,
 		FString& OutError)
 	{
-		if (!Blueprint
-			|| !Textures.OptionNormal
-			|| !Textures.OptionHovered
-			|| !Textures.OptionPressed
-			|| !Textures.OptionDisabled)
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		if (!WidgetTree)
 		{
-			OutError = TEXT("Dialogue option build received an invalid Blueprint or texture set.");
+			OutError = TEXT("Could not create WidgetTree for WBP_DialogueOption.");
 			return false;
 		}
 
-		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		USizeBox* OptionRow = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_OptionRow"));
+		OptionRow->SetWidthOverride(504.0f);
+		OptionRow->SetHeightOverride(58.0f);
+		WidgetTree->RootWidget = OptionRow;
 
-		USizeBox* Root = WidgetTree->ConstructWidget<USizeBox>(
-			USizeBox::StaticClass(),
-			TEXT("SizeBox_OptionRow"));
-		Root->SetWidthOverride(OptionViewportWidth);
-		Root->SetHeightOverride(OptionRowHeight);
-		WidgetTree->RootWidget = Root;
+		UOverlay* OptionPaddingHost = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_OptionRowPad"));
+		OptionRow->SetContent(OptionPaddingHost);
 
-		UButton* OptionButton = WidgetTree->ConstructWidget<UButton>(
-			UButton::StaticClass(),
-			TEXT("OptionButton"));
+		UButton* OptionButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("OptionButton"));
 		OptionButton->bIsVariable = true;
-		FButtonStyle OptionStyle = OptionButton->GetStyle();
-		const FMargin OptionBrushMargin(0.17f, 0.24f, 0.09f, 0.24f);
-		OptionStyle.SetNormal(EscapeWidgetBuilderUtils::MakeTextureBrush(
-			Textures.OptionNormal,
-			ESlateBrushDrawType::Box,
-			OptionBrushMargin));
-		OptionStyle.SetHovered(EscapeWidgetBuilderUtils::MakeTextureBrush(
-			Textures.OptionHovered,
-			ESlateBrushDrawType::Box,
-			OptionBrushMargin));
-		OptionStyle.SetPressed(EscapeWidgetBuilderUtils::MakeTextureBrush(
-			Textures.OptionPressed,
-			ESlateBrushDrawType::Box,
-			OptionBrushMargin));
-		OptionStyle.SetDisabled(EscapeWidgetBuilderUtils::MakeTextureBrush(
-			Textures.OptionDisabled,
-			ESlateBrushDrawType::Box,
-			OptionBrushMargin));
-		OptionStyle.SetNormalPadding(FMargin(0.0f));
-		OptionStyle.SetPressedPadding(FMargin(0.0f));
+
+		FButtonStyle OptionStyle;
+		OptionStyle.Normal = EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.OptionNormal, 86.f, 0.f, 120.f, 0.f);
+		OptionStyle.Hovered = EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.OptionHover, 86.f, 0.f, 120.f, 0.f);
+		OptionStyle.Pressed = EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.OptionHover, 86.f, 0.f, 120.f, 0.f, FLinearColor(0.85f, 0.85f, 0.85f, 1.0f));
+		OptionStyle.Disabled = EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.OptionDisabled, 86.f, 0.f, 120.f, 0.f);
+		OptionStyle.NormalPadding = FMargin(0.0f);
+		OptionStyle.PressedPadding = FMargin(0.0f, 1.0f, 0.0f, 0.0f);
 		OptionButton->SetStyle(OptionStyle);
-		Root->SetContent(OptionButton);
+		EscapeWidgetBuilderUtils::FillOverlaySlot(OptionPaddingHost->AddChildToOverlay(OptionButton), FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 
-		UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>(
-			UOverlay::StaticClass(),
-			TEXT("Overlay_OptionContent"));
-		OptionButton->SetContent(Content);
-
-		UTextBlock* OptionText = MakeText(
+		UTextBlock* OptionText = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("OptionTextBlock"),
-			TEXT("Dialogue option"),
-			19,
-			ETextJustify::Center,
-			FLinearColor(0.92f, 0.84f, 0.65f, 1.0f),
-			true,
+			FText::FromString(TEXT("对话选项")),
+			17,
+			EscapeUIv2::LuminousIvory(),
+			ETextJustify::Left,
+			false,
 			true);
-		EscapeWidgetBuilderUtils::FillOverlaySlot(Content->AddChildToOverlay(OptionText), FMargin(92.0f, 8.0f, 48.0f, 8.0f));
+		OptionButton->SetContent(OptionText);
+		if (UButtonSlot* TextSlot = Cast<UButtonSlot>(OptionText->Slot))
+		{
+			TextSlot->SetHorizontalAlignment(HAlign_Fill);
+			TextSlot->SetVerticalAlignment(VAlign_Center);
+			TextSlot->SetPadding(FMargin(58.0f, 4.0f, 28.0f, 4.0f));
+		}
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
@@ -237,198 +198,177 @@ namespace DialogueWidgetBuilder
 		const FDialogueTextures& Textures,
 		FString& OutError)
 	{
-		if (!Blueprint
-			|| !Textures.DialoguePanel
-			|| !Textures.PortraitFrame
-			|| !Textures.Nameplate
-			|| !Textures.HistoryButton
-			|| !Textures.SkipButton
-			|| !Textures.ContinueIndicator
-			|| !Textures.Divider)
+		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		if (!WidgetTree)
 		{
-			OutError = TEXT("Dialogue widget build received an invalid Blueprint or texture set.");
+			OutError = TEXT("Could not create WidgetTree for WBP_Dialogue.");
 			return false;
 		}
 
-		UWidgetTree* WidgetTree = EscapeWidgetBuilderUtils::ResetWidgetTree(Blueprint);
+		USafeZone* SafeZone = WidgetTree->ConstructWidget<USafeZone>(USafeZone::StaticClass(), TEXT("SafeZone_Root"));
+		WidgetTree->RootWidget = SafeZone;
 
-		USafeZone* Root = WidgetTree->ConstructWidget<USafeZone>(
-			USafeZone::StaticClass(),
-			TEXT("SafeZone_Dialogue"));
-		WidgetTree->RootWidget = Root;
-
-		UScaleBox* ReferenceScale = WidgetTree->ConstructWidget<UScaleBox>(
-			UScaleBox::StaticClass(),
-			TEXT("ScaleBox_ReferenceCanvas"));
+		UScaleBox* ReferenceScale = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("ScaleBox_ReferenceCanvas"));
 		ReferenceScale->SetStretch(EStretch::ScaleToFit);
 		ReferenceScale->SetStretchDirection(EStretchDirection::Both);
-		Root->SetContent(ReferenceScale);
+		SafeZone->SetContent(ReferenceScale);
 
-		USizeBox* ReferenceCanvas = WidgetTree->ConstructWidget<USizeBox>(
-			USizeBox::StaticClass(),
-			TEXT("SizeBox_ReferenceCanvas"));
-		ReferenceCanvas->SetWidthOverride(DesignWidth);
-		ReferenceCanvas->SetHeightOverride(DesignHeight);
-		ReferenceScale->SetContent(ReferenceCanvas);
+		USizeBox* ReferenceSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_ReferenceCanvas"));
+		ReferenceSize->SetWidthOverride(ReferenceWidth);
+		ReferenceSize->SetHeightOverride(ReferenceHeight);
+		ReferenceScale->SetContent(ReferenceSize);
 
-		UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>(
-			UCanvasPanel::StaticClass(),
-			TEXT("CanvasPanel_Root"));
-		ReferenceCanvas->SetContent(Canvas);
+		UCanvasPanel* RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("CanvasPanel_Root"));
+		RootCanvas->bIsVariable = true;
+		ReferenceSize->SetContent(RootCanvas);
 
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			MakeImage(
-				WidgetTree,
-				TEXT("Image_DialoguePanelBase"),
-				Textures.DialoguePanel,
-				ESlateBrushDrawType::Box,
-				FMargin(0.07f, 0.13f)),
-			FVector2D(46.08f, 730.08f),
-			FVector2D(1824.0f, 294.84f),
-			0);
+		// 底部羽化黑烟主对白长带（1× 精致边角 1540×244，左右对称留白 190px，距底 54px）
+		EscapeWidgetBuilderUtils::AddNineSlice2xToCanvas(
+			WidgetTree, RootCanvas, TEXT("Image_DialoguePanelBase"),
+			EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.PanelMain, 180.f, 32.f, 180.f, 32.f),
+			FVector2D(190.0f, 782.0f), FVector2D(1540.0f, 244.0f), 1);
 
-		UOverlay* Portrait = WidgetTree->ConstructWidget<UOverlay>(
-			UOverlay::StaticClass(),
-			TEXT("Overlay_Portrait"));
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			Portrait,
-			FVector2D(69.12f, 609.12f),
-			FVector2D(391.68f, 154.98f),
-			4);
-		EscapeWidgetBuilderUtils::FillOverlaySlot(Portrait->AddChildToOverlay(MakeImage(
+		// 对白框顶部对称氧化古金双段细轨 + 1px 暗影衬底（在中央 X=960 为星月顶扣留出精致镶嵌口，明暗场景皆清晰锐利）
+		auto AddHairlineRule = [&](const FName Name, const FVector2D Pos, const FVector2D Size, const FLinearColor& Color, const int32 Z)
+		{
+			UBorder* Rule = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
+			Rule->SetBrush(FSlateColorBrush(Color));
+			Rule->SetVisibility(ESlateVisibility::HitTestInvisible);
+			EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, Rule, Pos, Size, Z);
+		};
+		AddHairlineRule(TEXT("Border_DialogueTopRuleShadowL"), FVector2D(260.0f, 789.5f), FVector2D(664.0f, 1.5f), EscapeUIv2::TextShadow(0.75f), 2);
+		AddHairlineRule(TEXT("Border_DialogueTopRuleShadowR"), FVector2D(996.0f, 789.5f), FVector2D(664.0f, 1.5f), EscapeUIv2::TextShadow(0.75f), 2);
+		AddHairlineRule(TEXT("Border_DialogueTopRuleL"), FVector2D(260.0f, 788.0f), FVector2D(664.0f, 1.5f), EscapeUIv2::BorderBrightTip(0.92f), 2);
+		AddHairlineRule(TEXT("Border_DialogueTopRuleR"), FVector2D(996.0f, 788.0f), FVector2D(664.0f, 1.5f), EscapeUIv2::BorderBrightTip(0.92f), 2);
+		AddHairlineRule(TEXT("Border_DialogueBottomRule"), FVector2D(260.0f, 1018.0f), FVector2D(1400.0f, 1.0f), EscapeUIv2::BorderHighlight(0.65f), 2);
+
+		// 顶部解耦星月中央顶扣（原始 128:48 = 8:3 比例 96×36，正中跨骑顶金轨 Y=788.5 + 暗影轮廓衬底确保高亮地面清晰可见）
+		UImage* TopStarClaspShadow = EscapeWidgetBuilderUtils::MakeDecorImage(
+			WidgetTree,
+			TEXT("Image_TopStarClaspShadow"),
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.TopStarClasp, EscapeUIv2::TextShadow(0.92f)));
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, TopStarClaspShadow, FVector2D(912.0f, 772.5f), FVector2D(96.0f, 36.0f), 3);
+
+		UImage* TopStarClasp = EscapeWidgetBuilderUtils::MakeDecorImage(
+			WidgetTree,
+			TEXT("Image_TopStarClasp"),
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.TopStarClasp, FLinearColor(1.22f, 1.18f, 1.08f, 1.0f)));
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, TopStarClasp, FVector2D(912.0f, 770.5f), FVector2D(96.0f, 36.0f), 4);
+
+		// 左侧八角菱印头像框（下沉至 74% 嵌入对白框内、26% 轻探顶边，消除下方暗角空洞）
+		UOverlay* PortraitOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_Portrait"));
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, PortraitOverlay, FVector2D(224.0f, 724.0f), FVector2D(210.0f, 224.0f), 4);
+
+		UImage* PortraitFrame = EscapeWidgetBuilderUtils::MakeDecorImage(
 			WidgetTree,
 			TEXT("Image_PortraitFrame"),
-			Textures.PortraitFrame,
-			ESlateBrushDrawType::Box,
-			FMargin(0.1f))));
-		UImage* SpeakerPortrait = WidgetTree->ConstructWidget<UImage>(
-			UImage::StaticClass(),
-			TEXT("Image_SpeakerPortrait"));
-		SpeakerPortrait->bIsVariable = true;
-		SpeakerPortrait->SetVisibility(ESlateVisibility::HitTestInvisible);
-		EscapeWidgetBuilderUtils::FillOverlaySlot(
-			Portrait->AddChildToOverlay(SpeakerPortrait),
-			FMargin(24.0f, 15.0f, 24.0f, 21.0f));
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.PortraitFrame));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(PortraitOverlay->AddChildToOverlay(PortraitFrame));
 
-		UOverlay* Nameplate = WidgetTree->ConstructWidget<UOverlay>(
-			UOverlay::StaticClass(),
-			TEXT("Overlay_Nameplate"));
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			Nameplate,
-			FVector2D(510.72f, 684.72f),
-			FVector2D(387.84f, 37.8f),
-			4);
-		EscapeWidgetBuilderUtils::FillOverlaySlot(Nameplate->AddChildToOverlay(MakeImage(
+		UScaleBox* PortraitScale = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("ScaleBox_SpeakerPortrait"));
+		PortraitScale->SetStretch(EStretch::ScaleToFit);
+		PortraitScale->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+		UImage* SpeakerPortrait = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Image_SpeakerPortrait"));
+		SpeakerPortrait->bIsVariable = true;
+		SpeakerPortrait->SetVisibility(ESlateVisibility::Collapsed);
+		PortraitScale->SetContent(SpeakerPortrait);
+		EscapeWidgetBuilderUtils::FillOverlaySlot(
+			PortraitOverlay->AddChildToOverlay(PortraitScale),
+			FMargin(30.0f, 30.0f, 30.0f, 24.0f));
+
+		// 说话者太刀斜切铭牌（悬于顶细轨上方 8px，1× 精致斜切，与右侧工具栏共线对齐）
+		UOverlay* NameplateOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_Nameplate"));
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, NameplateOverlay, FVector2D(454.0f, 730.0f), FVector2D(320.0f, 44.0f), 5);
+
+		UScaleBox* NameplateBox = EscapeWidgetBuilderUtils::MakeNineSlice2xBox(
 			WidgetTree,
 			TEXT("Image_Nameplate"),
-			Textures.Nameplate,
-			ESlateBrushDrawType::Box,
-			FMargin(0.18f, 0.25f, 0.18f, 0.25f))));
-		UTextBlock* SpeakerName = MakeText(
+			EscapeWidgetBuilderUtils::MakeNineSliceBrush2x(Textures.Nameplate, 64.f, 0.f, 60.f, 0.f),
+			FVector2D(320.0f, 44.0f));
+		EscapeWidgetBuilderUtils::FillOverlaySlot(NameplateOverlay->AddChildToOverlay(NameplateBox));
+
+		UTextBlock* SpeakerName = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("SpeakerNameTextBlock"),
-			TEXT("Speaker"),
-			18,
-			ETextJustify::Center,
-			FLinearColor(0.93f, 0.84f, 0.65f, 1.0f),
+			FText::FromString(TEXT("说话者")),
+			20,
+			EscapeUIv2::TitleGold(),
+			ETextJustify::Left,
 			false,
-			true);
-		EscapeWidgetBuilderUtils::FillOverlaySlot(Nameplate->AddChildToOverlay(SpeakerName), FMargin(36.0f, 6.0f, 36.0f, 6.0f));
+			true,
+			40);
+		if (UOverlaySlot* NameSlot = NameplateOverlay->AddChildToOverlay(SpeakerName))
+		{
+			NameSlot->SetHorizontalAlignment(HAlign_Fill);
+			NameSlot->SetVerticalAlignment(VAlign_Center);
+			NameSlot->SetPadding(FMargin(44.0f, 0.0f, 28.0f, 2.0f));
+		}
 
-		USizeBox* OptionsViewport = WidgetTree->ConstructWidget<USizeBox>(
-			USizeBox::StaticClass(),
-			TEXT("SizeBox_OptionsViewport"));
-		OptionsViewport->SetWidthOverride(OptionViewportWidth);
-		OptionsViewport->SetHeightOverride(OptionViewportHeight);
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			OptionsViewport,
-			FVector2D(1092.48f, 532.44f),
-			FVector2D(OptionViewportWidth, OptionViewportHeight),
-			5);
-
-		UScrollBox* OptionsScroll = WidgetTree->ConstructWidget<UScrollBox>(
-			UScrollBox::StaticClass(),
-			TEXT("ScrollBox_Options"));
-		OptionsScroll->bIsVariable = true;
-		OptionsScroll->SetScrollBarVisibility(ESlateVisibility::Collapsed);
-		OptionsViewport->SetContent(OptionsScroll);
-
-		UVerticalBox* OptionsBox = WidgetTree->ConstructWidget<UVerticalBox>(
-			UVerticalBox::StaticClass(),
-			TEXT("OptionsBox"));
-		OptionsBox->bIsVariable = true;
-		OptionsScroll->AddChild(OptionsBox);
-
-		UTextBlock* DialogueText = MakeText(
+		// 对白正文区域（左缘与名牌字首齐平，1.5× 舒适行距）
+		UTextBlock* SpeakerContext = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("SpeakerContextTextBlock"),
-			TEXT("Dialogue text appears here."),
-			27,
+			FText::FromString(TEXT("对白正文内容……")),
+			20,
+			EscapeUIv2::LuminousIvory(),
 			ETextJustify::Left,
-			FLinearColor(0.045f, 0.065f, 0.09f, 1.0f),
 			true,
 			true);
-		DialogueText->SetWrapTextAt(1260.0f);
-		DialogueText->SetLineHeightPercentage(1.15f);
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			DialogueText,
-			FVector2D(480.0f, 768.0f),
-			FVector2D(1260.0f, 182.0f),
-			2);
+		SpeakerContext->SetLineHeightPercentage(1.5f);
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, SpeakerContext, FVector2D(468.0f, 818.0f), FVector2D(1210.0f, 156.0f), 5);
 
-		UHorizontalBox* DialogueTools = WidgetTree->ConstructWidget<UHorizontalBox>(
-			UHorizontalBox::StaticClass(),
-			TEXT("HorizontalBox_DialogueTools"));
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			DialogueTools,
-			FVector2D(1532.16f, 710.64f),
-			FVector2D(243.84f, 47.52f),
-			6);
+		// 右上角对白工具栏（移至顶细轨上方 10px，右缘 X=1694 与选项区齐平，绝不跨压顶金线）
+		UHorizontalBox* ToolsRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HorizontalBox_DialogueTools"));
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, ToolsRow, FVector2D(1446.0f, 734.0f), FVector2D(248.0f, 38.0f), 6);
 
-		UButton* HistoryButton = MakeTextureContentButton(
-			WidgetTree,
-			TEXT("Button_History"),
-			TEXT("Image_HistoryButton"),
-			Textures.HistoryButton);
-		UHorizontalBoxSlot* HistorySlot = DialogueTools->AddChildToHorizontalBox(HistoryButton);
-		HistorySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		HistorySlot->SetPadding(FMargin(0.0f, 0.0f, 4.0f, 0.0f));
+		UButton* HistoryBtn = MakeToolButton(
+			WidgetTree, TEXT("Button_History"), TEXT("Image_HistoryButton"), TEXT("Text_HistoryButton"),
+			Textures.IconHistory, TEXT("记录"));
+		if (UHorizontalBoxSlot* HistSlot = ToolsRow->AddChildToHorizontalBox(HistoryBtn))
+		{
+			HistSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HistSlot->SetPadding(FMargin(0.0f, 0.0f, 10.0f, 0.0f));
+		}
 
-		UButton* SkipButton = MakeTextureContentButton(
-			WidgetTree,
-			TEXT("Button_Skip"),
-			TEXT("Image_SkipButton"),
-			Textures.SkipButton);
-		UHorizontalBoxSlot* SkipSlot = DialogueTools->AddChildToHorizontalBox(SkipButton);
-		SkipSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		SkipSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+		UButton* SkipBtn = MakeToolButton(
+			WidgetTree, TEXT("Button_Skip"), TEXT("Image_SkipButton"), TEXT("Text_SkipButton"),
+			Textures.IconSkip, TEXT("跳过"));
+		if (UHorizontalBoxSlot* SkipSlot = ToolsRow->AddChildToHorizontalBox(SkipBtn))
+		{
+			SkipSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
 
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			MakeImage(
-				WidgetTree,
-				TEXT("Image_Divider"),
-				Textures.Divider),
-			FVector2D(560.0f, 974.0f),
-			FVector2D(920.0f, 46.0f),
-			3);
-		UImage* ContinueIndicator = MakeImage(
+		// 右下角无选项继续推进微星指示标
+		UImage* ContinueImg = EscapeWidgetBuilderUtils::MakeDecorImage(
 			WidgetTree,
 			TEXT("Image_ContinueIndicator"),
-			Textures.ContinueIndicator);
-		ContinueIndicator->bIsVariable = true;
-		EscapeWidgetBuilderUtils::AddToCanvas(
-			Canvas,
-			ContinueIndicator,
-			FVector2D(1554.0f, 971.0f),
-			FVector2D(133.0f, 54.0f),
-			4);
+			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.ContinueIndicator),
+			true);
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, ContinueImg, FVector2D(1668.0f, 976.0f), FVector2D(24.0f, 24.0f), 6);
+
+		// 对白框右上方的底部贴靠动态选项区（VAlign_Bottom 使 2 条选项紧贴顶轨上方 16px，绝不悬空）
+		USizeBox* OptionsViewport = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SizeBox_OptionsViewport"));
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, OptionsViewport, FVector2D(1174.0f, 480.0f), FVector2D(520.0f, 238.0f), 6);
+
+		UOverlay* OptionsAlign = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_OptionsAlign"));
+		OptionsViewport->SetContent(OptionsAlign);
+
+		UScrollBox* OptionsScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("ScrollBox_Options"));
+		OptionsScroll->bIsVariable = true;
+		EscapeWidgetBuilderUtils::ApplyUIv2ScrollStyle(OptionsScroll);
+		if (UOverlaySlot* ScrollAlignSlot = OptionsAlign->AddChildToOverlay(OptionsScroll))
+		{
+			ScrollAlignSlot->SetHorizontalAlignment(HAlign_Fill);
+			ScrollAlignSlot->SetVerticalAlignment(VAlign_Bottom);
+		}
+
+		UVerticalBox* OptionsBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("OptionsBox"));
+		OptionsBox->bIsVariable = true;
+		if (UScrollBoxSlot* OptSlot = Cast<UScrollBoxSlot>(OptionsScroll->AddChild(OptionsBox)))
+		{
+			OptSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 		return true;
@@ -438,12 +378,12 @@ namespace DialogueWidgetBuilder
 bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgets()
 {
 	FString Error;
-	const bool bSucceeded = BuildDialogueWidgetsAtPath(TEXT("/Game/UI/Dialogue"), Error);
-	if (!bSucceeded)
+	const bool bBuilt = BuildDialogueWidgetsAtPath(DialogueWidgetBuilder::DefaultAssetDirectory, Error);
+	if (!bBuilt)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Dialogue widget build failed: %s"), *Error);
+		UE_LOG(LogTemp, Error, TEXT("Dialogue UI build failed: %s"), *Error);
 	}
-	return bSucceeded;
+	return bBuilt;
 }
 
 bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgetsAtPath(
@@ -475,7 +415,8 @@ bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgetsAtPath(
 		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
 			OptionBlueprint,
 			FString::Printf(TEXT("%s/%s"), *AssetDirectory, TEXT("WBP_DialogueOption")),
-			OutError))
+			OutError,
+			UDialogueOptionWidget::StaticClass()))
 	{
 		return false;
 	}
@@ -490,7 +431,8 @@ bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgetsAtPath(
 		|| !EscapeWidgetBuilderUtils::CompileAndVerifyWidgetBlueprint(
 			DialogueBlueprint,
 			FString::Printf(TEXT("%s/%s"), *AssetDirectory, TEXT("WBP_Dialogue")),
-			OutError))
+			OutError,
+			UDialogueWidget::StaticClass()))
 	{
 		return false;
 	}
@@ -508,6 +450,6 @@ bool UDialogueWidgetBuilderLibrary::BuildDialogueWidgetsAtPath(
 	return EscapeWidgetBuilderUtils::SaveAssetPackages(
 		{ OptionBlueprint, DialogueBlueprint },
 		AssetDirectory,
-		TEXT("dialogue"),
+		DialogueWidgetBuilder::ContextLabel,
 		OutError);
 }

@@ -3,6 +3,7 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "UI/EscapeUIStyleTokens.h"
 
 void UCharacterAttributeRowWidget::NativePreConstruct()
 {
@@ -10,7 +11,10 @@ void UCharacterAttributeRowWidget::NativePreConstruct()
 
 	if (Image_RowSkin)
 	{
-		Image_RowSkin->SetBrushFromTexture(RowSkinTexture);
+		if (RowSkinTexture)
+		{
+			Image_RowSkin->SetBrush(EscapeUIv2::MakeNineSliceBrush2x(RowSkinTexture, 40.f, 0.f, 60.f, 0.f));
+		}
 		Image_RowSkin->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 

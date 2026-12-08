@@ -82,9 +82,20 @@ void UEscapeAttackRuntimeComponent::UpdateTickState()
 		for (const auto& Pair : ActiveAttacks)
 		{
 			const UEscapeAttackInstance* Instance = Pair.Value.Get();
-			if (IsValid(Instance) && Instance->Detector && Instance->Detector->IsDetectionActive())
+			if (!IsValid(Instance))
 			{
-				bNeedsTick = true;
+				continue;
+			}
+			for (const TObjectPtr<UEscapeAttackDetector>& Detector : Instance->Detectors)
+			{
+				if (Detector && Detector->IsDetectionActive())
+				{
+					bNeedsTick = true;
+					break;
+				}
+			}
+			if (bNeedsTick)
+			{
 				break;
 			}
 		}
@@ -135,6 +146,21 @@ void UEscapeAttackRuntimeComponent::ReleaseDetectorToPool(TObjectPtr<UEscapeAtta
 	}
 }
 
+void UEscapeAttackRuntimeComponent::ReleaseAllDetectorsToPool(TArray<TObjectPtr<UEscapeAttackDetector>>& Detectors)
+{
+	if (Detectors.IsEmpty())
+	{
+		return;
+	}
+	// 先整体移走数组，避免 StopDetection 回调重入观察到即将释放的旧检测器。
+	TArray<TObjectPtr<UEscapeAttackDetector>> Closing = MoveTemp(Detectors);
+	Detectors.Reset();
+	for (TObjectPtr<UEscapeAttackDetector>& Slot : Closing)
+	{
+		ReleaseDetectorToPool(Slot);
+	}
+}
+
 void UEscapeAttackRuntimeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -151,9 +177,27 @@ void UEscapeAttackRuntimeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	for (const TStrongObjectPtr<UEscapeAttackInstance>& Guard : Instances)
 	{
 		UEscapeAttackInstance* Instance = Guard.Get();
-		if (Instance && IsAttackActive(Instance->Context.Handle) && Instance->Detector && Instance->Detector->IsDetectionActive())
+		if (!Instance || !IsAttackActive(Instance->Context.Handle) || Instance->Detectors.IsEmpty())
 		{
-			Instance->Detector->TickDetection(DeltaTime);
+			continue;
+		}
+		// 复制本实例的检测器快照，防止第 1 个部位命中触发弹反/取消后直接修改 Instance->Detectors。
+		TArray<TStrongObjectPtr<UEscapeAttackDetector>> DetectorGuards;
+		DetectorGuards.Reserve(Instance->Detectors.Num());
+		for (const TObjectPtr<UEscapeAttackDetector>& Detector : Instance->Detectors)
+		{
+			if (IsValid(Detector) && Detector->IsDetectionActive())
+			{
+				DetectorGuards.Emplace(Detector.Get());
+			}
+		}
+		for (const TStrongObjectPtr<UEscapeAttackDetector>& DetectorGuard : DetectorGuards)
+		{
+			UEscapeAttackDetector* Detector = DetectorGuard.Get();
+			if (IsAttackActive(Instance->Context.Handle) && Detector && Detector->IsDetectionActive())
+			{
+				Detector->TickDetection(DeltaTime);
+			}
 		}
 	}
 	UpdateTickState();
@@ -197,47 +241,105 @@ bool UEscapeAttackRuntimeComponent::IsAttackActive(const FEscapeAttackHandle& Ha
 	return !bEndingPlay && FindAttack(Handle) != nullptr;
 }
 
-bool UEscapeAttackRuntimeComponent::BeginDetection(const FEscapeAttackHandle& Handle, UEscapeAttackDetector* Detector)
+int32 UEscapeAttackRuntimeComponent::GetActiveDetectorCount(const FEscapeAttackHandle& Handle) const
+{
+	const UEscapeAttackInstance* Instance = FindAttack(Handle);
+	if (bEndingPlay || !Instance)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	for (const TObjectPtr<UEscapeAttackDetector>& Detector : Instance->Detectors)
+	{
+		if (IsValid(Detector) && Detector->IsDetectionActive())
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+bool UEscapeAttackRuntimeComponent::AttachAndStartDetector(
+	const FEscapeAttackHandle& Handle,
+	UEscapeAttackDetector* Detector,
+	bool bAllowParallel)
 {
 	UEscapeAttackInstance* Instance = FindAttack(Handle);
-	if (bEndingPlay || !Instance || !IsValid(Detector) || Detector->GetOuter() != this || Detector->IsDetectionActive() ||
-		(Instance->Detector && Instance->Detector != Detector && Instance->Detector->IsDetectionActive()))
+	if (bEndingPlay || !Instance || !IsValid(Detector) || Detector->GetOuter() != this || Detector->IsDetectionActive())
 	{
 		return false;
 	}
-	// 同一攻击可在多个动画窗口间替换已停止的检测器；命中去重仍留在攻击实例中。
+	if (!bAllowParallel)
+	{
+		for (const TObjectPtr<UEscapeAttackDetector>& Existing : Instance->Detectors)
+		{
+			if (Existing && Existing.Get() != Detector && Existing->IsDetectionActive())
+			{
+				return false;
+			}
+		}
+	}
+	// 禁止将已被其他攻击实例占用的检测器跨实例复用。
 	for (const auto& Pair : ActiveAttacks)
 	{
-		if (Pair.Value.Get() != Instance && Pair.Value->Detector == Detector)
+		if (Pair.Value.Get() != Instance && Pair.Value && Pair.Value->Detectors.Contains(Detector))
 		{
 			return false;
 		}
 	}
-	if (Instance->Detector && Instance->Detector != Detector)
+	if (!bAllowParallel)
 	{
-		ReleaseDetectorToPool(Instance->Detector);
+		for (int32 Index = Instance->Detectors.Num() - 1; Index >= 0; --Index)
+		{
+			if (Instance->Detectors[Index].Get() != Detector)
+			{
+				TObjectPtr<UEscapeAttackDetector> Removed = Instance->Detectors[Index];
+				Instance->Detectors.RemoveAtSwap(Index);
+				ReleaseDetectorToPool(Removed);
+			}
+		}
 	}
-	Instance->Detector = Detector;
+	if (!Instance->Detectors.Contains(Detector))
+	{
+		Instance->Detectors.Add(Detector);
+	}
 	const FEscapeAttackContext Snapshot = Instance->Context;
 	TStrongObjectPtr<UEscapeAttackDetector> DetectorGuard(Detector);
 	const bool bStarted = Detector->StartDetection(this, Snapshot);
 	if (!bStarted)
 	{
-		if (UEscapeAttackInstance* Current = FindAttack(Handle); Current && Current->Detector == Detector)
+		if (UEscapeAttackInstance* Current = FindAttack(Handle))
 		{
-			ReleaseDetectorToPool(Current->Detector);
+			const int32 FoundIndex = Current->Detectors.IndexOfByKey(Detector);
+			if (FoundIndex != INDEX_NONE)
+			{
+				TObjectPtr<UEscapeAttackDetector> FailedSlot = Current->Detectors[FoundIndex];
+				Current->Detectors.RemoveAtSwap(FoundIndex);
+				ReleaseDetectorToPool(FailedSlot);
+			}
 		}
 		UpdateTickState();
 		return false;
 	}
 	UpdateTickState();
 	// Start 内可以同步提交并取消攻击，不跨回调保存 Map 元素引用。
-	return IsAttackActive(Handle) && FindAttack(Handle)->Detector == Detector;
+	UEscapeAttackInstance* Current = FindAttack(Handle);
+	return Current && Current->Detectors.Contains(Detector);
 }
 
-bool UEscapeAttackRuntimeComponent::BeginMeleeWeaponDetection(const FEscapeAttackHandle& Handle,
+bool UEscapeAttackRuntimeComponent::BeginDetection(const FEscapeAttackHandle& Handle, UEscapeAttackDetector* Detector)
+{
+	return AttachAndStartDetector(Handle, Detector, false);
+}
+
+bool UEscapeAttackRuntimeComponent::AddDetection(const FEscapeAttackHandle& Handle, UEscapeAttackDetector* Detector)
+{
+	return AttachAndStartDetector(Handle, Detector, true);
+}
+
+bool UEscapeAttackRuntimeComponent::StartMeleeWeaponDetectorInternal(const FEscapeAttackHandle& Handle,
 	UMeshComponent* WeaponMesh, FName StartSocket, FName EndSocket, float Radius,
-	float MaxSampleSpacing, int32 SoftQueryBudget)
+	float MaxSampleSpacing, int32 SoftQueryBudget, bool bAllowParallel)
 {
 	if (!IsAttackActive(Handle) || !IsValid(WeaponMesh))
 	{
@@ -247,14 +349,16 @@ bool UEscapeAttackRuntimeComponent::BeginMeleeWeaponDetection(const FEscapeAttac
 	if (!Detector || !Detector->Configure(WeaponMesh, StartSocket, EndSocket, Radius,
 		MaxSampleSpacing, SoftQueryBudget))
 	{
-		if (Detector && !bEndingPlay && PooledMeleeDetectors.Num() < MaxPooledMeleeDetectors)
+		if (Detector && !bEndingPlay && PooledMeleeDetectors.Num() < MaxPooledMeleeDetectors &&
+			!PooledMeleeDetectors.Contains(Detector))
 		{
 			PooledMeleeDetectors.Add(Detector);
 		}
-		UE_LOG(LogTemp, Warning, TEXT("武器轨迹检测未启动：Mesh 或 Start/End Socket 配置无效。"));
+		UE_LOG(LogTemp, Warning, TEXT("武器/部位轨迹检测未启动：Mesh [%s] 缺少 Socket/骨骼 [%s -> %s]。"),
+			*GetNameSafe(WeaponMesh), *StartSocket.ToString(), *EndSocket.ToString());
 		return false;
 	}
-	if (!BeginDetection(Handle, Detector))
+	if (!AttachAndStartDetector(Handle, Detector, bAllowParallel))
 	{
 		if (!bEndingPlay && !Detector->IsDetectionActive() && PooledMeleeDetectors.Num() < MaxPooledMeleeDetectors &&
 			!PooledMeleeDetectors.Contains(Detector))
@@ -266,11 +370,27 @@ bool UEscapeAttackRuntimeComponent::BeginMeleeWeaponDetection(const FEscapeAttac
 	return true;
 }
 
+bool UEscapeAttackRuntimeComponent::BeginMeleeWeaponDetection(const FEscapeAttackHandle& Handle,
+	UMeshComponent* WeaponMesh, FName StartSocket, FName EndSocket, float Radius,
+	float MaxSampleSpacing, int32 SoftQueryBudget)
+{
+	return StartMeleeWeaponDetectorInternal(
+		Handle, WeaponMesh, StartSocket, EndSocket, Radius, MaxSampleSpacing, SoftQueryBudget, false);
+}
+
+bool UEscapeAttackRuntimeComponent::AddMeleeWeaponDetection(const FEscapeAttackHandle& Handle,
+	UMeshComponent* WeaponMesh, FName StartSocket, FName EndSocket, float Radius,
+	float MaxSampleSpacing, int32 SoftQueryBudget)
+{
+	return StartMeleeWeaponDetectorInternal(
+		Handle, WeaponMesh, StartSocket, EndSocket, Radius, MaxSampleSpacing, SoftQueryBudget, true);
+}
+
 void UEscapeAttackRuntimeComponent::EndDetection(const FEscapeAttackHandle& Handle)
 {
 	if (UEscapeAttackInstance* Instance = FindAttack(Handle))
 	{
-		ReleaseDetectorToPool(Instance->Detector);
+		ReleaseAllDetectorsToPool(Instance->Detectors);
 	}
 	UpdateTickState();
 }
@@ -283,7 +403,7 @@ void UEscapeAttackRuntimeComponent::EndAttack(const FEscapeAttackHandle& Handle)
 		ActiveAttacks.Remove(Handle.InstanceId);
 		Instance->OnResolved.Unbind();
 		Instance->TargetGate.Unbind();
-		ReleaseDetectorToPool(Instance->Detector);
+		ReleaseAllDetectorsToPool(Instance->Detectors);
 	}
 	UpdateTickState();
 }
@@ -304,7 +424,7 @@ void UEscapeAttackRuntimeComponent::EndAllAttacks()
 	{
 		Pair.Value->OnResolved.Unbind();
 		Pair.Value->TargetGate.Unbind();
-		ReleaseDetectorToPool(Pair.Value->Detector);
+		ReleaseAllDetectorsToPool(Pair.Value->Detectors);
 	}
 	UpdateTickState();
 }
@@ -320,8 +440,23 @@ void UEscapeAttackRuntimeComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 bool UEscapeAttackRuntimeComponent::IsCandidateActive(const FEscapeAttackCandidate& Candidate) const
 {
 	const UEscapeAttackInstance* Instance = FindAttack(Candidate.Handle);
-	return !bEndingPlay && Instance && Instance->Detector && Instance->Detector->IsDetectionActive() &&
-		Instance->Detector.Get() == Candidate.DetectionSource.Get();
+	if (bEndingPlay || !Instance)
+	{
+		return false;
+	}
+	const UObject* SourceObj = Candidate.DetectionSource.Get();
+	if (!SourceObj)
+	{
+		return false;
+	}
+	for (const TObjectPtr<UEscapeAttackDetector>& Detector : Instance->Detectors)
+	{
+		if (Detector.Get() == SourceObj)
+		{
+			return Detector->IsDetectionActive();
+		}
+	}
+	return false;
 }
 
 FEscapeAttackResult UEscapeAttackRuntimeComponent::SubmitAttackCandidate(const FEscapeAttackCandidate& Candidate)

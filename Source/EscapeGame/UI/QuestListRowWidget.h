@@ -9,6 +9,7 @@
 #include "QuestListRowWidget.generated.h"
 
 class UButton;
+class UImage;
 class UTextBlock;
 
 /** 任务行被点击时向 Journal 广播自身缓存的稳定 QuestID。 */
@@ -76,13 +77,22 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_QuestStatus;
 
+	/** 可选选中态背景高亮叠加图（T_Quest_Row_Selected），在 C++ SetSelected 中自动切换显隐。 */
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Image_SelectedBackground;
+
+	/** 可选任务状态/追踪徽标（T_Quest_Badge_Tracked / Active / Done）。 */
+	UPROPERTY(BlueprintReadOnly, Category="Quest", meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Image_QuestBadge;
+
 	// 美术选中态由 WBP 自己表现，C++ 只通知状态变化。
 	UFUNCTION(BlueprintImplementableEvent, Category="Quest", meta=(DisplayName="应用任务行选中状态"))
 	void BP_ApplySelectedState(bool bSelected);
 
 private:
-	/** 按缓存标题与追踪状态刷新标题显示。 */
+	/** 按缓存标题与追踪状态刷新标题与状态徽标。 */
 	void RefreshTitleText();
+	void RefreshQuestBadge();
 
 	/** Button_SelectQuest 的内部回调；验证 CachedQuestID 后再发出 OnQuestSelected。 */
 	UFUNCTION()
@@ -95,5 +105,6 @@ private:
 	FGameplayTag CachedQuestID;
 
 	FText CachedQuestTitle;
+	EQuestState CachedQuestState = EQuestState::Active;
 	bool bCachedTracked = false;
 };

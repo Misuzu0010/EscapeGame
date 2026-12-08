@@ -72,12 +72,14 @@ namespace
 				return EMontageNotifyTrackGroup::HitDetection;
 			}
 			if (Tag == EscapeGameplayTags::Window_Combat_DodgeIFrame ||
-				Tag == EscapeGameplayTags::Window_Combat_Parry)
+				Tag == EscapeGameplayTags::Window_Combat_Parry ||
+				Tag == EscapeGameplayTags::Window_Combat_SuperArmor)
 			{
 				return EMontageNotifyTrackGroup::InvincibleAndParry;
 			}
 			if (Tag == EscapeGameplayTags::Window_Combat_Combo ||
-				Tag == EscapeGameplayTags::Window_Combat_InputLatch)
+				Tag == EscapeGameplayTags::Window_Combat_InputLatch ||
+				Tag == EscapeGameplayTags::Window_AI_ComboBranch)
 			{
 				return EMontageNotifyTrackGroup::ComboWindow;
 			}

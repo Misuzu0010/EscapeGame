@@ -4,6 +4,7 @@
 #include "AbilitySystemInterface.h"
 #include "AI/Enemies/EscapeMeleeEnemyCharacter.h"
 #include "AIController.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
@@ -14,9 +15,16 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Interfaces/EscapeCombatDamageable.h"
 #include "Interfaces/EscapeCombatWeaponProvider.h"
+#include "TimerManager.h"
+
+namespace
+{
+	constexpr float EnemyWindupTurnIntervalSeconds = 1.f / 60.f;
+}
 
 UEscapeEnemyMeleeAbility::UEscapeEnemyMeleeAbility()
 {
@@ -157,6 +165,7 @@ void UEscapeEnemyMeleeAbility::ActivateAbility(const FGameplayAbilitySpecHandle 
 	MontageTask->ReadyForActivation();
 	if (IsActive() && !IsEndingEscapeAbility())
 	{
+		StartWindupTurnTracking(Target);
 		NotifyArbiterAbilityActivated(EMasterCombatState::Attacking);
 	}
 }
@@ -165,6 +174,7 @@ void UEscapeEnemyMeleeAbility::OnEscapeAbilityEnd(const FGameplayAbilitySpecHand
 	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
 	bool bReplicateEndAbility, bool bWasCancelled)
 {
+	StopWindupTurnTracking();
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
 		ASC->OnMeleeDetectionWindowBegin.RemoveDynamic(this, &UEscapeEnemyMeleeAbility::HandleDetectionBegin);
@@ -176,6 +186,89 @@ void UEscapeEnemyMeleeAbility::OnEscapeAbilityEnd(const FGameplayAbilitySpecHand
 	ActiveMontage = nullptr;
 }
 
+void UEscapeEnemyMeleeAbility::StartWindupTurnTracking(AActor* TargetActor)
+{
+	StopWindupTurnTracking();
+	if (WindupTurnRateDegPerSec <= KINDA_SMALL_NUMBER || !IsValid(TargetActor))
+	{
+		return;
+	}
+	LockedAttackTarget = TargetActor;
+	if (UWorld* World = GetWorld())
+	{
+		LastWindupTurnWorldTime = World->GetTimeSeconds();
+		World->GetTimerManager().SetTimer(
+			WindupTurnTimerHandle,
+			this,
+			&UEscapeEnemyMeleeAbility::TickWindupTurnTracking,
+			EnemyWindupTurnIntervalSeconds,
+			true);
+	}
+}
+
+void UEscapeEnemyMeleeAbility::StopWindupTurnTracking()
+{
+	LockedAttackTarget.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(WindupTurnTimerHandle);
+	}
+}
+
+void UEscapeEnemyMeleeAbility::TickWindupTurnTracking()
+{
+	if (!IsActive() || IsEndingEscapeAbility() || DetectionMontageInstanceId != INDEX_NONE)
+	{
+		StopWindupTurnTracking();
+		return;
+	}
+	ACharacter* AvatarCharacter = Cast<ACharacter>(GetEscapeAvatarActor());
+	AActor* Target = LockedAttackTarget.Get();
+	UWorld* World = GetWorld();
+	if (!AvatarCharacter || !IsValid(Target) || !World)
+	{
+		StopWindupTurnTracking();
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const float DeltaSeconds = FMath::Clamp(static_cast<float>(Now - LastWindupTurnWorldTime), 0.f, 0.1f);
+	LastWindupTurnWorldTime = Now;
+	if (DeltaSeconds <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	const FVector ToTarget = (Target->GetActorLocation() - AvatarCharacter->GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return;
+	}
+
+	// 若近战动作启用了 RootMotion 且前摇自带偏航旋转，叠加累计 RootMotion 偏航，避免追踪与动画自带旋身打架。
+	float AnimRootYawDeg = 0.f;
+	if (ActiveMontage && ActiveMontage->HasRootMotion())
+	{
+		if (const USkeletalMeshComponent* Mesh = AvatarCharacter->GetMesh())
+		{
+			if (const UAnimInstance* AnimInstance = Mesh->GetAnimInstance();
+				AnimInstance && AnimInstance->Montage_IsPlaying(ActiveMontage))
+			{
+				const float Position = AnimInstance->Montage_GetPosition(ActiveMontage);
+				if (Position > KINDA_SMALL_NUMBER)
+				{
+					const FAnimExtractContext ExtractContext;
+					const FTransform CumulativeRootMotion = ActiveMontage->ExtractRootMotionFromTrackRange(0.f, Position, ExtractContext);
+					AnimRootYawDeg = CumulativeRootMotion.GetRotation().Rotator().Yaw;
+				}
+			}
+		}
+	}
+
+	const FRotator CurrentRot = AvatarCharacter->GetActorRotation();
+	const FRotator TargetRot(0.f, FRotator::NormalizeAxis(ToTarget.Rotation().Yaw + AnimRootYawDeg), 0.f);
+	const FRotator NewRot = FMath::RInterpConstantTo(CurrentRot, TargetRot, DeltaSeconds, WindupTurnRateDegPerSec);
+	AvatarCharacter->SetActorRotation(FRotator(CurrentRot.Pitch, NewRot.Yaw, CurrentRot.Roll));
+}
+
 void UEscapeEnemyMeleeAbility::HandleDetectionBegin(USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation, int32 MontageInstanceId)
 {
@@ -184,6 +277,8 @@ void UEscapeEnemyMeleeAbility::HandleDetectionBegin(USkeletalMeshComponent* Sour
 	{
 		return;
 	}
+	// 进入挥刀命中检测窗口即刻锁死朝向，避免挥砍中自旋追人破坏闪避与弹反体验。
+	StopWindupTurnTracking();
 	if (const AEscapeMeleeEnemyCharacter* Enemy = Cast<AEscapeMeleeEnemyCharacter>(GetEscapeAvatarActor());
 		Enemy && !Enemy->CanRunCombatActions())
 	{

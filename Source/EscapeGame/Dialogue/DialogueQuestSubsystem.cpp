@@ -1332,11 +1332,34 @@ bool UDialogueQuestSubsystem::BuildQuestDisplayData(const FGameplayTag& QuestID,
 	OutDisplayData.Objectives.Reset();
 	OutDisplayData.Objectives.Reserve(QuestDefinition->Objectives.Num());
 
+	auto ResolveFallbackObjectiveText = [](const FQuestObjectiveDefinition& Def) -> FText
+	{
+		if (!Def.Description.IsEmpty())
+		{
+			return Def.Description;
+		}
+		if (!Def.HintText.IsEmpty())
+		{
+			return Def.HintText;
+		}
+		switch (Def.ObjectiveType)
+		{
+		case EObjectiveType::TalkToNPC:         return FText::FromString(TEXT("与目标角色对话"));
+		case EObjectiveType::CollectItem:       return FText::FromString(TEXT("收集目标物品"));
+		case EObjectiveType::UseItem:           return FText::FromString(TEXT("使用指定物品"));
+		case EObjectiveType::SolvePuzzle:       return FText::FromString(TEXT("解开机关谜题"));
+		case EObjectiveType::KillEnemy:         return FText::FromString(TEXT("击败目标敌人"));
+		case EObjectiveType::ReachLocation:     return FText::FromString(TEXT("前往目标地点"));
+		case EObjectiveType::TriggerWorldEvent: return FText::FromString(TEXT("触发目标事件"));
+		default:                                return FText::FromString(TEXT("完成任务目标"));
+		}
+	};
+
 	for (const FQuestObjectiveDefinition& Definition : QuestDefinition->Objectives)
 	{
 		FQuestObjectiveDisplayData& QuestObjectiveDisplayData = OutDisplayData.Objectives.Emplace_GetRef();
 		QuestObjectiveDisplayData.RequiredCount = Definition.RequiredCount;
-		QuestObjectiveDisplayData.ObjectiveDisplayText = Definition.Description;
+		QuestObjectiveDisplayData.ObjectiveDisplayText = ResolveFallbackObjectiveText(Definition);
 		QuestObjectiveDisplayData.bOptional = Definition.bOptional;
 		QuestObjectiveDisplayData.HintText = Definition.HintText;
 

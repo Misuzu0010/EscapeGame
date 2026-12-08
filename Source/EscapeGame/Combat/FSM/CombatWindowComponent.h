@@ -25,6 +25,9 @@ struct FActiveCombatWindowEntry
 	/** 来源 Montage 播放实例编号；INDEX_NONE 表示非 Montage 或测试合成心跳脉冲。 */
 	int32 MontageInstanceId = INDEX_NONE;
 
+	/** 可选子通道/部位标识（如近战检测的 Axe、LeftHand、Tail），使同 Montage 上不同部位的重叠窗口独立共存。 */
+	FName ChannelName = NAME_None;
+
 	/** 触发该窗口的骨骼网格组件。 */
 	TWeakObjectPtr<USkeletalMeshComponent> SourceMesh;
 
@@ -69,17 +72,21 @@ public:
 
 	/**
 	 * 注册或刷新一个窗口心跳脉冲。
-	 * 同一 WindowTag 从无到有打开时，会对称同步 ASC 窗口广播与近战检测。
+	 * 同一 WindowTag 从无到有打开时，会对称同步 ASC 窗口广播与近战检测；不同 ChannelName 可在同一 Montage 上独立重叠共存。
 	 */
 	void PulseWindow(
 		const FGameplayTag& WindowTag,
 		int32 MontageInstanceId = INDEX_NONE,
 		USkeletalMeshComponent* SourceMesh = nullptr,
 		UAnimSequenceBase* Animation = nullptr,
-		bool bAllowSyntheticHeartbeat = false);
+		bool bAllowSyntheticHeartbeat = false,
+		FName ChannelName = NAME_None);
 
-	/** 显式关闭匹配的窗口条目（按 MontageInstanceId 精确匹配；传 INDEX_NONE 时匹配同标签的旧/全局条目）。 */
-	void EndWindowExplicit(const FGameplayTag& WindowTag, int32 MontageInstanceId = INDEX_NONE);
+	/** 显式关闭匹配的窗口条目（按 MontageInstanceId 与 ChannelName 精确匹配；MontageInstanceId=INDEX_NONE 且 ChannelName=None 时匹配同标签全部条目）。 */
+	void EndWindowExplicit(
+		const FGameplayTag& WindowTag,
+		int32 MontageInstanceId = INDEX_NONE,
+		FName ChannelName = NAME_None);
 
 	/** 被动打断或死亡时强制关闭所有活跃窗口并对称清理 ASC/近战检测状态。 */
 	void ForceCloseAllWindows(bool bEndAttackRuntime = true);
@@ -96,6 +103,9 @@ public:
 
 	/** 判断指定窗口标签是否在特定 Montage 实例上处于开放状态。 */
 	bool IsWindowOpenForMontage(const FGameplayTag& WindowTag, int32 MontageInstanceId) const;
+
+	/** 判断指定窗口标签是否在特定 Montage 实例的指定子通道（部位）上处于开放状态。 */
+	bool IsWindowOpenForMontageChannel(const FGameplayTag& WindowTag, int32 MontageInstanceId, FName ChannelName) const;
 
 	/** 获取当前托管的活跃窗口条目数量。 */
 	int32 GetActiveWindowEntryCount() const { return ActiveWindows.Num(); }

@@ -87,6 +87,14 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UButton> Button_CloseJournal;
 
+	/** 顶部统一菜单导航按钮：切换至角色属性页。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> Button_NavAttributes;
+
+	/** 顶部统一菜单导航按钮：切换至背包页。 */
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UButton> Button_NavInventory;
+
 	/**
 	 * WBP_QuestJournal 左栏中的动态任务容器。
 	 * 通过 QuestRows 池化复用 WBP_QuestRow，多余行折叠并重置显示。
@@ -112,6 +120,14 @@ private:
 	/** 响应关闭按钮或 Esc 键，通过 OnCloseRequested 交还控制器。 */
 	UFUNCTION()
 	void HandleCloseButtonClicked();
+
+	/** 顶部导航页签切换至角色属性页。 */
+	UFUNCTION()
+	void HandleNavAttributesClicked();
+
+	/** 顶部导航页签切换至背包页。 */
+	UFUNCTION()
+	void HandleNavInventoryClicked();
 
 	/** Subsystem 告知某项任务状态变化；打开时立即刷新，关闭时只设置 Dirty。 */
 	UFUNCTION()

@@ -14,6 +14,7 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputCoreTypes.h"
+#include "UI/EscapeUIStyleTokens.h"
 #include "UI/QuestListRowWidget.h"
 #include "UI/QuestTrackerWidget.h"
 
@@ -42,6 +43,14 @@ void UQuestJournalWidget::NativeOnInitialized()
 	{
 		Button_CloseJournal->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleCloseButtonClicked);
 	}
+	if (Button_NavAttributes)
+	{
+		Button_NavAttributes->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleNavAttributesClicked);
+	}
+	if (Button_NavInventory)
+	{
+		Button_NavInventory->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleNavInventoryClicked);
+	}
 }
 
 void UQuestJournalWidget::NativeConstruct()
@@ -52,6 +61,14 @@ void UQuestJournalWidget::NativeConstruct()
 	if (Button_CloseJournal)
 	{
 		Button_CloseJournal->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleCloseButtonClicked);
+	}
+	if (Button_NavAttributes)
+	{
+		Button_NavAttributes->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleNavAttributesClicked);
+	}
+	if (Button_NavInventory)
+	{
+		Button_NavInventory->OnClicked.AddUniqueDynamic(this, &UQuestJournalWidget::HandleNavInventoryClicked);
 	}
 }
 
@@ -249,6 +266,14 @@ void UQuestJournalWidget::NativeDestruct()
 	{
 		Button_CloseJournal->OnClicked.RemoveDynamic(this, &UQuestJournalWidget::HandleCloseButtonClicked);
 	}
+	if (Button_NavAttributes)
+	{
+		Button_NavAttributes->OnClicked.RemoveDynamic(this, &UQuestJournalWidget::HandleNavAttributesClicked);
+	}
+	if (Button_NavInventory)
+	{
+		Button_NavInventory->OnClicked.RemoveDynamic(this, &UQuestJournalWidget::HandleNavInventoryClicked);
+	}
 
 	if (QuestTrackWidget)
 	{
@@ -285,6 +310,22 @@ void UQuestJournalWidget::HandleCloseButtonClicked()
 	else
 	{
 		HideQuestJournal();
+	}
+}
+
+void UQuestJournalWidget::HandleNavAttributesClicked()
+{
+	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
+	{
+		Controller->ToggleCharacterAttributesUI();
+	}
+}
+
+void UQuestJournalWidget::HandleNavInventoryClicked()
+{
+	if (AEscapeGamePlayerController* Controller = Cast<AEscapeGamePlayerController>(GetOwningPlayer()))
+	{
+		Controller->ToggleInventoryUI();
 	}
 }
 
@@ -361,7 +402,7 @@ void UQuestJournalWidget::UpdateEmptyListIndicator(const bool bShowEmpty)
 			FSlateFontInfo FontInfo = EmptyListText->GetFont();
 			FontInfo.Size = 20;
 			EmptyListText->SetFont(FontInfo);
-			EmptyListText->SetColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.78f, 0.86f, 0.9f)));
+			EmptyListText->SetColorAndOpacity(FSlateColor(EscapeUIv2::SubheadStone()));
 			if (UVerticalBoxSlot* EmptySlot = VerticalBox_QuestList->AddChildToVerticalBox(EmptyListText))
 			{
 				EmptySlot->SetHorizontalAlignment(HAlign_Center);

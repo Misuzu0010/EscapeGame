@@ -41,6 +41,16 @@ AAICharacter_1::AAICharacter_1()
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
 	GetCharacterMovement()->MaxWalkSpeed = 500.f;
 
+	// 敌人胶囊体与骨骼网格一律忽略相机通道，防止靠近敌人时防穿墙把敌人当墙顶飞镜头。
+	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
+	{
+		Capsule->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+	if (USkeletalMeshComponent* EnemyMesh = GetMesh())
+	{
+		EnemyMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	}
+
 }
 
 FVector AAICharacter_1::GetCombatLockPoint() const
@@ -213,7 +223,8 @@ void AAICharacter_1::RequestDamageReaction_Implementation(
 	const bool bDamageOrPostureApplied = DamageResult.bApplied || DamageResult.bPostureDamageApplied;
 	if (!bDeathHandled && !DamageResult.bKilled && bDamageOrPostureApplied)
 	{
-		// 现役受击管线统一写黑板仇恨目标并施加击退/浮空物理冲量。
+		// 现役受击管线统一写黑板仇恨目标；敌人与 Boss 受击不再施加物理冲量，
+		// 避免轻/重击将小怪或大体型 Boss 挑飞并破坏 RootMotion 与受击动画表现。
 		AActor* Attacker = DamageContext.InstigatorActor;
 		if (IsValid(Attacker) && Attacker != this)
 		{
@@ -223,14 +234,6 @@ void AAICharacter_1::RequestDamageReaction_Implementation(
 				{
 					Blackboard->SetValueAsObject(TEXT("TargetActor"), Attacker);
 				}
-			}
-		}
-
-		if (!DamageContext.HitImpulse.ContainsNaN() && !DamageContext.HitImpulse.IsNearlyZero())
-		{
-			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-			{
-				MoveComp->AddImpulse(DamageContext.HitImpulse, true);
 			}
 		}
 	}

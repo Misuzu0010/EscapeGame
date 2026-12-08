@@ -1,5 +1,6 @@
 #include "Combat/Encounter/CombatEncounterDirector.h"
 
+#include "AI/Boss/BossTacticalBrainComponent.h"
 #include "AbilitySystemInterface.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
@@ -345,6 +346,10 @@ void UCombatEncounterDirector::EnterBossPhase3()
 	bBossPhase3Triggered = true;
 	if (APawn* BossPawn = Cast<APawn>(BossActor))
 	{
+		if (UBossTacticalBrainComponent* BossBrain = BossPawn->FindComponentByClass<UBossTacticalBrainComponent>())
+		{
+			BossBrain->NotifyExternalPhaseTransition(3, true);
+		}
 		if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
 		{
 			if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())

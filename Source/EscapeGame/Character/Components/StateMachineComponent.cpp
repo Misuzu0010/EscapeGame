@@ -3,6 +3,7 @@
 
 #include "Character/Components/StateMachineComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -242,7 +243,6 @@ void UStateMachineComponent::RequestDamageReaction(
 	UEscapeAbilitySystemComponent* AbilitySystem = OwnerActor
 		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
 		: nullptr;
-	BindPostureChangeDelegate();
 	const UEscapeAttributeSet* Attributes = AbilitySystem
 		? AbilitySystem->GetSet<UEscapeAttributeSet>()
 		: nullptr;
@@ -250,6 +250,7 @@ void UStateMachineComponent::RequestDamageReaction(
 	const float PreviousPosture = CurrentPosture >= 0.f
 		? CurrentPosture + DamageResult.ActualPostureDamage
 		: -1.f;
+	BindPostureChangeDelegate(PreviousPosture);
 	if (OwnerActor && IsValid(DamageContext.InstigatorActor) && DamageContext.InstigatorActor != OwnerActor)
 	{
 		FVector ToSource = DamageContext.InstigatorActor->GetActorLocation() - OwnerActor->GetActorLocation();
@@ -401,7 +402,7 @@ void UStateMachineComponent::RequestDamageReaction(
 		}
 		else
 		{
-			if (CurrentPosture < HitBreakThreshold && PreviousPosture > HitBreakThreshold && !bHitBreakTriggered)
+			if (CurrentPosture < HitBreakThreshold && PreviousPosture >= HitBreakThreshold && !bHitBreakTriggered)
 			{
 				Selection.ReactionType = EDamageReactionType::HitBreak;
 				Selection.ReactionMontage = HitBreakMontage;
@@ -678,14 +679,15 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 		StartAirLargeHitChain(false);
 	}
 
-	float Duration = (bIsBlock || Selection.ReactionType == EDamageReactionType::HitBreak)
-		? HitBreakDuration
+	const bool bIsHitBreak = Selection.ReactionType == EDamageReactionType::HitBreak;
+	float Duration = (bIsBlock || bIsHitBreak)
+		? (HitBreakDuration > 0.f ? HitBreakDuration : 0.5f)
 		: HitReactionDuration;
 	ActiveReactionMontage = Selection.bAirborneLargeHit ? nullptr : Selection.ReactionMontage;
 	if (ActiveReactionMontage)
 	{
 		float PlayDuration = 0.f;
-		if (bIsBlock)
+		if (bIsBlock || bIsHitBreak)
 		{
 			UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr;
 			if (AnimInstance)
@@ -705,9 +707,9 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 				*GetNameSafe(ActiveReactionMontage));
 			ActiveReactionMontage = nullptr;
 		}
-		else if (bIsBlock)
+		else if (bIsBlock || (bIsHitBreak && HitBreakDuration <= 0.f))
 		{
-			// 自动模式使用完整蒙太奇的实际时长，不在开始淡出时提前开放攻击。
+			// 自动模式使用完整蒙太奇的实际时长（含 RateScale 折算与起身恢复段），不在半途硬切回待机。
 			Duration = PlayDuration;
 		}
 	}
@@ -842,6 +844,17 @@ void UStateMachineComponent::RestoreMoveInputAfterHardControl()
 	bHasMoveInputLock = false;
 }
 
+bool UStateMachineComponent::HasValidUnifiedKnockDownMontage() const
+{
+	return KnockDownMontage &&
+		!KnockDownStartSectionName.IsNone() &&
+		!KnockDownLoopSectionName.IsNone() &&
+		!KnockDownEndSectionName.IsNone() &&
+		KnockDownMontage->GetSectionIndex(KnockDownStartSectionName) != INDEX_NONE &&
+		KnockDownMontage->GetSectionIndex(KnockDownLoopSectionName) != INDEX_NONE &&
+		KnockDownMontage->GetSectionIndex(KnockDownEndSectionName) != INDEX_NONE;
+}
+
 void UStateMachineComponent::StartKnockDown()
 {
 	ACharacter* OwnerCharacter = Cast<ACharacter>(GetOwner());
@@ -851,22 +864,83 @@ void UStateMachineComponent::StartKnockDown()
 	}
 
 	bKnockDownActive = true;
+	bKnockDownLoopMinimumElapsed = false;
+	bUsingUnifiedKnockDownMontage = false;
+	ActiveKnockDownStage = EKnockDownStage::Inactive;
 	bStunActive = false;
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_Stun);
 		World->GetTimerManager().ClearTimer(TimerHandle_HitReaction);
+		World->GetTimerManager().ClearTimer(TimerHandle_KnockDownLoopMinimum);
 	}
 	ClearHitReaction();
-	OwnerCharacter->StopAnimMontage();
+	SetKnockDownPostureRecoveryPaused(true);
 	LockMoveInputForHardControl();
+
+	// 优先使用单 Montage 三段 Section（Start→Loop 自动衔接、Loop 自循环、条件满足后再切 End），彻底消除切段闪回 Idle。
+	// 若存在倒地蒙太奇则直接通过 DefaultSlot 自然 BlendIn 交叉淡化，避免先 StopAnimMontage 造成姿态瞬弹。
+	if (HasValidUnifiedKnockDownMontage())
+	{
+		bUsingUnifiedKnockDownMontage = true;
+		ActiveKnockDownStage = EKnockDownStage::Start;
+		ActiveKnockDownMontage = KnockDownMontage;
+		const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveKnockDownMontage, 1.f, KnockDownStartSectionName);
+		if (PlayDuration > 0.f)
+		{
+			if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
+			{
+				// 运行时兜底锁定 Start→Loop 与 Loop→Loop 链接，确保不会因资产默认设置提前 AutoBlendOut。
+				AnimInstance->Montage_SetNextSection(KnockDownStartSectionName, KnockDownLoopSectionName, ActiveKnockDownMontage);
+				AnimInstance->Montage_SetNextSection(KnockDownLoopSectionName, KnockDownLoopSectionName, ActiveKnockDownMontage);
+
+				FOnMontageEnded MontageEndedDelegate;
+				MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageEnded);
+				AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, ActiveKnockDownMontage);
+			}
+
+			const int32 StartSectionIdx = ActiveKnockDownMontage->GetSectionIndex(KnockDownStartSectionName);
+			const float StartSectionLength = (StartSectionIdx != INDEX_NONE)
+				? FMath::Max(0.f, ActiveKnockDownMontage->GetSectionLength(StartSectionIdx))
+				: 0.f;
+			const float MinimumLoopDuration = FMath::Max(2.f, KnockDownLoopMinimumDuration);
+			const float TotalMinimumDuration = StartSectionLength + MinimumLoopDuration;
+			if (UWorld* World = GetWorld())
+			{
+				World->GetTimerManager().SetTimer(
+					TimerHandle_KnockDownLoopMinimum,
+					this,
+					&UStateMachineComponent::OnKnockDownLoopMinimumElapsed,
+					TotalMinimumDuration,
+					false);
+			}
+			else
+			{
+				OnKnockDownLoopMinimumElapsed();
+			}
+			return;
+		}
+
+		UE_LOG(LogTemp, Warning, TEXT("整合倒地 Montage 播放失败：Owner=%s, Montage=%s；回退旧三段逻辑。"),
+			*GetNameSafe(OwnerCharacter), *GetNameSafe(ActiveKnockDownMontage));
+		ActiveKnockDownMontage = nullptr;
+		bUsingUnifiedKnockDownMontage = false;
+		ActiveKnockDownStage = EKnockDownStage::Inactive;
+	}
+	else if (KnockDownMontage)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("整合倒地 Montage 缺少 Start/Loop/End Section：Owner=%s, Montage=%s；回退旧三段逻辑。"),
+			*GetNameSafe(OwnerCharacter), *GetNameSafe(KnockDownMontage));
+	}
 
 	if (!KnockDownStartMontage)
 	{
+		OwnerCharacter->StopAnimMontage();
 		StartKnockDownLoop();
 		return;
 	}
 
+	ActiveKnockDownStage = EKnockDownStage::Start;
 	ActiveKnockDownMontage = KnockDownStartMontage;
 	const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveKnockDownMontage);
 	if (PlayDuration <= 0.f)
@@ -880,6 +954,11 @@ void UStateMachineComponent::StartKnockDown()
 
 	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
 	{
+		// 旧独立 Montage 路径在 BlendingOut 开始时立刻交叉融合切入 Loop，防止等到权重归零露出底层 Idle。
+		FOnMontageBlendingOutStarted BlendingOutDelegate;
+		BlendingOutDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageBlendingOut);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, ActiveKnockDownMontage);
+
 		FOnMontageEnded MontageEndedDelegate;
 		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageEnded);
 		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, ActiveKnockDownMontage);
@@ -893,6 +972,7 @@ void UStateMachineComponent::StartKnockDownLoop()
 		return;
 	}
 
+	ActiveKnockDownStage = EKnockDownStage::Loop;
 	bKnockDownLoopMinimumElapsed = false;
 	const float MinimumDuration = FMath::Max(2.f, KnockDownLoopMinimumDuration);
 	if (UWorld* World = GetWorld())
@@ -917,7 +997,7 @@ void UStateMachineComponent::StartKnockDownLoop()
 
 void UStateMachineComponent::PlayKnockDownLoopMontage()
 {
-	if (CurrentState != ECharacterState::KnockDown || !KnockDownLoopMontage)
+	if (CurrentState != ECharacterState::KnockDown || ActiveKnockDownStage == EKnockDownStage::Ending || !KnockDownLoopMontage)
 	{
 		return;
 	}
@@ -926,6 +1006,7 @@ void UStateMachineComponent::PlayKnockDownLoopMontage()
 	{
 		return;
 	}
+	ActiveKnockDownStage = EKnockDownStage::Loop;
 	ActiveKnockDownMontage = KnockDownLoopMontage;
 	const float PlayDuration = OwnerCharacter->PlayAnimMontage(ActiveKnockDownMontage);
 	if (PlayDuration <= 0.f)
@@ -938,6 +1019,10 @@ void UStateMachineComponent::PlayKnockDownLoopMontage()
 
 	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
 	{
+		FOnMontageBlendingOutStarted BlendingOutDelegate;
+		BlendingOutDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageBlendingOut);
+		AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, ActiveKnockDownMontage);
+
 		FOnMontageEnded MontageEndedDelegate;
 		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnKnockDownMontageEnded);
 		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, ActiveKnockDownMontage);
@@ -954,6 +1039,30 @@ void UStateMachineComponent::OnKnockDownLoopMinimumElapsed()
 	TryFinishKnockDownLoop();
 }
 
+void UStateMachineComponent::OnKnockDownMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (CurrentState != ECharacterState::KnockDown || bUsingUnifiedKnockDownMontage ||
+		bInterrupted || Montage != ActiveKnockDownMontage)
+	{
+		return;
+	}
+
+	if (Montage == KnockDownStartMontage)
+	{
+		ActiveKnockDownMontage = nullptr;
+		StartKnockDownLoop();
+	}
+	else if (Montage == KnockDownLoopMontage)
+	{
+		ActiveKnockDownMontage = nullptr;
+		TryFinishKnockDownLoop();
+		if (CurrentState == ECharacterState::KnockDown && ActiveKnockDownStage != EKnockDownStage::Ending && !ActiveKnockDownMontage)
+		{
+			PlayKnockDownLoopMontage();
+		}
+	}
+}
+
 void UStateMachineComponent::OnKnockDownMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
 	if (CurrentState != ECharacterState::KnockDown || Montage != ActiveKnockDownMontage)
@@ -962,6 +1071,19 @@ void UStateMachineComponent::OnKnockDownMontageEnded(UAnimMontage* Montage, bool
 	}
 	ActiveKnockDownMontage = nullptr;
 
+	if (bUsingUnifiedKnockDownMontage)
+	{
+		if (!bInterrupted || ActiveKnockDownStage == EKnockDownStage::Ending)
+		{
+			FinishKnockDownToIdle();
+		}
+		else if (bKnockDownLoopMinimumElapsed)
+		{
+			TryFinishKnockDownLoop();
+		}
+		return;
+	}
+
 	if (Montage == KnockDownStartMontage)
 	{
 		StartKnockDownLoop();
@@ -969,34 +1091,21 @@ void UStateMachineComponent::OnKnockDownMontageEnded(UAnimMontage* Montage, bool
 	else if (Montage == KnockDownLoopMontage)
 	{
 		TryFinishKnockDownLoop();
-		if (CurrentState == ECharacterState::KnockDown && !ActiveKnockDownMontage)
+		if (CurrentState == ECharacterState::KnockDown && ActiveKnockDownStage != EKnockDownStage::Ending && !ActiveKnockDownMontage)
 		{
 			PlayKnockDownLoopMontage();
 		}
 	}
 	else if (Montage == KnockDownEndMontage)
 	{
-		if (bInterrupted)
-		{
-			TryFinishKnockDownLoop();
-		}
-		else
-		{
-			SetState(ECharacterState::Idle);
-			if (AActor* OwnerActor = GetOwner())
-			{
-				if (UCombatActionArbiterComponent* Arbiter = OwnerActor->FindComponentByClass<UCombatActionArbiterComponent>())
-				{
-					Arbiter->ExitPassiveReactionState(EMasterCombatState::KnockDown);
-				}
-			}
-		}
+		FinishKnockDownToIdle();
 	}
 }
 
 void UStateMachineComponent::TryFinishKnockDownLoop()
 {
-	if (CurrentState != ECharacterState::KnockDown || !bKnockDownLoopMinimumElapsed)
+	if (CurrentState != ECharacterState::KnockDown || !bKnockDownLoopMinimumElapsed ||
+		ActiveKnockDownStage == EKnockDownStage::Ending)
 	{
 		return;
 	}
@@ -1005,13 +1114,46 @@ void UStateMachineComponent::TryFinishKnockDownLoop()
 	UCharacterMovementComponent* Movement = OwnerCharacter ? OwnerCharacter->GetCharacterMovement() : nullptr;
 	if (!Movement || !Movement->IsMovingOnGround())
 	{
-		if (!IsComponentTickEnabled())
+		RefreshComponentTickEnabled();
+		return;
+	}
+
+	if (bUsingUnifiedKnockDownMontage)
+	{
+		UAnimInstance* AnimInstance = (OwnerCharacter && OwnerCharacter->GetMesh())
+			? OwnerCharacter->GetMesh()->GetAnimInstance()
+			: nullptr;
+		if (!AnimInstance || !ActiveKnockDownMontage || !AnimInstance->Montage_IsPlaying(ActiveKnockDownMontage))
 		{
-			SetComponentTickEnabled(true);
+			FinishKnockDownToIdle();
+			return;
+		}
+
+		const FName CurrentSection = AnimInstance->Montage_GetCurrentSection(ActiveKnockDownMontage);
+		if (CurrentSection == KnockDownStartSectionName)
+		{
+			// 角色受时间膨胀等影响尚未离开 Start 时，待其自然进入 Loop 后再安排切 End。
+			RefreshComponentTickEnabled();
+			return;
+		}
+
+		ActiveKnockDownStage = EKnockDownStage::Ending;
+		RefreshComponentTickEnabled();
+		if (CurrentSection != KnockDownEndSectionName)
+		{
+			if (bWaitLoopCycleBeforeKnockDownEnd)
+			{
+				AnimInstance->Montage_SetNextSection(KnockDownLoopSectionName, KnockDownEndSectionName, ActiveKnockDownMontage);
+			}
+			else
+			{
+				AnimInstance->Montage_JumpToSection(KnockDownEndSectionName, ActiveKnockDownMontage);
+			}
 		}
 		return;
 	}
 
+	ActiveKnockDownStage = EKnockDownStage::Ending;
 	if (ActiveKnockDownMontage)
 	{
 		UAnimMontage* LoopMontageToStop = ActiveKnockDownMontage;
@@ -1022,17 +1164,10 @@ void UStateMachineComponent::TryFinishKnockDownLoop()
 		}
 	}
 
-	SetComponentTickEnabled(false);
+	RefreshComponentTickEnabled();
 	if (!OwnerCharacter || !KnockDownEndMontage)
 	{
-		SetState(ECharacterState::Idle);
-		if (OwnerCharacter)
-		{
-			if (UCombatActionArbiterComponent* Arbiter = OwnerCharacter->FindComponentByClass<UCombatActionArbiterComponent>())
-			{
-				Arbiter->ExitPassiveReactionState(EMasterCombatState::KnockDown);
-			}
-		}
+		FinishKnockDownToIdle();
 		return;
 	}
 
@@ -1042,12 +1177,7 @@ void UStateMachineComponent::TryFinishKnockDownLoop()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Knock Down End 播放失败：Owner=%s, Montage=%s；状态直接恢复 Idle。"),
 			*GetNameSafe(OwnerCharacter), *GetNameSafe(ActiveKnockDownMontage));
-		ActiveKnockDownMontage = nullptr;
-		SetState(ECharacterState::Idle);
-		if (UCombatActionArbiterComponent* Arbiter = OwnerCharacter->FindComponentByClass<UCombatActionArbiterComponent>())
-		{
-			Arbiter->ExitPassiveReactionState(EMasterCombatState::KnockDown);
-		}
+		FinishKnockDownToIdle();
 		return;
 	}
 
@@ -1059,15 +1189,103 @@ void UStateMachineComponent::TryFinishKnockDownLoop()
 	}
 }
 
+void UStateMachineComponent::SetKnockDownPostureRecoveryPaused(bool bPaused)
+{
+	static const FName KnockDownPauseReason(TEXT("KnockDown"));
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UCombatPostureRecoveryComponent* Recovery = OwnerActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+		{
+			if (bPaused)
+			{
+				Recovery->AddRecoveryPauseReason(KnockDownPauseReason);
+			}
+			else
+			{
+				Recovery->RemoveRecoveryPauseReason(KnockDownPauseReason);
+			}
+		}
+	}
+}
+
+void UStateMachineComponent::RestorePostureAfterKnockDown()
+{
+	if (!bPostureReactionEnabled || !bRestorePostureOnKnockDownRecover || KnockDownRecoverPostureRatio <= 0.f)
+	{
+		return;
+	}
+
+	AActor* OwnerActor = GetOwner();
+	UEscapeAbilitySystemComponent* ASC = OwnerActor
+		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
+		: nullptr;
+	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
+	if (!ASC || !Attributes || Attributes->GetHealth() <= 0.f ||
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead))
+	{
+		return;
+	}
+
+	const float MaxPosture = Attributes->GetMaxPosture();
+	if (MaxPosture <= 0.f)
+	{
+		return;
+	}
+
+	const float TargetPosture = MaxPosture * FMath::Clamp(KnockDownRecoverPostureRatio, 0.f, 1.f);
+	const float RecoveryDelta = TargetPosture - Attributes->GetPosture();
+	if (RecoveryDelta > KINDA_SMALL_NUMBER)
+	{
+		if (!ASC->ApplyPostureRecoveryEffect(RecoveryDelta))
+		{
+			ASC->ApplyModToAttribute(UEscapeAttributeSet::GetPostureAttribute(), EGameplayModOp::Additive, RecoveryDelta);
+		}
+	}
+
+	if (Attributes->GetPosture() >= MaxPosture - KINDA_SMALL_NUMBER)
+	{
+		if (UCombatPostureRecoveryComponent* Recovery = OwnerActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+		{
+			Recovery->ResetRecoveryTimers();
+		}
+	}
+}
+
+void UStateMachineComponent::FinishKnockDownToIdle()
+{
+	if (CurrentState != ECharacterState::KnockDown)
+	{
+		return;
+	}
+	ActiveKnockDownStage = EKnockDownStage::Inactive;
+	bUsingUnifiedKnockDownMontage = false;
+	ActiveKnockDownMontage = nullptr;
+	RefreshComponentTickEnabled();
+	// 倒地起身结束后先解除暂停并恢复架势，立即清除 State.Status.Executable 并重臂下一轮破势/倒地，
+	// 防止目标在起身回归 Idle 后仍因 0 架势被连续攻击永久卡死在不可行动状态。
+	SetKnockDownPostureRecoveryPaused(false);
+	RestorePostureAfterKnockDown();
+	SetState(ECharacterState::Idle);
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UCombatActionArbiterComponent* Arbiter = OwnerActor->FindComponentByClass<UCombatActionArbiterComponent>())
+		{
+			Arbiter->ExitPassiveReactionState(EMasterCombatState::KnockDown);
+		}
+	}
+}
+
 void UStateMachineComponent::ClearKnockDown(bool bRestoreMoveInput)
 {
 	bKnockDownActive = false;
+	SetKnockDownPostureRecoveryPaused(false);
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_KnockDownLoopMinimum);
 	}
 	bKnockDownLoopMinimumElapsed = false;
-	SetComponentTickEnabled(false);
+	bUsingUnifiedKnockDownMontage = false;
+	ActiveKnockDownStage = EKnockDownStage::Inactive;
 
 	UAnimMontage* MontageToStop = ActiveKnockDownMontage;
 	ActiveKnockDownMontage = nullptr;
@@ -1078,9 +1296,23 @@ void UStateMachineComponent::ClearKnockDown(bool bRestoreMoveInput)
 			OwnerCharacter->StopAnimMontage(MontageToStop);
 		}
 	}
+	RefreshComponentTickEnabled();
 	if (bRestoreMoveInput)
 	{
 		RestoreMoveInputAfterHardControl();
+	}
+}
+
+void UStateMachineComponent::RefreshComponentTickEnabled()
+{
+	const bool bNeedsKnockDownTick = CurrentState == ECharacterState::KnockDown &&
+		bKnockDownLoopMinimumElapsed &&
+		ActiveKnockDownStage != EKnockDownStage::Ending;
+	const bool bNeedsAirLargeHitTick = ActiveAirLargeHitStage == EAirLargeHitStage::FloorLoop;
+	const bool bShouldTick = bNeedsKnockDownTick || bNeedsAirLargeHitTick;
+	if (IsComponentTickEnabled() != bShouldTick)
+	{
+		SetComponentTickEnabled(bShouldTick);
 	}
 }
 
@@ -1178,9 +1410,28 @@ void UStateMachineComponent::PlayAirLargeHitStage(UAnimMontage* Montage, uint8 S
 
 	if (UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr)
 	{
+		if (ActiveAirLargeHitStage == EAirLargeHitStage::ToAir || ActiveAirLargeHitStage == EAirLargeHitStage::FloorLoop)
+		{
+			FOnMontageBlendingOutStarted BlendingOutDelegate;
+			BlendingOutDelegate.BindUObject(this, &UStateMachineComponent::OnAirLargeHitMontageBlendingOut);
+			AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, Montage);
+		}
 		FOnMontageEnded MontageEndedDelegate;
 		MontageEndedDelegate.BindUObject(this, &UStateMachineComponent::OnAirLargeHitMontageEnded);
 		AnimInstance->Montage_SetEndDelegate(MontageEndedDelegate, Montage);
+	}
+	RefreshComponentTickEnabled();
+}
+
+void UStateMachineComponent::OnAirLargeHitMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (bInterrupted || Montage != ActiveAirLargeHitMontage || ActiveAirLargeHitStage == EAirLargeHitStage::Inactive)
+	{
+		return;
+	}
+	if (ActiveAirLargeHitStage == EAirLargeHitStage::ToAir || ActiveAirLargeHitStage == EAirLargeHitStage::FloorLoop)
+	{
+		OnAirLargeHitMontageEnded(Montage, false);
 	}
 }
 
@@ -1273,13 +1524,10 @@ void UStateMachineComponent::ClearAirLargeHitChain(bool bClearResumeState)
 			OwnerCharacter->StopAnimMontage(MontageToStop);
 		}
 	}
-	if (CurrentState != ECharacterState::KnockDown && IsComponentTickEnabled())
-	{
-		SetComponentTickEnabled(false);
-	}
+	RefreshComponentTickEnabled();
 }
 
-void UStateMachineComponent::BindPostureChangeDelegate()
+void UStateMachineComponent::BindPostureChangeDelegate(float InitialPostureOverride)
 {
 	if (!bPostureReactionEnabled)
 	{
@@ -1314,12 +1562,12 @@ void UStateMachineComponent::BindPostureChangeDelegate()
 	const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>();
 	if (Attributes)
 	{
-		const float CurrentPosture = Attributes->GetPosture();
-		if (HitBreakThreshold > 0.f && CurrentPosture > HitBreakThreshold)
+		const float BaselinePosture = InitialPostureOverride >= 0.f ? InitialPostureOverride : Attributes->GetPosture();
+		if (HitBreakThreshold > 0.f)
 		{
-			bHitBreakTriggered = false;
+			bHitBreakTriggered = BaselinePosture < HitBreakThreshold;
 		}
-		bKnockDownArmed = CurrentPosture > KnockDownRearmThreshold;
+		bKnockDownArmed = BaselinePosture > KnockDownRearmThreshold;
 	}
 }
 

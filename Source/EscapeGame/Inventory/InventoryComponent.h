@@ -59,7 +59,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetUnreservedCountOfItem(FName ItemID) const;
 
-	/** 使用指定槽位物品：消耗品与增益物品转入异步蒙太奇预留事务，其他物品执行同步校验与使用。 */
+	/** 使用指定槽位物品：消耗品与增益物品转入异步蒙太奇预留事务，防具/饰品/武器路由至装备组件执行原子穿戴与换装，其他物品执行同步校验与使用。 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void UseItem(int32 SlotIndex);
 

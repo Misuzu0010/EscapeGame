@@ -1,10 +1,12 @@
 #include "Character/EscapeGamePlayerController.h"
 
+#include "AI/Boss/EscapeBossCharacter.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Core/EscapeGame.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UI/CombatLockMarkerWidget.h"
+#include "UI/GameHUDWidget.h"
 
 namespace
 {
@@ -15,6 +17,41 @@ namespace
 	}
 }
 
+FRotator AEscapeGamePlayerController::ComputeCombatLockDesiredRotation(
+	const FRotator& CurrentRotation,
+	const FVector& AimVector,
+	float PitchOffsetDegrees,
+	float MinPitchDegrees,
+	float MaxPitchDegrees,
+	float PitchHorizontalFloor,
+	float YawDeadzoneDistance)
+{
+	if (AimVector.IsNearlyZero())
+	{
+		return CurrentRotation;
+	}
+
+	FRotator DesiredRotation = CurrentRotation;
+	const double HorizontalDist = AimVector.Size2D();
+	const double SafeDeadzone = FMath::Max(1.0, static_cast<double>(YawDeadzoneDistance));
+	// 贴身水平距离小于死区时保持当前 Yaw，避免穿过敌人正上/正下方时触发 180° 猛甩。
+	if (HorizontalDist >= SafeDeadzone)
+	{
+		DesiredRotation.Yaw = FMath::RadiansToDegrees(FMath::Atan2(AimVector.Y, AimVector.X));
+	}
+
+	// 近身时用最小水平基准距离抑制俯仰角陡增，并钳制在舒适俯仰区间内，
+	// 防止玩家贴近敌人时为了死盯锁定点导致相机异常上抬或把弹簧臂压入地面。
+	const double SafeHorizontalFloor = FMath::Max(1.0, static_cast<double>(PitchHorizontalFloor));
+	const double PitchBaseDist = FMath::Max(HorizontalDist, SafeHorizontalFloor);
+	const double RawPitch = FMath::RadiansToDegrees(FMath::Atan2(AimVector.Z, PitchBaseDist));
+	const double LowPitch = FMath::Min(static_cast<double>(MinPitchDegrees), static_cast<double>(MaxPitchDegrees));
+	const double HighPitch = FMath::Max(static_cast<double>(MinPitchDegrees), static_cast<double>(MaxPitchDegrees));
+	DesiredRotation.Pitch = FMath::Clamp(RawPitch + static_cast<double>(PitchOffsetDegrees), LowPitch, HighPitch);
+	DesiredRotation.Roll = CurrentRotation.Roll;
+	return DesiredRotation;
+}
+
 void AEscapeGamePlayerController::UpdateRotation(float DeltaTime)
 {
 	if (IsLocalPlayerController() && !HasModalGameplayInput() && !IsLookInputIgnored())
@@ -22,8 +59,18 @@ void AEscapeGamePlayerController::UpdateRotation(float DeltaTime)
 		const APawn* ControlledPawn = GetPawn();
 		if (ControlledPawn && GetViewTarget() == ControlledPawn)
 		{
-			const USpringArmComponent* Boom = ControlledPawn->FindComponentByClass<USpringArmComponent>();
-			const UCombatTargetingComponent* Targeting = GetPawnCombatTargeting(ControlledPawn);
+			const USpringArmComponent* Boom = CachedLockSpringArm.Get();
+			if (!Boom || Boom->GetOwner() != ControlledPawn)
+			{
+				Boom = ControlledPawn->FindComponentByClass<USpringArmComponent>();
+				CachedLockSpringArm = const_cast<USpringArmComponent*>(Boom);
+			}
+			const UCombatTargetingComponent* Targeting = CachedLockTargeting.Get();
+			if (!Targeting || Targeting->GetOwner() != ControlledPawn)
+			{
+				Targeting = GetPawnCombatTargeting(ControlledPawn);
+				CachedLockTargeting = const_cast<UCombatTargetingComponent*>(Targeting);
+			}
 			FVector LockPoint;
 			if (Boom && Targeting && Targeting->GetCurrentLockPoint(LockPoint))
 			{
@@ -33,10 +80,14 @@ void AEscapeGamePlayerController::UpdateRotation(float DeltaTime)
 				if (!Aim.IsNearlyZero())
 				{
 					const FRotator CurrentRotation = GetControlRotation();
-					FRotator DesiredRotation = Aim.Rotation();
-					// 只偏移镜头构图，标记和战斗选敌仍使用同一个原始锁定点。
-					DesiredRotation.Pitch = FMath::Clamp(DesiredRotation.Pitch + CombatLockPitchOffsetDegrees, -90.0, 90.0);
-					DesiredRotation.Roll = CurrentRotation.Roll;
+					const FRotator DesiredRotation = ComputeCombatLockDesiredRotation(
+						CurrentRotation,
+						Aim,
+						CombatLockPitchOffsetDegrees,
+						CombatLockMinPitchDegrees,
+						CombatLockMaxPitchDegrees,
+						CombatLockPitchHorizontalFloor,
+						CombatLockYawDeadzoneDistance);
 					const FRotator NextRotation = FMath::RInterpTo(CurrentRotation, DesiredRotation,
 						DeltaTime, FMath::Max(CombatLockRotationSpeed, 0.1f));
 					RotationInput = (NextRotation - CurrentRotation).GetNormalized();
@@ -57,7 +108,9 @@ void AEscapeGamePlayerController::BindCombatLockForPawn(APawn* PreviousPawn, APa
 		OldTargeting->ClearLock();
 	}
 
+	CachedLockSpringArm = NewPawn ? NewPawn->FindComponentByClass<USpringArmComponent>() : nullptr;
 	UCombatTargetingComponent* NewTargeting = GetPawnCombatTargeting(NewPawn);
+	CachedLockTargeting = NewTargeting;
 	if (NewTargeting)
 	{
 		NewTargeting->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleCombatLockTargetChanged);
@@ -80,6 +133,14 @@ void AEscapeGamePlayerController::HandleCombatLockTargetChanged(AActor* NewTarge
 	if (CombatLockMarker)
 	{
 		CombatLockMarker->SetVisibility(IsValid(NewTarget) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	if (HUDWidgetInstance)
+	{
+		if (AEscapeBossCharacter* BossTarget = Cast<AEscapeBossCharacter>(NewTarget))
+		{
+			HUDWidgetInstance->BindBossCharacter(BossTarget);
+		}
 	}
 }
 

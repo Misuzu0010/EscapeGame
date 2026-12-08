@@ -126,6 +126,7 @@ void UInventoryHotbarWidget::RefreshHotbar()
 		if (UHorizontalBoxSlot* Layout = Cast<UHorizontalBoxSlot>(CachedSlots[Index]->Slot))
 		{
 			Layout->SetVerticalAlignment(VAlign_Center);
+			Layout->SetPadding(FMargin(0.0f, 0.0f, Index < CachedSlots.Num() - 1 ? 8.0f : 0.0f, 0.0f));
 		}
 	}
 }
