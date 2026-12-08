@@ -223,7 +223,8 @@ void AAICharacter_1::RequestDamageReaction_Implementation(
 	const bool bDamageOrPostureApplied = DamageResult.bApplied || DamageResult.bPostureDamageApplied;
 	if (!bDeathHandled && !DamageResult.bKilled && bDamageOrPostureApplied)
 	{
-		// 现役受击管线统一写黑板仇恨目标并施加击退/浮空物理冲量。
+		// 现役受击管线统一写黑板仇恨目标；敌人与 Boss 受击不再施加物理冲量，
+		// 避免轻/重击将小怪或大体型 Boss 挑飞并破坏 RootMotion 与受击动画表现。
 		AActor* Attacker = DamageContext.InstigatorActor;
 		if (IsValid(Attacker) && Attacker != this)
 		{
@@ -233,14 +234,6 @@ void AAICharacter_1::RequestDamageReaction_Implementation(
 				{
 					Blackboard->SetValueAsObject(TEXT("TargetActor"), Attacker);
 				}
-			}
-		}
-
-		if (!DamageContext.HitImpulse.ContainsNaN() && !DamageContext.HitImpulse.IsNearlyZero())
-		{
-			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-			{
-				MoveComp->AddImpulse(DamageContext.HitImpulse, true);
 			}
 		}
 	}

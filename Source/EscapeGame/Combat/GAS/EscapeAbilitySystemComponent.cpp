@@ -274,20 +274,22 @@ void UEscapeAbilitySystemComponent::NotifyAttackTrace(FName DamageSourceBone)
 }
 
 void UEscapeAbilitySystemComponent::NotifyMeleeDetectionBegin(
-	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId)
+	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, FName HitboxChannelName)
 {
 	if (IsValid(SourceMesh) && Animation && MontageInstanceId != INDEX_NONE)
 	{
 		OnMeleeDetectionWindowBegin.Broadcast(SourceMesh, Animation, MontageInstanceId);
+		OnMeleeDetectionChannelWindowBegin.Broadcast(SourceMesh, Animation, MontageInstanceId, HitboxChannelName);
 	}
 }
 
 void UEscapeAbilitySystemComponent::NotifyMeleeDetectionEnd(
-	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId)
+	USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, FName HitboxChannelName)
 {
 	if (IsValid(SourceMesh) && Animation && MontageInstanceId != INDEX_NONE)
 	{
 		OnMeleeDetectionWindowEnd.Broadcast(SourceMesh, Animation, MontageInstanceId);
+		OnMeleeDetectionChannelWindowEnd.Broadcast(SourceMesh, Animation, MontageInstanceId, HitboxChannelName);
 	}
 }
 

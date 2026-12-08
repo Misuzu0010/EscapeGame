@@ -13,6 +13,7 @@ class UInventoryComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatWindowChanged, FGameplayTag, WindowTag);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatTraceRequested, FName, DamageSourceBone);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnEscapeMeleeDetectionWindow, USkeletalMeshComponent*, SourceMesh, UAnimSequenceBase*, Animation, int32, MontageInstanceId);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FOnEscapeMeleeDetectionChannelWindow, USkeletalMeshComponent*, SourceMesh, UAnimSequenceBase*, Animation, int32, MontageInstanceId, FName, HitboxChannelName);
 
 /** 单一喝药流程的提交接收接口；返回是否成功提交，接收者负责动作校验与去重。 */
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnEscapePotionCommitRequested, USkeletalMeshComponent*, UAnimSequenceBase*, int32);
@@ -107,6 +108,14 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "近战检测窗口结束事件"))
 	FOnEscapeMeleeDetectionWindow OnMeleeDetectionWindowEnd;
 
+	/** 近战分部位检测窗口开始；额外携带 ANS_MeleeWeaponDetection.HitboxChannelName，供多部位 Boss/能力按部位激活。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "近战分部位检测窗口开始事件"))
+	FOnEscapeMeleeDetectionChannelWindow OnMeleeDetectionChannelWindowBegin;
+
+	/** 近战分部位检测窗口结束；接收端按 (MontageInstanceId, HitboxChannelName) 精确关闭对应部位窗口。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "近战分部位检测窗口结束事件"))
+	FOnEscapeMeleeDetectionChannelWindow OnMeleeDetectionChannelWindowEnd;
+
 	/** 统一命中结果事件，玩家 Ability 可据此更新连招资格和反馈。 */
 	UPROPERTY(BlueprintAssignable, Category = "Combat|Animation", meta = (DisplayName = "战斗命中结算事件"))
 	FOnEscapeCombatHitResolved OnCombatHitResolved;
@@ -124,11 +133,11 @@ public:
 	/** 由 AnimNotify 报告一次攻击判定请求。 */
 	void NotifyAttackTrace(FName DamageSourceBone);
 
-	/** 由近战窗口 Notify 转发带 Montage 实例身份的开始事件。 */
-	void NotifyMeleeDetectionBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
+	/** 由近战窗口 Notify 转发带 Montage 实例身份与可选部位标识的开始事件。 */
+	void NotifyMeleeDetectionBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, FName HitboxChannelName = NAME_None);
 
-	/** 由近战窗口 Notify 转发带 Montage 实例身份的结束事件。 */
-	void NotifyMeleeDetectionEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
+	/** 由近战窗口 Notify 转发带 Montage 实例身份与可选部位标识的结束事件。 */
+	void NotifyMeleeDetectionEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId, FName HitboxChannelName = NAME_None);
 
 	/** 由战斗 Trace 或 Ability 报告一次已经完成的命中结果。 */
 	void NotifyCombatHitResolved(const FEscapeCombatHitResolvedData& HitData);

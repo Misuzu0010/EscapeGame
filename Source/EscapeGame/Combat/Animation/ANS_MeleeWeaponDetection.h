@@ -13,6 +13,10 @@ class ESCAPEGAME_API UANS_MeleeWeaponDetection : public UAnimNotifyState
 public:
 	UANS_MeleeWeaponDetection();
 
+	/** 可选检测部位标识（如 Axe、LeftHand、Tail 或骨骼名）；留空沿用默认武器或 Boss 当前窗口全部通道。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Detection", meta = (DisplayName = "检测部位标识"))
+	FName HitboxChannelName = NAME_None;
+
 	/** 窗口开始时报告来源 Mesh、动画和 Montage 实例。 */
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
 		float TotalDuration, const FAnimNotifyEventReference& EventReference) override;

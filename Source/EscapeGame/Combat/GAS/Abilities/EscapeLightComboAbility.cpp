@@ -396,8 +396,9 @@ void UEscapeLightComboAbility::HandleMeleeDetectionWindowBegin(
 	Context.DamageMultiplier = ActionDefinition->DamageMultiplier;
 	Context.PostureDamage = ActionDefinition->PostureDamage;
 	Context.HitSize = ActionDefinition->HitSize;
-	Context.KnockbackImpulse = ActionDefinition->KnockbackImpulse;
-	Context.LaunchImpulse = ActionDefinition->LaunchImpulse;
+	// 玩家轻击不向敌人注入击退/击飞物理冲量，受击位移统一交由目标受击蒙太奇表现。
+	Context.KnockbackImpulse = 0.f;
+	Context.LaunchImpulse = 0.f;
 	const FOnEscapeAttackResolved OnResolved = FOnEscapeAttackResolved::CreateUObject(
 		this, &UEscapeLightComboAbility::HandleAttackResolved);
 	const FEscapeAttackHandle AttackHandle = Runtime->CreateAttack(Context, CurrentSegmentIndex, OnResolved);

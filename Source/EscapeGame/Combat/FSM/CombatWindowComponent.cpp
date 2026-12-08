@@ -106,7 +106,8 @@ void UCombatWindowComponent::PulseWindow(
 	int32 MontageInstanceId,
 	USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation,
-	bool bAllowSyntheticHeartbeat)
+	bool bAllowSyntheticHeartbeat,
+	FName ChannelName)
 {
 	if (!WindowTag.IsValid())
 	{
@@ -134,10 +135,10 @@ void UCombatWindowComponent::PulseWindow(
 		}
 	}
 
-	// 若已存在同 WindowTag + 同 MontageInstanceId 的条目，则原地刷新心跳并重置漏脉计数。
+	// 若已存在同 WindowTag + 同 MontageInstanceId + 同 ChannelName 的条目，则原地刷新心跳并重置漏脉计数。
 	for (FActiveCombatWindowEntry& Entry : ActiveWindows)
 	{
-		if (Entry.WindowTag == WindowTag && Entry.MontageInstanceId == MontageInstanceId)
+		if (Entry.WindowTag == WindowTag && Entry.MontageInstanceId == MontageInstanceId && Entry.ChannelName == ChannelName)
 		{
 			Entry.SourceMesh = SourceMesh;
 			Entry.SourceAnimation = Animation;
@@ -155,6 +156,7 @@ void UCombatWindowComponent::PulseWindow(
 	FActiveCombatWindowEntry NewEntry;
 	NewEntry.WindowTag = WindowTag;
 	NewEntry.MontageInstanceId = MontageInstanceId;
+	NewEntry.ChannelName = ChannelName;
 	NewEntry.SourceMesh = SourceMesh;
 	NewEntry.SourceAnimation = Animation;
 	NewEntry.PulsedEpoch = CurrentHeartbeatEpoch;
@@ -169,11 +171,14 @@ void UCombatWindowComponent::PulseWindow(
 	{
 		DispatchTagWindowOpened(NewEntry.WindowTag);
 	}
-	// 实例层：每个独立 MontageInstanceId 新增条目均须派发，确保跨动画/连段重叠时不漏发新实例 Begin。
+	// 实例层：每个独立 (MontageInstanceId, ChannelName) 新增条目均须派发，确保跨动画或同动画多部位重叠时不漏发 Begin。
 	DispatchInstanceWindowOpened(NewEntry);
 }
 
-void UCombatWindowComponent::EndWindowExplicit(const FGameplayTag& WindowTag, int32 MontageInstanceId)
+void UCombatWindowComponent::EndWindowExplicit(
+	const FGameplayTag& WindowTag,
+	int32 MontageInstanceId,
+	FName ChannelName)
 {
 	if (!WindowTag.IsValid())
 	{
@@ -188,8 +193,15 @@ void UCombatWindowComponent::EndWindowExplicit(const FGameplayTag& WindowTag, in
 			continue;
 		}
 
-		// 若指定了真实 MontageInstanceId，严格禁止非同源实例或旧动画误关新窗口。
-		if (MontageInstanceId != INDEX_NONE && Entry.MontageInstanceId != MontageInstanceId)
+		// 若指定了真实 MontageInstanceId，按 (MontageInstanceId, ChannelName) 精确匹配，避免旧动画或其他部位误关。
+		if (MontageInstanceId != INDEX_NONE)
+		{
+			if (Entry.MontageInstanceId != MontageInstanceId || Entry.ChannelName != ChannelName)
+			{
+				continue;
+			}
+		}
+		else if (!ChannelName.IsNone() && Entry.ChannelName != ChannelName)
 		{
 			continue;
 		}
@@ -368,6 +380,28 @@ bool UCombatWindowComponent::IsWindowOpenForMontage(const FGameplayTag& WindowTa
 	return false;
 }
 
+bool UCombatWindowComponent::IsWindowOpenForMontageChannel(
+	const FGameplayTag& WindowTag,
+	int32 MontageInstanceId,
+	FName ChannelName) const
+{
+	if (!WindowTag.IsValid())
+	{
+		return false;
+	}
+
+	for (const FActiveCombatWindowEntry& Entry : ActiveWindows)
+	{
+		if (Entry.WindowTag == WindowTag &&
+			Entry.MontageInstanceId == MontageInstanceId &&
+			Entry.ChannelName == ChannelName)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 FGameplayTagContainer UCombatWindowComponent::GetOpenWindowTags() const
 {
 	FGameplayTagContainer Result;
@@ -450,7 +484,7 @@ void UCombatWindowComponent::DispatchInstanceWindowOpened(const FActiveCombatWin
 		if (IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
 		{
 			ASC->NotifyMeleeDetectionBegin(
-				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
+				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId, Entry.ChannelName);
 		}
 	}
 }
@@ -472,7 +506,7 @@ void UCombatWindowComponent::DispatchInstanceWindowClosed(
 		if (ASC && IsValid(Entry.SourceMesh.Get()) && Entry.SourceAnimation.IsValid() && Entry.MontageInstanceId != INDEX_NONE)
 		{
 			ASC->NotifyMeleeDetectionEnd(
-				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId);
+				Entry.SourceMesh.Get(), Entry.SourceAnimation.Get(), Entry.MontageInstanceId, Entry.ChannelName);
 		}
 		else if (bAllowAttackRuntimeFallback)
 		{

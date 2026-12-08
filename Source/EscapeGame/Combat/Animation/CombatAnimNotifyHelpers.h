@@ -49,7 +49,8 @@ namespace EscapeCombatAnimNotifyHelpers
 		bool bBeginOrPulse,
 		bool bIsBegin,
 		FallbackBeginFunc&& OnFallbackBegin,
-		FallbackEndFunc&& OnFallbackEnd)
+		FallbackEndFunc&& OnFallbackEnd,
+		FName ChannelName = NAME_None)
 	{
 		if (!WindowTag.IsValid())
 		{
@@ -66,11 +67,11 @@ namespace EscapeCombatAnimNotifyHelpers
 		{
 			if (bBeginOrPulse)
 			{
-				WindowComp->PulseWindow(WindowTag, MontageInstanceId, MeshComp, Animation);
+				WindowComp->PulseWindow(WindowTag, MontageInstanceId, MeshComp, Animation, false, ChannelName);
 			}
 			else
 			{
-				WindowComp->EndWindowExplicit(WindowTag, MontageInstanceId);
+				WindowComp->EndWindowExplicit(WindowTag, MontageInstanceId, ChannelName);
 			}
 			return;
 		}

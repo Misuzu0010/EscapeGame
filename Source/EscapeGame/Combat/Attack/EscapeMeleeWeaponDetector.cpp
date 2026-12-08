@@ -8,14 +8,17 @@
 bool UEscapeMeleeWeaponDetector::Configure(UMeshComponent* InWeaponMesh, FName InStartSocket,
 	FName InEndSocket, float InRadius, float InMaxSampleSpacing, int32 InSoftQueryBudget)
 {
-	if (IsDetectionActive() || !IsValid(InWeaponMesh) || InStartSocket.IsNone() || InEndSocket.IsNone() ||
-		!InWeaponMesh->DoesSocketExist(InStartSocket) || !InWeaponMesh->DoesSocketExist(InEndSocket))
+	// 允许 EndSocket 留空（或与 StartSocket 相同），自动退化为以 StartSocket 为中心的单点球形扫掠（适配拳/肘/脚/龙头等部位）。
+	const FName ResolvedEndSocket = InEndSocket.IsNone() ? InStartSocket : InEndSocket;
+	if (IsDetectionActive() || !IsValid(InWeaponMesh) || InStartSocket.IsNone() ||
+		!InWeaponMesh->DoesSocketExist(InStartSocket) ||
+		(ResolvedEndSocket != InStartSocket && !InWeaponMesh->DoesSocketExist(ResolvedEndSocket)))
 	{
 		return false;
 	}
 	WeaponMesh = InWeaponMesh;
 	StartSocket = InStartSocket;
-	EndSocket = InEndSocket;
+	EndSocket = ResolvedEndSocket;
 	Radius = FMath::Max(0.1f, InRadius);
 	const float RequestedSpacing = FMath::Max(0.1f, InMaxSampleSpacing);
 	MaxSampleSpacing = FMath::Min(RequestedSpacing, Radius);
@@ -32,13 +35,16 @@ bool UEscapeMeleeWeaponDetector::ReadCurrentPose(FVector& OutStart, FVector& Out
 	FTransform& OutComponentTransform) const
 {
 	UMeshComponent* Mesh = WeaponMesh.Get();
-	if (!IsValid(Mesh) || !Mesh->DoesSocketExist(StartSocket) || !Mesh->DoesSocketExist(EndSocket))
+	if (!IsValid(Mesh) || !Mesh->DoesSocketExist(StartSocket) ||
+		(EndSocket != StartSocket && !Mesh->DoesSocketExist(EndSocket)))
 	{
 		return false;
 	}
 	OutComponentTransform = Mesh->GetComponentTransform();
 	OutStart = Mesh->GetSocketTransform(StartSocket, RTS_Component).GetLocation();
-	OutEnd = Mesh->GetSocketTransform(EndSocket, RTS_Component).GetLocation();
+	OutEnd = (EndSocket == StartSocket)
+		? OutStart
+		: Mesh->GetSocketTransform(EndSocket, RTS_Component).GetLocation();
 	return true;
 }
 
@@ -61,7 +67,12 @@ bool UEscapeMeleeWeaponDetector::OnDetectionStarted(const FEscapeAttackContext& 
 	PeakFrameQueryCount = 0;
 	bWindowExceededSoftBudget = false;
 	bWindowHitHardCap = false;
-	return true;
+
+	// 窗口开启首帧立即执行一次当前刀身姿态检测，避免目标在窗口开启瞬间已处于刀身内却延迟一帧或漏判。
+	const FVector InitialStartWorld = PreviousTransform.TransformPosition(PreviousStartLocal);
+	const FVector InitialEndWorld = PreviousTransform.TransformPosition(PreviousEndLocal);
+	SweepBladeCapsule(InitialStartWorld, InitialEndWorld, InitialStartWorld, InitialEndWorld);
+	return IsDetectionActive();
 }
 
 void UEscapeMeleeWeaponDetector::TickDetection(float DeltaSeconds)
@@ -192,8 +203,17 @@ void UEscapeMeleeWeaponDetector::SweepBladeCapsule(
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EscapeMeleeWeaponTrace), false, Attacker.Get());
 	Params.AddIgnoredActor(Attacker.Get());
+	// 按 Pawn 对象类型查询而非 ECC_Pawn 通道，避免大体型 Boss 低挥/砸地时被地板 WorldStatic 阻挡截断扫掠。
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	FVector SweepEnd = CurrMid;
+	if (FVector::DistSquared(PrevMid, SweepEnd) < KINDA_SMALL_NUMBER)
+	{
+		// 首帧原地检测或武器近似纯旋转时添加微小位移，防止 Chaos 对零长度 Sweep 退化漏检。
+		SweepEnd += FVector(0.f, 0.f, 0.5f);
+	}
 	TArray<FHitResult> Hits;
-	World->SweepMultiByChannel(Hits, PrevMid, CurrMid, ShapeRotation, ECC_Pawn, Shape, Params);
+	World->SweepMultiByObjectType(Hits, PrevMid, SweepEnd, ShapeRotation, ObjectParams, Shape, Params);
 	++FrameQueryCount;
 	++WindowQueryCount;
 	PeakFrameQueryCount = FMath::Max(PeakFrameQueryCount, FrameQueryCount);

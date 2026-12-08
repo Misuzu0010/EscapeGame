@@ -3,6 +3,7 @@
 
 #include "Character/Components/StateMachineComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -678,14 +679,15 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 		StartAirLargeHitChain(false);
 	}
 
-	float Duration = (bIsBlock || Selection.ReactionType == EDamageReactionType::HitBreak)
-		? HitBreakDuration
+	const bool bIsHitBreak = Selection.ReactionType == EDamageReactionType::HitBreak;
+	float Duration = (bIsBlock || bIsHitBreak)
+		? (HitBreakDuration > 0.f ? HitBreakDuration : 0.5f)
 		: HitReactionDuration;
 	ActiveReactionMontage = Selection.bAirborneLargeHit ? nullptr : Selection.ReactionMontage;
 	if (ActiveReactionMontage)
 	{
 		float PlayDuration = 0.f;
-		if (bIsBlock)
+		if (bIsBlock || bIsHitBreak)
 		{
 			UAnimInstance* AnimInstance = OwnerCharacter->GetMesh() ? OwnerCharacter->GetMesh()->GetAnimInstance() : nullptr;
 			if (AnimInstance)
@@ -705,9 +707,9 @@ void UStateMachineComponent::StartHitReaction(const FDamageReactionSelection& Se
 				*GetNameSafe(ActiveReactionMontage));
 			ActiveReactionMontage = nullptr;
 		}
-		else if (bIsBlock)
+		else if (bIsBlock || (bIsHitBreak && HitBreakDuration <= 0.f))
 		{
-			// 自动模式使用完整蒙太奇的实际时长，不在开始淡出时提前开放攻击。
+			// 自动模式使用完整蒙太奇的实际时长（含 RateScale 折算与起身恢复段），不在半途硬切回待机。
 			Duration = PlayDuration;
 		}
 	}
@@ -873,10 +875,11 @@ void UStateMachineComponent::StartKnockDown()
 		World->GetTimerManager().ClearTimer(TimerHandle_KnockDownLoopMinimum);
 	}
 	ClearHitReaction();
-	OwnerCharacter->StopAnimMontage();
+	SetKnockDownPostureRecoveryPaused(true);
 	LockMoveInputForHardControl();
 
 	// 优先使用单 Montage 三段 Section（Start→Loop 自动衔接、Loop 自循环、条件满足后再切 End），彻底消除切段闪回 Idle。
+	// 若存在倒地蒙太奇则直接通过 DefaultSlot 自然 BlendIn 交叉淡化，避免先 StopAnimMontage 造成姿态瞬弹。
 	if (HasValidUnifiedKnockDownMontage())
 	{
 		bUsingUnifiedKnockDownMontage = true;
@@ -932,6 +935,7 @@ void UStateMachineComponent::StartKnockDown()
 
 	if (!KnockDownStartMontage)
 	{
+		OwnerCharacter->StopAnimMontage();
 		StartKnockDownLoop();
 		return;
 	}
@@ -1185,6 +1189,68 @@ void UStateMachineComponent::TryFinishKnockDownLoop()
 	}
 }
 
+void UStateMachineComponent::SetKnockDownPostureRecoveryPaused(bool bPaused)
+{
+	static const FName KnockDownPauseReason(TEXT("KnockDown"));
+	if (AActor* OwnerActor = GetOwner())
+	{
+		if (UCombatPostureRecoveryComponent* Recovery = OwnerActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+		{
+			if (bPaused)
+			{
+				Recovery->AddRecoveryPauseReason(KnockDownPauseReason);
+			}
+			else
+			{
+				Recovery->RemoveRecoveryPauseReason(KnockDownPauseReason);
+			}
+		}
+	}
+}
+
+void UStateMachineComponent::RestorePostureAfterKnockDown()
+{
+	if (!bPostureReactionEnabled || !bRestorePostureOnKnockDownRecover || KnockDownRecoverPostureRatio <= 0.f)
+	{
+		return;
+	}
+
+	AActor* OwnerActor = GetOwner();
+	UEscapeAbilitySystemComponent* ASC = OwnerActor
+		? OwnerActor->FindComponentByClass<UEscapeAbilitySystemComponent>()
+		: nullptr;
+	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
+	if (!ASC || !Attributes || Attributes->GetHealth() <= 0.f ||
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead))
+	{
+		return;
+	}
+
+	const float MaxPosture = Attributes->GetMaxPosture();
+	if (MaxPosture <= 0.f)
+	{
+		return;
+	}
+
+	const float TargetPosture = MaxPosture * FMath::Clamp(KnockDownRecoverPostureRatio, 0.f, 1.f);
+	const float RecoveryDelta = TargetPosture - Attributes->GetPosture();
+	if (RecoveryDelta > KINDA_SMALL_NUMBER)
+	{
+		if (!ASC->ApplyPostureRecoveryEffect(RecoveryDelta))
+		{
+			ASC->ApplyModToAttribute(UEscapeAttributeSet::GetPostureAttribute(), EGameplayModOp::Additive, RecoveryDelta);
+		}
+	}
+
+	if (Attributes->GetPosture() >= MaxPosture - KINDA_SMALL_NUMBER)
+	{
+		if (UCombatPostureRecoveryComponent* Recovery = OwnerActor->FindComponentByClass<UCombatPostureRecoveryComponent>())
+		{
+			Recovery->ResetRecoveryTimers();
+		}
+	}
+}
+
 void UStateMachineComponent::FinishKnockDownToIdle()
 {
 	if (CurrentState != ECharacterState::KnockDown)
@@ -1195,6 +1261,10 @@ void UStateMachineComponent::FinishKnockDownToIdle()
 	bUsingUnifiedKnockDownMontage = false;
 	ActiveKnockDownMontage = nullptr;
 	RefreshComponentTickEnabled();
+	// 倒地起身结束后先解除暂停并恢复架势，立即清除 State.Status.Executable 并重臂下一轮破势/倒地，
+	// 防止目标在起身回归 Idle 后仍因 0 架势被连续攻击永久卡死在不可行动状态。
+	SetKnockDownPostureRecoveryPaused(false);
+	RestorePostureAfterKnockDown();
 	SetState(ECharacterState::Idle);
 	if (AActor* OwnerActor = GetOwner())
 	{
@@ -1208,6 +1278,7 @@ void UStateMachineComponent::FinishKnockDownToIdle()
 void UStateMachineComponent::ClearKnockDown(bool bRestoreMoveInput)
 {
 	bKnockDownActive = false;
+	SetKnockDownPostureRecoveryPaused(false);
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TimerHandle_KnockDownLoopMinimum);

@@ -108,6 +108,33 @@ struct ESCAPEGAME_API FBossComboBranchRule
 	float TriggerChance = 0.65f;
 };
 
+/** Boss 单个身体部位或武器的近战伤害检测通道（支持双骨骼/插槽胶囊体与单骨骼球形扫掠）。 */
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FBossHitboxChannel
+{
+	GENERATED_BODY()
+
+	/** 部位标识名（如 Axe、LeftHand、Tail、DragonHead）；与蒙太奇 ANS_MeleeWeaponDetection.HitboxChannelName 对应。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "部位标识名"))
+	FName ChannelName = NAME_None;
+
+	/** 检测起点骨骼或插槽名（位于 Boss SkeletalMesh，可直接填写骨骼名如 L_Hand、R_Ax1、DragonHead）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "起点骨骼/插槽"))
+	FName StartSocket = NAME_None;
+
+	/** 检测终点骨骼或插槽名；留空时自动退化为以起点为中心的单点球形扫掠（适配拳、肘、脚、龙头等部位）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "终点骨骼/插槽(可留空)"))
+	FName EndSocket = NAME_None;
+
+	/** 该部位胶囊体或球体扫掠半径（厘米；<=0 时回退使用招式默认 DetectionRadius）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (ClampMin = "0.0", DisplayName = "部位检测半径(厘米)"))
+	float Radius = 0.f;
+
+	/** 当蒙太奇 ANS 未填部位标识时的生效窗口序号（-1=所有匿名窗口均启用；>=0=仅第 N 个窗口启用，0 为首段）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (ClampMin = "-1", DisplayName = "匿名窗口生效序号(-1全部)"))
+	int32 ActiveWindowIndex = -1;
+};
+
 /** 单条 Boss 招式的数据驱动完整定义，由 UBossCombatProfile 统一承载。 */
 USTRUCT(BlueprintType)
 struct ESCAPEGAME_API FBossMoveDefinition
@@ -202,6 +229,10 @@ struct ESCAPEGAME_API FBossMoveDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "武器终点插槽"))
 	FName WeaponEndSocket = TEXT("BossAxe_End");
 
+	/** 多部位/多槽位近战检测通道列表（如斧头+左手+尾部并发或分段激活）；留空时自动回退至 WeaponStartSocket/WeaponEndSocket。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "多部位检测通道列表"))
+	TArray<FBossHitboxChannel> HitboxChannels;
+
 	/** 武器胶囊体半径或 AOE 球体判定半径（厘米）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (ClampMin = "1.0", DisplayName = "判定半径(厘米)"))
 	float DetectionRadius = 60.f;
@@ -209,6 +240,18 @@ struct ESCAPEGAME_API FBossMoveDefinition
 	/** AreaSphere 模式下判定圆心沿 Boss 前方的偏移距离（厘米）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "AOE前方偏移(厘米)"))
 	float AoeForwardOffset = 140.f;
+
+	/** WeaponSockets 模式下是否启用贴身前方内圈协同扫掠，填补大体型 Boss 长柄武器内圈与高弧线导致的贴脸盲区。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (DisplayName = "启用贴身内圈协同判定"))
+	bool bEnableCloseRangeInnerSweep = true;
+
+	/** 贴身内圈扫掠覆盖距离（厘米；0 表示自动按 Boss胶囊体半径 + Max(DetectionRadius*2.2, 150) 计算）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (ClampMin = "0.0", DisplayName = "贴身内圈覆盖距离(厘米)"))
+	float CloseRangeReach = 0.f;
+
+	/** 贴身内圈扫掠允许的最大相对正面半角（度；0 表示自动从招式 MaxHalfAngle 推导并保留绕背安全区）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Detection", meta = (ClampMin = "0.0", ClampMax = "180.0", DisplayName = "贴身内圈判定半角(度)"))
+	float CloseRangeHalfAngle = 0.f;
 
 	/** 招式收尾后进入对峙绕行喘息期的概率（对标法环 afterActOdds）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pacing", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "招后对峙概率"))

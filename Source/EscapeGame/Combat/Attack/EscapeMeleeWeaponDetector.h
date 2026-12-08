@@ -12,7 +12,7 @@ class ESCAPEGAME_API UEscapeMeleeWeaponDetector : public UEscapeAttackDetector
 {
 	GENERATED_BODY()
 public:
-	/** 设置本次攻击的武器几何来源；来源失效或 Socket 缺失时拒绝启动。 */
+	/** 设置本次攻击的武器/部位几何来源；允许 EndSocket 留空以退化为单骨骼球形扫掠，来源失效或 Socket 缺失时拒绝启动。 */
 	bool Configure(UMeshComponent* InWeaponMesh, FName InStartSocket, FName InEndSocket,
 		float InRadius, float InMaxSampleSpacing, int32 InSoftQueryBudget);
 

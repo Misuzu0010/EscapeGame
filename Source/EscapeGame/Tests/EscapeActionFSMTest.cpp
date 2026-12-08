@@ -16,6 +16,7 @@
 #include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
 #include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
 #include "Combat/GAS/Abilities/EscapeStanceAbility.h"
+#include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -1209,7 +1210,7 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 	TestEqual(TEXT("未恢复至严格高于阈值 30 时，再次跌破不得重复触发 HitBreak。"),
 		Arbiter->GetMasterState(), EMasterCombatState::HitReact);
 
-	// 3. 架势清零（10 -> 0）必须触发 KnockDown，且倒地期间不因普通受击降级
+	// 3. 架势清零（10 -> 0）必须触发 KnockDown，且倒地期间不因普通受击降级、架势恢复应被暂停以保护处决窗口
 	SendPostureHit(0.f, 10.f);
 	TestEqual(TEXT("架势归零后 Arbiter 主态必须切换为 KnockDown。"),
 		Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
@@ -1217,6 +1218,63 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 		StateMachine->GetCurrentState(), ECharacterState::KnockDown);
 	TestTrue(TEXT("倒地期间必须持有 State.Debuff.Knockdown 标签。"),
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
+	TestTrue(TEXT("架势归零期间必须持有 State.Status.Executable 标签。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
+	TestTrue(TEXT("倒地期间必须暂停架势自动恢复以保障处决窗口。"),
+		TestChar->PostureRecoveryComp && TestChar->PostureRecoveryComp->IsRecoveryPaused());
+
+	auto AdvanceWorldTimers = [&Fixture](float DeltaSeconds)
+	{
+		// FTimerManager 首次 Tick 将 PendingTimerSet 迁入活跃堆，且同帧受 GFrameCounter 防重入保护；
+		// 通过推进 GFrameCounter 模拟多帧计时器步进，真实触发延迟与周期回调。
+		++GFrameCounter;
+		Fixture.World->GetTimerManager().Tick(0.016f);
+		++GFrameCounter;
+		Fixture.World->GetTimerManager().Tick(DeltaSeconds);
+	};
+
+	// 4. 倒地流程正常结束起身回待机后：必须自动解冻恢复、回满架势、清除 Executable 并重臂下一轮 HitBreak/KnockDown。
+	AdvanceWorldTimers(2.1f);
+	TestEqual(TEXT("倒地起身结束后 StateMachine 应回归 Idle。"),
+		StateMachine->GetCurrentState(), ECharacterState::Idle);
+	TestEqual(TEXT("倒地起身结束后 Arbiter 应回归 Idle。"),
+		Arbiter->GetMasterState(), EMasterCombatState::Idle);
+	TestEqual(TEXT("倒地起身结束后应自动恢复满架势，避免卡死在 0 架势罚站。"),
+		Attributes->GetPosture(), 100.f);
+	TestFalse(TEXT("倒地起身恢复架势后必须立即清除 State.Status.Executable。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
+	TestFalse(TEXT("倒地结束后必须解除 KnockDown 架势恢复暂停锁。"),
+		TestChar->PostureRecoveryComp && TestChar->PostureRecoveryComp->IsRecoveryPaused());
+
+	// 验证第二轮破势与倒地已被完整重臂
+	SendPostureHit(10.f, 90.f);
+	TestEqual(TEXT("起身回满架势后再次跌破阈值应重新触发 HitBreak。"),
+		Arbiter->GetMasterState(), EMasterCombatState::Stunned);
+	SendPostureHit(0.f, 10.f);
+	TestEqual(TEXT("第二轮架势再次归零应重新触发 KnockDown。"),
+		Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
+
+	// 5. 未启用架势反应的普通敌人架势打空后，持续受击不得无限重置恢复延迟导致永久卡死在 Executable。
+	StateMachine->CancelActivePassiveReactions();
+	Arbiter->ResetForRespawn();
+	StateMachine->bPostureReactionEnabled = false;
+	Attributes->SetMaxPosture(100.f);
+	Attributes->SetPosture(100.f);
+	TestChar->PostureRecoveryComp->RecoveryDelay = 1.0f;
+	TestChar->PostureRecoveryComp->RecoveryRate = 50.f;
+
+	TestTrue(TEXT("首次打空架势 Effect 应成功应用。"), ASC->ApplyAttackEffectToTarget(ASC, 0.f, 100.f, 0.f));
+	TestEqual(TEXT("首次打空后架势应为 0。"), Attributes->GetPosture(), 0.f);
+	TestTrue(TEXT("架势归零应挂起 Executable。"), ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
+
+	AdvanceWorldTimers(0.6f);
+	TestTrue(TEXT("0 架势下继续受击 Effect 应正常执行但不重置恢复延迟。"), ASC->ApplyAttackEffectToTarget(ASC, 0.f, 20.f, 0.f));
+	AdvanceWorldTimers(0.6f);
+	AdvanceWorldTimers(0.15f);
+	TestTrue(TEXT("超过原定 1.0s 恢复延迟后即使持续挨打也应开始回复架势，不再永久卡死在 0。"),
+		Attributes->GetPosture() > 0.f);
+	TestFalse(TEXT("架势开始回复后必须立即清除 State.Status.Executable。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
 
 	return true;
 }

@@ -113,6 +113,9 @@ private:
 
 	/** 防止同一条生命在连续负向 Effect 下重复广播死亡事件。 */
 	bool bDeathRequestedBroadcast = false;
+
+	/** 标记架势是否已归零耗尽，避免在 0 架势下持续受击无限重置恢复延迟导致目标永久卡死在 Executable 态。 */
+	bool bPostureDepleted = false;
 };
 
 #undef ESCAPE_ATTRIBUTE_ACCESSORS

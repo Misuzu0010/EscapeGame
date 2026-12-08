@@ -193,6 +193,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|FSM", meta = (DisplayName = "自动脱战延迟秒数", ClampMin = "0.5"))
 	float OutOfCombatDelaySeconds = 6.0f;
 
+	/** 常驻基础韧性（主要面向 Boss）：普通 Hit 仅分流至叠加晃动反馈而不打断寻路/选招/出招；破势/弹反/倒地/眩晕/处决/死亡仍正常硬控打断。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Combat|FSM", meta = (DisplayName = "普通受击分流至叠加晃动"))
+	bool bRouteNormalHitToAdditiveReaction = false;
+
 	/** 玩家/AI 主态变化时广播，供 AnimBP 与调试 HUD 消费。 */
 	UPROPERTY(BlueprintAssignable, Category = "Combat|FSM")
 	FOnMasterCombatStateChanged OnMasterStateChanged;

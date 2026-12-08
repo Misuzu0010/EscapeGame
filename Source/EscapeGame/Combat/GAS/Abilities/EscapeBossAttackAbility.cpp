@@ -11,6 +11,7 @@
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeCombatTraceLibrary.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Engine/World.h"
@@ -21,8 +22,12 @@
 namespace
 {
 	constexpr float BossTurnTrackingIntervalSeconds = 1.f / 60.f;
+	constexpr float BossHitWindowAssistIntervalSeconds = 1.f / 60.f;
 	constexpr float BossMeleeMaxSampleSpacing = 14.f;
 	constexpr int32 BossMeleeSoftQueryBudget = 256;
+	constexpr float BossDefaultCloseRangeTorsoOffsetZ = 96.f;
+	constexpr float BossCloseRangeVerticalReachAboveFoot = 220.f;
+	constexpr float BossCloseRangeVerticalToleranceBelowFoot = 35.f;
 }
 
 UEscapeBossAttackAbility::UEscapeBossAttackAbility()
@@ -85,8 +90,8 @@ void UEscapeBossAttackAbility::ActivateAbility(
 {
 	bAttackTraceWindowActive = false;
 	bComboBranchEvaluatedThisSegment = false;
-	ActiveMeleeDetectionMontageInstanceId = INDEX_NONE;
 	AttackWindowSegmentIndex = 0;
+	MeleeWindowOrdinalInSegment = 0;
 	bDrivenByBrain = false;
 	ActiveMontage = nullptr;
 	EndActiveWindowAttack();
@@ -127,12 +132,12 @@ void UEscapeBossAttackAbility::ActivateAbility(
 		ResolvedMove.MaxHalfAngle = MaxTargetAngle;
 	}
 
-	// 仅在 Ability 生命周期内接收该 Boss 动画发出的窗口与判定事件。
+	// 仅在 Ability 生命周期内接收该 Boss 动画发出的窗口与判定事件（使用分部位近战检测委托支持多槽位/多肢体）。
 	ASC->OnCombatTraceRequested.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatTraceRequested);
 	ASC->OnCombatWindowBegin.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowBegin);
 	ASC->OnCombatWindowEnd.AddDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowEnd);
-	ASC->OnMeleeDetectionWindowBegin.AddDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionBegin);
-	ASC->OnMeleeDetectionWindowEnd.AddDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionEnd);
+	ASC->OnMeleeDetectionChannelWindowBegin.AddDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionBegin);
+	ASC->OnMeleeDetectionChannelWindowEnd.AddDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionEnd);
 
 	if (!StartMoveSegment(ResolvedMove, false))
 	{
@@ -166,7 +171,8 @@ bool UEscapeBossAttackAbility::StartMoveSegment(const FBossMoveDefinition& MoveD
 	bComboBranchEvaluatedThisSegment = false;
 	bCurrentSegmentIsComboBranch = bIsComboBranch;
 	bHasEnteredHitWindowThisSegment = false;
-	ActiveMeleeDetectionMontageInstanceId = INDEX_NONE;
+	MeleeWindowOrdinalInSegment = 0;
+	StopHitWindowAssistTimer();
 	EndActiveWindowAttack();
 	SetWindowSuperArmorActive(false);
 
@@ -177,7 +183,10 @@ bool UEscapeBossAttackAbility::StartMoveSegment(const FBossMoveDefinition& MoveD
 
 	ActiveMoveDef = MoveDef;
 	ActiveMontage = Montage;
-	SetMoveSuperArmorActive(ActiveMoveDef.bGrantSuperArmorDuringMove);
+	const bool bShouldGrantMoveSuperArmor =
+		ActiveMoveDef.bGrantSuperArmorDuringMove ||
+		(bDrivenByBrain && bGrantDefaultSuperArmorDuringBrainMoves);
+	SetMoveSuperArmorActive(bShouldGrantMoveSuperArmor);
 
 	if (bDrivenByBrain)
 	{
@@ -230,8 +239,9 @@ void UEscapeBossAttackAbility::OnEscapeAbilityEnd(
 	bComboBranchEvaluatedThisSegment = false;
 	bCurrentSegmentIsComboBranch = false;
 	bHasEnteredHitWindowThisSegment = false;
-	ActiveMeleeDetectionMontageInstanceId = INDEX_NONE;
+	MeleeWindowOrdinalInSegment = 0;
 	StopTurnTrackingTimer();
+	StopHitWindowAssistTimer();
 	UnbindCombatDelegates();
 	EndActiveWindowAttack();
 	SetWindowSuperArmorActive(false);
@@ -258,8 +268,8 @@ void UEscapeBossAttackAbility::UnbindCombatDelegates()
 		ASC->OnCombatTraceRequested.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleCombatTraceRequested);
 		ASC->OnCombatWindowBegin.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowBegin);
 		ASC->OnCombatWindowEnd.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleCombatWindowEnd);
-		ASC->OnMeleeDetectionWindowBegin.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionBegin);
-		ASC->OnMeleeDetectionWindowEnd.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionEnd);
+		ASC->OnMeleeDetectionChannelWindowBegin.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionBegin);
+		ASC->OnMeleeDetectionChannelWindowEnd.RemoveDynamic(this, &UEscapeBossAttackAbility::HandleMeleeDetectionEnd);
 	}
 }
 
@@ -282,13 +292,31 @@ AActor* UEscapeBossAttackAbility::ResolveBlackboardTargetActor() const
 
 void UEscapeBossAttackAbility::EndActiveWindowAttack()
 {
+	UEscapeAttackRuntimeComponent* Runtime = GetBossAttackRuntime();
 	if (ActiveWindowAttackHandle.IsValid())
 	{
-		if (UEscapeAttackRuntimeComponent* Runtime = GetBossAttackRuntime())
-		{
-			Runtime->EndAttack(ActiveWindowAttackHandle);
-		}
+		const FEscapeAttackHandle HandleToClose = ActiveWindowAttackHandle;
 		ActiveWindowAttackHandle = FEscapeAttackHandle();
+		if (Runtime)
+		{
+			Runtime->EndAttack(HandleToClose);
+		}
+	}
+
+	if (!ActiveMeleeWindows.IsEmpty())
+	{
+		TArray<FActiveBossMeleeWindow> ClosingWindows = MoveTemp(ActiveMeleeWindows);
+		ActiveMeleeWindows.Reset();
+		if (Runtime)
+		{
+			for (const FActiveBossMeleeWindow& Window : ClosingWindows)
+			{
+				if (Window.AttackHandle.IsValid())
+				{
+					Runtime->EndAttack(Window.AttackHandle);
+				}
+			}
+		}
 	}
 }
 
@@ -387,7 +415,7 @@ void UEscapeBossAttackAbility::TickTurnTracking()
 	}
 
 	// 命中判定窗口激活期间锁定朝向，保证挥斧落点公平可闪避/弹反，不在挥刀中强行磁吸自转。
-	if (ActiveMeleeDetectionMontageInstanceId != INDEX_NONE || bAttackTraceWindowActive)
+	if (HasActiveMeleeDetectionWindow() || bAttackTraceWindowActive)
 	{
 		return;
 	}
@@ -477,6 +505,287 @@ FEscapeAttackContext UEscapeBossAttackAbility::BuildActiveAttackContext(AActor* 
 	return Context;
 }
 
+bool UEscapeBossAttackAbility::IsTargetWithinCloseRangeSector(
+	const FBossMoveDefinition& MoveDef,
+	const FVector& BossLocation,
+	const FVector& BossForward2D,
+	float BossCapsuleRadius,
+	float BossCapsuleHalfHeight,
+	const FVector& TargetLocation,
+	float TargetCapsuleRadius,
+	float TargetCapsuleHalfHeight)
+{
+	const float SafeBossRadius = FMath::Max(0.f, BossCapsuleRadius);
+	const float SafeTargetRadius = FMath::Max(0.f, TargetCapsuleRadius);
+	const float EffectiveReach = MoveDef.CloseRangeReach > 0.f
+		? MoveDef.CloseRangeReach
+		: (SafeBossRadius + FMath::Max(MoveDef.DetectionRadius * 2.2f, 150.f));
+
+	const FVector ToTarget = TargetLocation - BossLocation;
+	const float Dist2D = ToTarget.Size2D();
+	if (Dist2D > EffectiveReach + SafeTargetRadius * 0.5f)
+	{
+		return false;
+	}
+
+	// 垂直高度带校验：按双方足底/头顶区间交集判断，避免高空跳离或错层地形误判。
+	const float BossFootZ = BossLocation.Z - FMath::Max(0.f, BossCapsuleHalfHeight);
+	const float TargetHalfH = TargetCapsuleHalfHeight > 0.f ? TargetCapsuleHalfHeight : 90.f;
+	const float TargetFootZ = TargetLocation.Z - TargetHalfH;
+	const float TargetHeadZ = TargetLocation.Z + TargetHalfH;
+	if (TargetHeadZ < BossFootZ - BossCloseRangeVerticalToleranceBelowFoot ||
+		TargetFootZ > BossFootZ + BossCloseRangeVerticalReachAboveFoot)
+	{
+		return false;
+	}
+
+	const FVector ForwardDir = BossForward2D.GetSafeNormal2D();
+	const FVector TargetDir = ToTarget.GetSafeNormal2D();
+	if (ForwardDir.IsNearlyZero() || TargetDir.IsNearlyZero())
+	{
+		return MoveDef.MinHalfAngle <= 0.f;
+	}
+
+	const float CosAngle = FMath::Clamp(FVector::DotProduct(ForwardDir, TargetDir), -1.f, 1.f);
+	const float AbsAngleDeg = FMath::RadiansToDegrees(FMath::Acos(CosAngle));
+
+	if (MoveDef.MinHalfAngle > 0.f)
+	{
+		const float MaxSector = MoveDef.CloseRangeHalfAngle > 0.f
+			? MoveDef.CloseRangeHalfAngle
+			: MoveDef.MaxHalfAngle;
+		return AbsAngleDeg >= MoveDef.MinHalfAngle && AbsAngleDeg <= FMath::Max(MoveDef.MinHalfAngle, MaxSector);
+	}
+
+	float AllowedHalfAngle = MoveDef.CloseRangeHalfAngle > 0.f
+		? MoveDef.CloseRangeHalfAngle
+		: (MoveDef.MaxHalfAngle >= 175.f ? 180.f : FMath::Clamp(MoveDef.MaxHalfAngle, 55.f, 110.f));
+
+	// 贴胸近乎零距重叠时略放宽侧角容差，避免挤进胸口两侧角度刚过 90° 时穿透免疫。
+	if (Dist2D <= SafeBossRadius + SafeTargetRadius + 15.f)
+	{
+		AllowedHalfAngle = FMath::Max(AllowedHalfAngle, 115.f);
+	}
+	return AbsAngleDeg <= AllowedHalfAngle;
+}
+
+void UEscapeBossAttackAbility::ResolveHitboxChannelsForWindow(
+	const FBossMoveDefinition& MoveDef,
+	FName RequestedChannelName,
+	int32 WindowOrdinalInSegment,
+	TArray<FBossHitboxChannel>& OutResolvedChannels)
+{
+	OutResolvedChannels.Reset();
+	const float FallbackRadius = FMath::Max(5.f, MoveDef.DetectionRadius);
+
+	auto AppendNormalizedChannel = [&OutResolvedChannels, FallbackRadius](const FBossHitboxChannel& Source)
+	{
+		if (Source.StartSocket.IsNone())
+		{
+			return;
+		}
+		FBossHitboxChannel Resolved = Source;
+		if (Resolved.Radius <= 0.f)
+		{
+			Resolved.Radius = FallbackRadius;
+		}
+		OutResolvedChannels.Add(Resolved);
+	};
+
+	if (!RequestedChannelName.IsNone())
+	{
+		// 1. 蒙太奇 ANS 显式指定了部位标识：匹配所有同名通道（支持同一部位如长尾拆成多段胶囊并共享去重）。
+		for (const FBossHitboxChannel& Channel : MoveDef.HitboxChannels)
+		{
+			if (Channel.ChannelName == RequestedChannelName)
+			{
+				AppendNormalizedChannel(Channel);
+			}
+		}
+		// 2. 若招式表未配置该标识，允许直接在 ANS 中填写骨骼/插槽名作为单点球形扫掠快捷通道。
+		if (OutResolvedChannels.IsEmpty())
+		{
+			FBossHitboxChannel DirectSocketChannel;
+			DirectSocketChannel.ChannelName = RequestedChannelName;
+			DirectSocketChannel.StartSocket = RequestedChannelName;
+			DirectSocketChannel.EndSocket = NAME_None;
+			DirectSocketChannel.Radius = FallbackRadius;
+			OutResolvedChannels.Add(DirectSocketChannel);
+		}
+		return;
+	}
+
+	// 3. 匿名 ANS（HitboxChannelName 留空）：按段内窗口序号收集全部匹配通道（ActiveWindowIndex < 0 表示全段启用）。
+	for (const FBossHitboxChannel& Channel : MoveDef.HitboxChannels)
+	{
+		if (Channel.ActiveWindowIndex < 0 || Channel.ActiveWindowIndex == WindowOrdinalInSegment)
+		{
+			AppendNormalizedChannel(Channel);
+		}
+	}
+
+	// 4. 若招式未配置 HitboxChannels 或当前序号无匹配项，无缝回退至旧单武器插槽配置。
+	if (OutResolvedChannels.IsEmpty() && !MoveDef.WeaponStartSocket.IsNone())
+	{
+		FBossHitboxChannel LegacyWeaponChannel;
+		LegacyWeaponChannel.ChannelName = NAME_None;
+		LegacyWeaponChannel.StartSocket = MoveDef.WeaponStartSocket;
+		LegacyWeaponChannel.EndSocket = MoveDef.WeaponEndSocket;
+		LegacyWeaponChannel.Radius = FallbackRadius;
+		OutResolvedChannels.Add(LegacyWeaponChannel);
+	}
+}
+
+void UEscapeBossAttackAbility::StartHitWindowAssistTimer()
+{
+	StopHitWindowAssistTimer();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(
+			HitWindowAssistTimerHandle,
+			this,
+			&UEscapeBossAttackAbility::TickHitWindowAssist,
+			BossHitWindowAssistIntervalSeconds,
+			true);
+	}
+}
+
+void UEscapeBossAttackAbility::StopHitWindowAssistTimer()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(HitWindowAssistTimerHandle);
+	}
+}
+
+void UEscapeBossAttackAbility::TickHitWindowAssist()
+{
+	if (!IsActive() || IsEndingEscapeAbility())
+	{
+		StopHitWindowAssistTimer();
+		return;
+	}
+
+	if (ActiveMoveDef.HitDetectionMode == EBossHitDetectionMode::WeaponSockets)
+	{
+		if (ActiveMeleeWindows.IsEmpty())
+		{
+			StopHitWindowAssistTimer();
+			return;
+		}
+		ExecuteCloseRangeInnerHitCheck();
+		return;
+	}
+
+	if (ActiveMoveDef.HitDetectionMode == EBossHitDetectionMode::AreaSphere)
+	{
+		if (!bAttackTraceWindowActive)
+		{
+			StopHitWindowAssistTimer();
+			return;
+		}
+		ExecuteAreaSphereHitCheck();
+		return;
+	}
+
+	StopHitWindowAssistTimer();
+}
+
+void UEscapeBossAttackAbility::ExecuteCloseRangeInnerHitCheck()
+{
+	if (!IsActive() || IsEndingEscapeAbility() ||
+		ActiveMoveDef.HitDetectionMode != EBossHitDetectionMode::WeaponSockets ||
+		!ActiveMoveDef.bEnableCloseRangeInnerSweep ||
+		ActiveMeleeWindows.IsEmpty())
+	{
+		return;
+	}
+
+	const FEscapeAttackHandle PrimaryHandle = ActiveMeleeWindows[0].AttackHandle;
+	AActor* BossActor = GetEscapeAvatarActor();
+	UWorld* World = GetWorld();
+	UEscapeAttackRuntimeComponent* Runtime = GetBossAttackRuntime();
+	if (!IsValid(BossActor) || !World || !Runtime || !PrimaryHandle.IsValid() || !Runtime->IsAttackActive(PrimaryHandle))
+	{
+		return;
+	}
+
+	float BossCapsuleRadius = 72.f;
+	float BossCapsuleHalfHeight = 155.f;
+	if (const ACharacter* BossChar = Cast<ACharacter>(BossActor))
+	{
+		if (const UCapsuleComponent* Capsule = BossChar->GetCapsuleComponent())
+		{
+			BossCapsuleRadius = Capsule->GetScaledCapsuleRadius();
+			BossCapsuleHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		}
+	}
+
+	const float EffectiveReach = ActiveMoveDef.CloseRangeReach > 0.f
+		? ActiveMoveDef.CloseRangeReach
+		: (BossCapsuleRadius + FMath::Max(ActiveMoveDef.DetectionRadius * 2.2f, 150.f));
+
+	const FVector BossLoc = BossActor->GetActorLocation();
+	const FVector Forward2D = BossActor->GetActorForwardVector().GetSafeNormal2D();
+	const float BossFootZ = BossLoc.Z - BossCapsuleHalfHeight;
+	const FVector SweepCenter(BossLoc.X, BossLoc.Y, BossFootZ + BossDefaultCloseRangeTorsoOffsetZ);
+
+	TArray<FHitResult> Hits;
+	if (!UEscapeCombatTraceLibrary::SweepCombatTargets(
+		World, BossActor, SweepCenter, SweepCenter + FVector(0.f, 0.f, 1.f), EffectiveReach, Hits))
+	{
+		return;
+	}
+
+	for (FHitResult Hit : Hits)
+	{
+		AActor* HitActor = Hit.GetActor();
+		if (!IsValid(HitActor) || HitActor == BossActor || !HitActor->Implements<UEscapeCombatDamageable>())
+		{
+			continue;
+		}
+		if (UEscapeAttackRuntimeComponent::AreCombatActorsFriendly(BossActor, HitActor))
+		{
+			continue;
+		}
+
+		float TargetRadius = 0.f;
+		float TargetHalfHeight = 90.f;
+		if (const ACharacter* TargetChar = Cast<ACharacter>(HitActor))
+		{
+			if (const UCapsuleComponent* TargetCapsule = TargetChar->GetCapsuleComponent())
+			{
+				TargetRadius = TargetCapsule->GetScaledCapsuleRadius();
+				TargetHalfHeight = TargetCapsule->GetScaledCapsuleHalfHeight();
+			}
+		}
+
+		if (!IsTargetWithinCloseRangeSector(
+			ActiveMoveDef,
+			BossLoc,
+			Forward2D,
+			BossCapsuleRadius,
+			BossCapsuleHalfHeight,
+			HitActor->GetActorLocation(),
+			TargetRadius,
+			TargetHalfHeight))
+		{
+			continue;
+		}
+
+		if (Hit.ImpactPoint.IsNearlyZero())
+		{
+			Hit.ImpactPoint = HitActor->GetActorLocation();
+		}
+
+		Runtime->SubmitDirectHitCandidate(PrimaryHandle, Hit);
+		if (!IsActive() || IsEndingEscapeAbility() || !Runtime->IsAttackActive(PrimaryHandle))
+		{
+			return;
+		}
+	}
+}
+
 void UEscapeBossAttackAbility::ExecuteAreaSphereHitCheck()
 {
 	AActor* BossActor = GetEscapeAvatarActor();
@@ -487,7 +796,16 @@ void UEscapeBossAttackAbility::ExecuteAreaSphereHitCheck()
 		return;
 	}
 
-	const FVector Center = BossActor->GetActorLocation() +
+	// 将 AOE 球心高度对齐至 Boss 地面上方标准人形躯干高度，避免大体型 Boss 胶囊中心悬空削减地面实际覆盖半径。
+	FVector BaseLoc = BossActor->GetActorLocation();
+	if (const ACharacter* BossChar = Cast<ACharacter>(BossActor))
+	{
+		if (const UCapsuleComponent* Capsule = BossChar->GetCapsuleComponent())
+		{
+			BaseLoc.Z = BaseLoc.Z - Capsule->GetScaledCapsuleHalfHeight() + BossDefaultCloseRangeTorsoOffsetZ;
+		}
+	}
+	const FVector Center = BaseLoc +
 		BossActor->GetActorForwardVector().GetSafeNormal2D() * ActiveMoveDef.AoeForwardOffset;
 	const float Radius = FMath::Max(10.f, ActiveMoveDef.DetectionRadius);
 
@@ -540,15 +858,25 @@ void UEscapeBossAttackAbility::ExecuteAreaSphereHitCheck()
 void UEscapeBossAttackAbility::HandleMeleeDetectionBegin(
 	USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation,
-	int32 MontageInstanceId)
+	int32 MontageInstanceId,
+	FName HitboxChannelName)
 {
 	if (!IsActive() || IsEndingEscapeAbility() ||
 		ActiveMoveDef.HitDetectionMode != EBossHitDetectionMode::WeaponSockets)
 	{
 		return;
 	}
-	if (ActiveMeleeDetectionMontageInstanceId != INDEX_NONE ||
-		!ValidateActiveMontageDetectionWindow(SourceMesh, Animation, ActiveMontage.Get(), MontageInstanceId))
+	if (!ValidateActiveMontageDetectionWindow(SourceMesh, Animation, ActiveMontage.Get(), MontageInstanceId))
+	{
+		return;
+	}
+
+	const bool bAlreadyActiveForChannel = ActiveMeleeWindows.ContainsByPredicate(
+		[MontageInstanceId, HitboxChannelName](const FActiveBossMeleeWindow& Entry)
+		{
+			return Entry.MontageInstanceId == MontageInstanceId && Entry.ChannelName == HitboxChannelName;
+		});
+	if (bAlreadyActiveForChannel)
 	{
 		return;
 	}
@@ -561,46 +889,120 @@ void UEscapeBossAttackAbility::HandleMeleeDetectionBegin(
 		return;
 	}
 
-	EndActiveWindowAttack();
-	++AttackWindowSegmentIndex;
+	const int32 WindowOrdinal = MeleeWindowOrdinalInSegment;
+	TArray<FBossHitboxChannel> Channels;
+	ResolveHitboxChannelsForWindow(ActiveMoveDef, HitboxChannelName, WindowOrdinal, Channels);
+	if (Channels.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Boss 近战检测未启动：招式 [%s] 部位 [%s] 无可用检测通道。"),
+			*ActiveMoveDef.MoveId.ToString(), *HitboxChannelName.ToString());
+		return;
+	}
 
+	++AttackWindowSegmentIndex;
 	const FEscapeAttackContext Context = BuildActiveAttackContext(nullptr);
-	ActiveWindowAttackHandle = Runtime->CreateAttack(Context, AttackWindowSegmentIndex);
-	if (!ActiveWindowAttackHandle.IsValid())
+	const FEscapeAttackHandle WindowHandle = Runtime->CreateAttack(Context, AttackWindowSegmentIndex);
+	if (!WindowHandle.IsValid())
 	{
 		return;
 	}
 
-	if (Runtime->BeginMeleeWeaponDetection(
-		ActiveWindowAttackHandle,
-		BossMesh,
-		ActiveMoveDef.WeaponStartSocket,
-		ActiveMoveDef.WeaponEndSocket,
-		FMath::Max(5.f, ActiveMoveDef.DetectionRadius),
-		BossMeleeMaxSampleSpacing,
-		BossMeleeSoftQueryBudget))
+	const bool bWasEmptyBeforeThisWindow = ActiveMeleeWindows.IsEmpty();
+	// 先登记窗口句柄再启动首帧 Sweep，保证若首帧触发弹反同步取消技能，OnEscapeAbilityEnd 也能完整回收句柄。
+	FActiveBossMeleeWindow ActiveWindow;
+	ActiveWindow.MontageInstanceId = MontageInstanceId;
+	ActiveWindow.ChannelName = HitboxChannelName;
+	ActiveWindow.AttackHandle = WindowHandle;
+	ActiveMeleeWindows.Add(ActiveWindow);
+
+	int32 StartedDetectorCount = 0;
+	for (const FBossHitboxChannel& Channel : Channels)
 	{
-		bHasEnteredHitWindowThisSegment = true;
-		ActiveMeleeDetectionMontageInstanceId = MontageInstanceId;
+		if (!IsActive() || IsEndingEscapeAbility() || !Runtime->IsAttackActive(WindowHandle))
+		{
+			break;
+		}
+		const float EffectiveRadius = FMath::Max(5.f, Channel.Radius > 0.f ? Channel.Radius : ActiveMoveDef.DetectionRadius);
+		if (Runtime->AddMeleeWeaponDetection(
+			WindowHandle,
+			BossMesh,
+			Channel.StartSocket,
+			Channel.EndSocket,
+			EffectiveRadius,
+			BossMeleeMaxSampleSpacing,
+			BossMeleeSoftQueryBudget))
+		{
+			++StartedDetectorCount;
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("Boss 近战部位通道启动失败：招式 [%s] 部位 [%s] 骨骼/插槽 [%s -> %s]。"),
+				*ActiveMoveDef.MoveId.ToString(),
+				*Channel.ChannelName.ToString(),
+				*Channel.StartSocket.ToString(),
+				*Channel.EndSocket.ToString());
+		}
 	}
-	else
+
+	if (StartedDetectorCount == 0)
 	{
-		EndActiveWindowAttack();
+		ActiveMeleeWindows.RemoveAll(
+			[WindowHandle](const FActiveBossMeleeWindow& Entry)
+			{
+				return Entry.AttackHandle == WindowHandle;
+			});
+		if (Runtime->IsAttackActive(WindowHandle))
+		{
+			Runtime->EndAttack(WindowHandle);
+		}
+		return;
+	}
+
+	bHasEnteredHitWindowThisSegment = true;
+	++MeleeWindowOrdinalInSegment;
+
+	if (!IsActive() || IsEndingEscapeAbility() || !Runtime->IsAttackActive(WindowHandle))
+	{
+		return;
+	}
+
+	if (ActiveMoveDef.bEnableCloseRangeInnerSweep && bWasEmptyBeforeThisWindow)
+	{
+		ExecuteCloseRangeInnerHitCheck();
+		if (IsActive() && !IsEndingEscapeAbility() && !ActiveMeleeWindows.IsEmpty())
+		{
+			StartHitWindowAssistTimer();
+		}
 	}
 }
 
 void UEscapeBossAttackAbility::HandleMeleeDetectionEnd(
 	USkeletalMeshComponent* SourceMesh,
 	UAnimSequenceBase* Animation,
-	int32 MontageInstanceId)
+	int32 MontageInstanceId,
+	FName HitboxChannelName)
 {
-	if (ActiveMeleeDetectionMontageInstanceId == INDEX_NONE ||
-		MontageInstanceId != ActiveMeleeDetectionMontageInstanceId)
+	UEscapeAttackRuntimeComponent* Runtime = GetBossAttackRuntime();
+	for (int32 Index = ActiveMeleeWindows.Num() - 1; Index >= 0; --Index)
 	{
-		return;
+		if (ActiveMeleeWindows[Index].MontageInstanceId == MontageInstanceId &&
+			ActiveMeleeWindows[Index].ChannelName == HitboxChannelName)
+		{
+			const FEscapeAttackHandle HandleToClose = ActiveMeleeWindows[Index].AttackHandle;
+			ActiveMeleeWindows.RemoveAt(Index);
+			if (Runtime && HandleToClose.IsValid())
+			{
+				Runtime->EndAttack(HandleToClose);
+			}
+			break;
+		}
 	}
-	ActiveMeleeDetectionMontageInstanceId = INDEX_NONE;
-	EndActiveWindowAttack();
+
+	if (ActiveMeleeWindows.IsEmpty())
+	{
+		StopHitWindowAssistTimer();
+	}
 }
 
 void UEscapeBossAttackAbility::HandleCombatWindowBegin(FGameplayTag WindowTag)
@@ -614,12 +1016,17 @@ void UEscapeBossAttackAbility::HandleCombatWindowBegin(FGameplayTag WindowTag)
 	{
 		bHasEnteredHitWindowThisSegment = true;
 		bAttackTraceWindowActive = true;
+		StopHitWindowAssistTimer();
 		EndActiveWindowAttack();
 		++AttackWindowSegmentIndex;
 
 		if (ActiveMoveDef.HitDetectionMode == EBossHitDetectionMode::AreaSphere)
 		{
 			ExecuteAreaSphereHitCheck();
+			if (IsActive() && !IsEndingEscapeAbility() && bAttackTraceWindowActive)
+			{
+				StartHitWindowAssistTimer();
+			}
 		}
 		return;
 	}
@@ -658,6 +1065,7 @@ void UEscapeBossAttackAbility::HandleCombatWindowEnd(FGameplayTag WindowTag)
 {
 	if (WindowTag == EscapeGameplayTags::Window_Combat_AttackTrace)
 	{
+		StopHitWindowAssistTimer();
 		bAttackTraceWindowActive = false;
 		EndActiveWindowAttack();
 		return;
@@ -702,6 +1110,12 @@ void UEscapeBossAttackAbility::HandleCombatTraceRequested(FName DamageSourceBone
 {
 	if (!IsActive() || IsEndingEscapeAbility() || !bAttackTraceWindowActive)
 	{
+		return;
+	}
+
+	if (ActiveMoveDef.HitDetectionMode == EBossHitDetectionMode::WeaponSockets)
+	{
+		// WeaponSockets 模式统一由 ANS_MeleeWeaponDetection 驱动，防止混配 AN_CombatTrace 落入旧 Sweep。
 		return;
 	}
 

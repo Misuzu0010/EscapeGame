@@ -31,8 +31,14 @@ public:
 
 	/** 处决期间暂停计时器，恢复时继续剩余等待时间。 */
 	void SetRecoveryPaused(bool bPaused);
+	/** 按来源名称追加恢复暂停锁（与处决等其他来源互不覆盖，幂等安全）。 */
+	void AddRecoveryPauseReason(FName Reason);
+	/** 移除指定来源的恢复暂停锁；仅当全部暂停来源清空时恢复计时器。 */
+	void RemoveRecoveryPauseReason(FName Reason);
+	/** 主动清空全部架势恢复计时器（用于倒地起身回满架势等场景）。 */
+	void ResetRecoveryTimers();
 	/** 查询已有暂停状态，避免处决结束时解除其他来源的暂停。 */
-	bool IsRecoveryPaused() const { return bRecoveryPaused; }
+	bool IsRecoveryPaused() const { return bRecoveryPaused || PauseReasons.Num() > 0; }
 
 protected:
 	/** 组件退出世界时清理恢复延迟和周期恢复计时器。 */
@@ -43,6 +49,8 @@ private:
 	UEscapeAbilitySystemComponent* ResolveOwnerASC();
 	/** 清理全部架势恢复计时器。 */
 	void ClearRecoveryTimers();
+	/** 按当前聚合暂停状态同步暂停或恢复活跃计时器。 */
+	void RefreshTimerPauseState();
 	/** 延迟结束后启动固定频率的架势恢复。 */
 	void BeginRecovery();
 	/** 执行一次架势恢复步进，并在死亡、回满或不可恢复时立即停表。 */
@@ -53,6 +61,8 @@ private:
 
 	/** 是否暂停架势恢复；新受击创建的计时器也遵守该状态。 */
 	bool bRecoveryPaused = false;
+	/** 命名暂停原因集合（如 KnockDown），避免与外部 SetRecoveryPaused 互相误解封。 */
+	TSet<FName> PauseReasons;
 
 	/** 从最近一次架势受击到允许恢复之间的延迟计时器。 */
 	FTimerHandle RecoveryDelayTimerHandle;

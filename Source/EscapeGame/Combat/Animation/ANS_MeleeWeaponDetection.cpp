@@ -9,6 +9,7 @@ namespace
 		USkeletalMeshComponent* MeshComp,
 		UAnimSequenceBase* Animation,
 		int32 MontageInstanceId,
+		FName HitboxChannelName,
 		bool bBeginOrPulse,
 		bool bIsBegin)
 	{
@@ -24,14 +25,15 @@ namespace
 			EscapeGameplayTags::Window_Combat_MeleeDetection,
 			bBeginOrPulse,
 			bIsBegin,
-			[MeshComp, Animation, MontageInstanceId](UEscapeAbilitySystemComponent& ASC)
+			[MeshComp, Animation, MontageInstanceId, HitboxChannelName](UEscapeAbilitySystemComponent& ASC)
 			{
-				ASC.NotifyMeleeDetectionBegin(MeshComp, Animation, MontageInstanceId);
+				ASC.NotifyMeleeDetectionBegin(MeshComp, Animation, MontageInstanceId, HitboxChannelName);
 			},
-			[MeshComp, Animation, MontageInstanceId](UEscapeAbilitySystemComponent& ASC)
+			[MeshComp, Animation, MontageInstanceId, HitboxChannelName](UEscapeAbilitySystemComponent& ASC)
 			{
-				ASC.NotifyMeleeDetectionEnd(MeshComp, Animation, MontageInstanceId);
-			});
+				ASC.NotifyMeleeDetectionEnd(MeshComp, Animation, MontageInstanceId, HitboxChannelName);
+			},
+			HitboxChannelName);
 	}
 }
 
@@ -45,21 +47,21 @@ void UANS_MeleeWeaponDetection::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	DispatchMeleeDetectionWindow(
-		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), true, true);
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), HitboxChannelName, true, true);
 }
 
 void UANS_MeleeWeaponDetection::NotifyTick(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
 	DispatchMeleeDetectionWindow(
-		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), true, false);
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), HitboxChannelName, true, false);
 }
 
 void UANS_MeleeWeaponDetection::NotifyEnd(USkeletalMeshComponent* MeshComp,
 	UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	DispatchMeleeDetectionWindow(
-		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), false, false);
+		MeshComp, Animation, EscapeCombatAnimNotifyHelpers::ExtractMontageInstanceId(EventReference), HitboxChannelName, false, false);
 }
 
 void UANS_MeleeWeaponDetection::BranchingPointNotifyBegin(FBranchingPointNotifyPayload& BranchingPointPayload)
@@ -69,6 +71,7 @@ void UANS_MeleeWeaponDetection::BranchingPointNotifyBegin(FBranchingPointNotifyP
 		BranchingPointPayload.SkelMeshComponent,
 		BranchingPointPayload.SequenceAsset,
 		BranchingPointPayload.MontageInstanceID,
+		HitboxChannelName,
 		true,
 		true);
 }
@@ -79,6 +82,7 @@ void UANS_MeleeWeaponDetection::BranchingPointNotifyTick(FBranchingPointNotifyPa
 		BranchingPointPayload.SkelMeshComponent,
 		BranchingPointPayload.SequenceAsset,
 		BranchingPointPayload.MontageInstanceID,
+		HitboxChannelName,
 		true,
 		false);
 }
@@ -89,11 +93,16 @@ void UANS_MeleeWeaponDetection::BranchingPointNotifyEnd(FBranchingPointNotifyPay
 		BranchingPointPayload.SkelMeshComponent,
 		BranchingPointPayload.SequenceAsset,
 		BranchingPointPayload.MontageInstanceID,
+		HitboxChannelName,
 		false,
 		false);
 }
 
 FString UANS_MeleeWeaponDetection::GetNotifyName_Implementation() const
 {
+	if (!HitboxChannelName.IsNone())
+	{
+		return FString::Printf(TEXT("近战武器检测 [%s]"), *HitboxChannelName.ToString());
+	}
 	return TEXT("近战武器检测");
 }

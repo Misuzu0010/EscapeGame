@@ -63,19 +63,18 @@ void UCombatPostureRecoveryComponent::NotifyPostureDamaged()
 		&UCombatPostureRecoveryComponent::BeginRecovery,
 		RecoveryDelay,
 		false);
-	if (bRecoveryPaused)
+	if (IsRecoveryPaused())
 	{
 		World->GetTimerManager().PauseTimer(RecoveryDelayTimerHandle);
 	}
 }
 
-void UCombatPostureRecoveryComponent::SetRecoveryPaused(bool bPaused)
+void UCombatPostureRecoveryComponent::RefreshTimerPauseState()
 {
-	bRecoveryPaused = bPaused;
 	if (UWorld* World = GetWorld())
 	{
 		FTimerManager& Timers = World->GetTimerManager();
-		if (bPaused)
+		if (IsRecoveryPaused())
 		{
 			Timers.PauseTimer(RecoveryDelayTimerHandle);
 			Timers.PauseTimer(RecoveryTimerHandle);
@@ -86,6 +85,37 @@ void UCombatPostureRecoveryComponent::SetRecoveryPaused(bool bPaused)
 			Timers.UnPauseTimer(RecoveryTimerHandle);
 		}
 	}
+}
+
+void UCombatPostureRecoveryComponent::SetRecoveryPaused(bool bPaused)
+{
+	bRecoveryPaused = bPaused;
+	RefreshTimerPauseState();
+}
+
+void UCombatPostureRecoveryComponent::AddRecoveryPauseReason(FName Reason)
+{
+	if (Reason.IsNone())
+	{
+		return;
+	}
+	PauseReasons.Add(Reason);
+	RefreshTimerPauseState();
+}
+
+void UCombatPostureRecoveryComponent::RemoveRecoveryPauseReason(FName Reason)
+{
+	if (Reason.IsNone())
+	{
+		return;
+	}
+	PauseReasons.Remove(Reason);
+	RefreshTimerPauseState();
+}
+
+void UCombatPostureRecoveryComponent::ResetRecoveryTimers()
+{
+	ClearRecoveryTimers();
 }
 
 void UCombatPostureRecoveryComponent::BeginRecovery()
@@ -109,7 +139,7 @@ void UCombatPostureRecoveryComponent::BeginRecovery()
 			&UCombatPostureRecoveryComponent::RecoverPosture,
 			0.1f,
 			true);
-		if (bRecoveryPaused)
+		if (IsRecoveryPaused())
 		{
 			World->GetTimerManager().PauseTimer(RecoveryTimerHandle);
 		}
@@ -118,7 +148,7 @@ void UCombatPostureRecoveryComponent::BeginRecovery()
 
 void UCombatPostureRecoveryComponent::RecoverPosture()
 {
-	if (bRecoveryPaused)
+	if (IsRecoveryPaused())
 	{
 		return;
 	}
@@ -152,6 +182,7 @@ void UCombatPostureRecoveryComponent::RecoverPosture()
 void UCombatPostureRecoveryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearRecoveryTimers();
+	PauseReasons.Reset();
 	CachedASC.Reset();
 	Super::EndPlay(EndPlayReason);
 }

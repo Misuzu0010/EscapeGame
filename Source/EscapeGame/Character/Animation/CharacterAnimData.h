@@ -46,13 +46,13 @@ struct FCombatActionDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|伤害", meta = (DisplayName = "受击分档"))
 	ECombatHitSize HitSize = ECombatHitSize::Normal;
 
-	// 击退力度 (可以用来实现击飞等效果，数值越大击退越远)
+	// 击退力度（默认关闭，保留字段兼容旧资产反序列化）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|击退", meta = (DisplayName = "击退力度"))
-	float KnockbackImpulse = 600.f;
+	float KnockbackImpulse = 0.f;
 
-	// 发射力度 (可以用来实现抛投等效果，数值越大抛得越高)
+	// 击飞力度（默认关闭，保留字段兼容旧资产反序列化）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|击退", meta = (DisplayName = "击飞力度"))
-	float LaunchImpulse = 300.f;
+	float LaunchImpulse = 0.f;
 
 	// [已废弃-仅保留资产兼容] 旧 EscapeCombatComponent 输入缓存时长，已由 UActionRequestComponent 双门控脉冲缓冲替代。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "战斗|输入(Legacy)", meta = (DisplayName = "[Legacy]攻击输入缓存时间"))

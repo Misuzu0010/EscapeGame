@@ -232,8 +232,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01", DisplayName = "普通受击硬直时长"))
 	float HitReactionDuration = 0.2f;
 
-	/** Hit Break 的控制时长，可按角色覆盖。 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.01", DisplayName = "破势硬直时长"))
+	/** Hit Break 的控制时长，可按角色覆盖；0 表示自动跟随破势蒙太奇完整时长（含起身恢复段）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (ClampMin = "0.0", Units = "s", DisplayName = "破势硬直时长"))
 	float HitBreakDuration = 0.5f;
 
 	/** 倒地整合蒙太奇（推荐）：同一 Montage 内包含 Start / Loop / End 三个 Section（Start→Loop 自动衔接、Loop 自循环），可消除切段闪回 Idle。 */
@@ -267,6 +267,14 @@ public:
 	/** Knock Down Loop 的最短持续时间，实际值不会低于 2 秒。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (ClampMin = "2.0", DisplayName = "倒地循环最短时长"))
 	float KnockDownLoopMinimumDuration = 2.f;
+
+	/** 倒地起身恢复正常状态时是否自动回复架势（立即清除 State.Status.Executable 并重臂下一轮破势/倒地）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地起身恢复架势"))
+	bool bRestorePostureOnKnockDownRecover = true;
+
+	/** 倒地起身自动恢复到的最大架势比例（1.0 表示回满架势）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "倒地起身恢复架势比例"))
+	float KnockDownRecoverPostureRatio = 1.0f;
 
 	/** Knock Down End 阶段使用的旧独立 Montage（未配置整合蒙太奇 KnockDownMontage 时作为回退）。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Knock Down", meta = (DisplayName = "倒地结束蒙太奇（旧回退）"))
@@ -352,6 +360,10 @@ protected:
 	void FinishKnockDownToIdle();
 	/** 清理倒地计时、Montage 和阶段状态。 */
 	void ClearKnockDown(bool bRestoreMoveInput);
+	/** 倒地期间按命名原因暂停/恢复架势自动回复，保证处决窗口稳定且不与处决暂停互相覆盖。 */
+	void SetKnockDownPostureRecoveryPaused(bool bPaused);
+	/** 倒地起身完成时按配置恢复架势，清除 State.Status.Executable 并重新授权下一轮破势与倒地。 */
+	void RestorePostureAfterKnockDown();
 	/** 按当前是否仍有异步落地/Section 观察需求统一刷新组件 Tick 开关。 */
 	void RefreshComponentTickEnabled();
 	/** 按致死攻击方向获取倒地 Death Montage。 */

@@ -69,6 +69,28 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (ClampMin = "0.0", DisplayName = "连招派生保底转向速率(度/秒)"))
 	float ComboBranchMinTurnRateDegPerSec = 260.f;
 
+	/** 数据驱动 Boss 招式激活期间默认授予常驻霸体，防止玩家普通轻击打断大体型 Boss 长前摇（弹反/破势/倒地/处决仍正常打断）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Boss", meta = (DisplayName = "大脑招式默认霸体"))
+	bool bGrantDefaultSuperArmorDuringBrainMoves = true;
+
+	/** 校验目标是否落入 Boss 贴身内圈近战判定扇区（水平距离、正面/绕背半角与垂直高度带三重门禁）。 */
+	static bool IsTargetWithinCloseRangeSector(
+		const FBossMoveDefinition& MoveDef,
+		const FVector& BossLocation,
+		const FVector& BossForward2D,
+		float BossCapsuleRadius,
+		float BossCapsuleHalfHeight,
+		const FVector& TargetLocation,
+		float TargetCapsuleRadius,
+		float TargetCapsuleHalfHeight);
+
+	/** 根据蒙太奇 ANS 指定的部位标识与段内窗口序号，解析本次窗口需要同时激活的 Boss 部位检测通道列表。 */
+	static void ResolveHitboxChannelsForWindow(
+		const FBossMoveDefinition& MoveDef,
+		FName RequestedChannelName,
+		int32 WindowOrdinalInSegment,
+		TArray<FBossHitboxChannel>& OutResolvedChannels);
+
 	/** 预检 Boss 攻击前置条件（要求大脑已选有效招式或默认 AttackMontage 非空），避免空配置抖动。 */
 	virtual bool CanActivateAbility(
 		const FGameplayAbilitySpecHandle Handle,
@@ -100,7 +122,10 @@ private:
 	/** 解除当前 Ability 对 ASC 战斗窗口、近战检测与 Trace 事件的绑定。 */
 	void UnbindCombatDelegates();
 
-	/** 结束当前窗口持有的 AttackRuntime 攻击实例。 */
+	/** 当前是否至少存在一个活跃的 Boss 近战多部位检测窗口。 */
+	bool HasActiveMeleeDetectionWindow() const { return !ActiveMeleeWindows.IsEmpty(); }
+
+	/** 结束当前窗口持有的 AttackRuntime 攻击实例（含 AreaSphere/Legacy 与所有活跃近战部位窗口）。 */
 	void EndActiveWindowAttack();
 
 	/** 启动一段具体招式（支持首次起手与招中 Window.AI.ComboBranch 无缝派生切换）。 */
@@ -111,6 +136,14 @@ private:
 
 	/** 执行 AreaSphere 模式的球形范围判定，通过 AttackRuntime 提交敌对目标候选。 */
 	void ExecuteAreaSphereHitCheck();
+
+	/** WeaponSockets 窗口期执行贴身前方内圈协同扫掠，与武器轨迹共享同一 ActiveWindowAttackHandle 去重。 */
+	void ExecuteCloseRangeInnerHitCheck();
+
+	/** 启停攻击窗口期的 60Hz 持续协同判定计时器（服务 WeaponSockets 贴身内圈与 AreaSphere 持续窗口）。 */
+	void StartHitWindowAssistTimer();
+	void StopHitWindowAssistTimer();
+	void TickHitWindowAssist();
 
 	/** 对称增删本能力施加的 SuperArmor 标签，防止打断/退出泄漏。 */
 	void SetMoveSuperArmorActive(bool bActive);
@@ -150,13 +183,21 @@ private:
 	UFUNCTION()
 	void HandleCombatTraceRequested(FName DamageSourceBone);
 
-	/** 响应 WeaponSockets 模式的 ANS_MeleeWeaponDetection 窗口开启，按 Boss 骨架插槽启动连续胶囊轨迹检测。 */
+	/** 响应 WeaponSockets 模式的 ANS_MeleeWeaponDetection 窗口开启，按部位通道并行启动胶囊/球形轨迹检测。 */
 	UFUNCTION()
-	void HandleMeleeDetectionBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
+	void HandleMeleeDetectionBegin(
+		USkeletalMeshComponent* SourceMesh,
+		UAnimSequenceBase* Animation,
+		int32 MontageInstanceId,
+		FName HitboxChannelName);
 
-	/** 响应 WeaponSockets 模式的 ANS_MeleeWeaponDetection 窗口关闭。 */
+	/** 响应 WeaponSockets 模式的 ANS_MeleeWeaponDetection 窗口关闭，精确关闭匹配部位的攻击实例。 */
 	UFUNCTION()
-	void HandleMeleeDetectionEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
+	void HandleMeleeDetectionEnd(
+		USkeletalMeshComponent* SourceMesh,
+		UAnimSequenceBase* Animation,
+		int32 MontageInstanceId,
+		FName HitboxChannelName);
 
 	/** 统一响应 AttackTrace、SuperArmor、AI.ComboBranch 与 MoveCancel 窗口开启。 */
 	UFUNCTION()
@@ -180,14 +221,25 @@ private:
 	/** 当前攻击是否由战术大脑驱动（用于结束时对称回调 Brain->NotifyMoveFinished）。 */
 	bool bDrivenByBrain = false;
 
-	/** 当前攻击判定窗口对应的攻击运行时实例句柄（每个判定窗口独立去重，支持多段 Boss 招式）。 */
+	/** 单个处于激活中的 Boss 近战分部位检测窗口（支持同段动画多部位错峰或重叠并发）。 */
+	struct FActiveBossMeleeWindow
+	{
+		int32 MontageInstanceId = INDEX_NONE;
+		FName ChannelName = NAME_None;
+		FEscapeAttackHandle AttackHandle;
+	};
+
+	/** 当前 AreaSphere/Legacy 判定窗口对应的攻击运行时实例句柄（每个判定窗口独立去重）。 */
 	FEscapeAttackHandle ActiveWindowAttackHandle;
+
+	/** 当前处于激活中的多部位近战检测窗口列表（每条对应一个独立 ANS_MeleeWeaponDetection 窗口）。 */
+	TArray<FActiveBossMeleeWindow> ActiveMeleeWindows;
 
 	/** 当前已开启的判定窗口序号，作为 CreateAttack 的段号标记。 */
 	int32 AttackWindowSegmentIndex = 0;
 
-	/** 当前处于武器轨迹检测激活中的 Montage 实例编号。 */
-	int32 ActiveMeleeDetectionMontageInstanceId = INDEX_NONE;
+	/** 当前招式段已开启的近战检测窗口顺序号（0 起算，供匿名 ANS 按 ActiveWindowIndex 匹配多部位）。 */
+	int32 MeleeWindowOrdinalInSegment = 0;
 
 	/** 当前动画是否处于允许响应攻击 Trace Notify 的窗口。 */
 	bool bAttackTraceWindowActive = false;
@@ -209,6 +261,9 @@ private:
 
 	/** 跟踪转向高频更新计时器句柄。 */
 	FTimerHandle TurnTrackingTimerHandle;
+
+	/** 攻击判定窗口持续协同扫掠计时器句柄（WeaponSockets 贴身内圈 / AreaSphere 持续窗口）。 */
+	FTimerHandle HitWindowAssistTimerHandle;
 
 	/** 上次转向追踪步进时间，用于精确计算 DeltaSeconds。 */
 	double LastTurnTrackingWorldTime = 0.0;
