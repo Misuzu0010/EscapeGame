@@ -200,10 +200,10 @@ WidgetTree、BindWidget 名称、控件类与贴图配置由 Builder 和蓝图�
   - `Build.bat EscapeGameEditor Win64 Development`（含同步升级的 `UE_MCP_Bridge 1.4.15`）`0` 错 `0` 警通过（增量 `6.01s`）；`-NullRHI` `EscapeGame.BossBrain.*` **`5/5` 通过**；`BattleScene` PIE 实机复测确认消除 `LungeDoubleSlash` 反向倒冲与 `355 cm` 死区罚站；
   - 未覆盖项：本朝向修复轮次尚未复跑独立游戏目标 `EscapeGame.exe` 及除 `BossBrain` 外的跨模块全量 `-NullRHI` 测试。
 
-- **2026-12-08 旧 `UStateMachineComponent` / `UEscapeCombatComponent` 彻底退役与被动反应 GAS 化验证边界**（隔离工作树 `refactor/retire-statemachine-to-gas`）：
+- **2026-12-08 旧 `UStateMachineComponent` / `UEscapeCombatComponent` 彻底退役与被动反应 GAS 化验证边界**（详见[退役旧 StateMachine 迁移至 GAS 日志](../DevelopmentLogs/2026-12-08-retire-statemachine-to-gas.md)，已线性合入 `refactor/wave2-full-integration @ 08e933b` 并清理隔离工作树）：
   - 物理删除 `StateMachineComponent.{h,cpp}` 与 `EscapeCombatComponent.{h,cpp}`，全部 29 项序列化配置无损迁入 `/Game/Combat/Reactions/DA_Reaction_*.uasset` 并绑定到 6 份角色/敌人/Boss 蓝图；重保存后无头复检 6 份蓝图与 `ABP_Final_Samurai` 均 **0 错 0 警** 加载（`ReactionProfile` 全量一致）；
-  - `Build.bat EscapeGameEditor Win64 Development` 与非 Editor 独立游戏目标 `Build.bat EscapeGame Win64 Development`（含 UHT `-WarningsAsErrors`）双目标均 `0` 错 `0` 项目告警通过（成功生成 `EscapeGame.exe`，实证 Runtime/Editor 模块边界纯净）；
+  - 工作树内 `Build.bat EscapeGameEditor Win64 Development` 与非 Editor 独立游戏目标 `Build.bat EscapeGame Win64 Development`（含 UHT `-WarningsAsErrors`）双目标均 `0` 错 `0` 项目告警通过（成功生成 `EscapeGame.exe`，实证 Runtime/Editor 模块边界纯净）；合入主目录后 `EscapeGameEditor Win64 Development` 完整编译再次 `0` 错 `0` 警通过（`129.18s`）；
   - `-NullRHI` 全域回归（`EscapeGame.Combat.FSM+EscapeGame.GAS+EscapeGame.BossBrain+EscapeGame.Equipment+EscapeGame.CombatEncounter+EscapeGame.CombatBenchmark+EscapeGame.Dialogue+EscapeGame.Inventory+EscapeGame.Interaction+EscapeGame.UI+EscapeGame.Editor+ResourceImporter.Editor`）共 **`102/102` 全部通过（`0` 失败，`StateMachineComp`/`EscapeCombatComp`/`LogClass` 告警 `0` 条）**，含修复的历史 `EscapeGame.Equipment` `4/4` 回归以及新增的 `EscapeGame.Combat.FSM.GASPassiveReactionsAndBugFixes`（覆盖非法眩晕拦截、`HitBreak`/`Stun` 标签语义分离、`UEscapeBuffAbility` 空载荷预检、Dodge→Roll 重叠 I-Frame 保持）；
-  - 未覆盖项：编辑器 PIE 实机受击/破势/弹反后摇/倒地起身/死亡/空中大受击手感与动画表现待合并或切换工作树后人工实机验收。
+  - 未覆盖项：编辑器 PIE 实机受击/破势/弹反后摇/倒地起身/死亡/空中大受击手感与动画表现待人工实机验收。
 
 不在架构记忆中维护旧 PID、端口、资产数量、逐批编译状态和固定帧数；这些现场证据留在对应开发日志与统一的迭代过程。

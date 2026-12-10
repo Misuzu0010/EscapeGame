@@ -2,7 +2,7 @@
 
 整理日期：2026-12-08。本页集中维护战斗源码中的职责和已记录的验证边界（已同步旧 `UStateMachineComponent`/`UEscapeCombatComponent` 退役与 GAS 被动反应重构）。本轮记录的编译、无头自动化测试与蓝图清残复检均不包含 PIE 游戏内实操验收。
 
-[返回文档导航](../../README.md) · [项目技术迭代过程](../../History/project_technical_evolution.md) · [11 月 27 日重构日志](../../DevelopmentLogs/2026-11-27.md)
+[返回文档导航](../../README.md) · [项目技术迭代过程](../../History/project_technical_evolution.md) · [12 月 8 日退役旧 StateMachine 至 GAS 日志](../../DevelopmentLogs/2026-12-08-retire-statemachine-to-gas.md) · [11 月 27 日重构日志](../../DevelopmentLogs/2026-11-27.md)
 
 ## 源码职责
 
@@ -107,9 +107,9 @@ Buff 与喝药共用“动画只报告提交点”的原则，但消费时机不
 | 2026-11-12 | 普通小怪源码与独立资产装配日志 | 当批用户报告 C++ 编译成功，资产引用和导航查询有回读 | 仍不能据此标记普通小怪战斗和移动运行验收完成 |
 | 2026-11-13 | 属性配置和模块加载诊断日志 | 默认值回读与新旧 DLL 状态有记录 | 新面板加载、最终构建和 PIE 结果需各自证据 |
 | 2026-11-27 | 4 层 FSM 重构、魂系独立分键、非战斗↔战斗闭环、探索/交战双模式与第一人称退役：`Build-Cold.ps1` 退出码 `0`、`42/42` 无头自动化测试（GAS/Encounter/FSM/Dialogue）及 `ue-mcp` 9 份蓝图/输入校验 | 新 FSM 组件与 42 项自动化用例（含非战斗闭环/复活与脱战免耐冲刺）、9 个蓝图/AnimBP `compile_all`/`validate`（0 错 0 警）及 `IMC_Default` / `BP_Yuno` / `BP_ThirdPersonCharacter` / `BP_GA_PowerAttack_Yuno` 持久化修改已有证据 | 不替代 PIE 实机手感试玩、下蹲/收拔刀动画实景表现与 Boss 三阶段完整通关验证 |
-| 2026-12-08 | 退役 `UStateMachineComponent`/`UEscapeCombatComponent` 并迁移被动反应至 GAS（工作树 `refactor/retire-statemachine-to-gas`）：`EscapeGameEditor` 与非 Editor `EscapeGame.exe` 双目标编译退出码 `0`、6 份 `DA_Reaction_*` 无损迁移与 6 份角色/敌人/Boss 蓝图 + `ABP_Final_Samurai` 复检 `0` 错 `0` 警、`-NullRHI` 全域自动化测试 `102/102` 通过（`0` 失败） | 4 项被动 GAS 能力、2 项 GE、架势滞回迁移、Arbiter 瘦身、历史 3 处战斗/测试 Bug 修复、Runtime/Editor 边界纯净与 6 份蓝图清残均有构建与无头实测证据 | 不替代编辑器 PIE 实机手感与动画表现（含空中大受击与三段倒地/起身实机验收） |
+| 2026-12-08 | 退役 `UStateMachineComponent`/`UEscapeCombatComponent` 并迁移被动反应至 GAS（`refactor/wave2-full-integration @ 08e933b`）：工作树 `EscapeGameEditor` 与非 Editor `EscapeGame.exe` 双目标 + 主目录 `EscapeGameEditor` 完整编译均退出码 `0`、6 份 `DA_Reaction_*` 无损迁移与 6 份角色/敌人/Boss 蓝图 + `ABP_Final_Samurai` 复检 `0` 错 `0` 警、`-NullRHI` 全域自动化测试 `102/102` 通过（`0` 失败） | 4 项被动 GAS 能力、2 项 GE、架势滞回迁移、Arbiter 瘦身、历史 3 处战斗/测试 Bug 修复、Runtime/Editor 边界纯净与 6 份蓝图清残均有构建与无头实测证据 | 不替代编辑器 PIE 实机手感与动画表现（含空中大受击与三段倒地/起身实机验收） |
 
-来源：[9月17日日志](../../DevelopmentLogs/2026-09-17.md)、[Montage审计](../../DevelopmentLogs/2026-10-23-animation-notify-montage-editor-audit.md)、[普通小怪日志](../../DevelopmentLogs/2026-11-12-normal-enemy-melee.md)、[属性迁移复盘](../../DevelopmentLogs/2026-11-13.md)、[4 层 FSM 架构与移植设计](../../Designs/Combat/2026-11-27-elden-ring-fsm-overhaul-design.md)。
+来源：[9月17日日志](../../DevelopmentLogs/2026-09-17.md)、[Montage审计](../../DevelopmentLogs/2026-10-23-animation-notify-montage-editor-audit.md)、[普通小怪日志](../../DevelopmentLogs/2026-11-12-normal-enemy-melee.md)、[属性迁移复盘](../../DevelopmentLogs/2026-11-13.md)、[4 层 FSM 架构与移植设计](../../Designs/Combat/2026-11-27-elden-ring-fsm-overhaul-design.md)、[12 月 8 日退役旧 StateMachine 至 GAS 日志](../../DevelopmentLogs/2026-12-08-retire-statemachine-to-gas.md)。
 
 ## 后续仍需独立确认
 
