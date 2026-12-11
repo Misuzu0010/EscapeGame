@@ -222,6 +222,12 @@ namespace DialogueWidgetBuilder
 		RootCanvas->bIsVariable = true;
 		ReferenceSize->SetContent(RootCanvas);
 
+		// 全屏透明左键承接层（ZOrder=0，位于选项与工具按钮之下）：左键点屏幕任意空白处即可逐句推进，并防止误触挥刀。
+		UBorder* ClickSurface = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_DialogueClickSurface"));
+		ClickSurface->SetBrush(FSlateColorBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)));
+		ClickSurface->SetVisibility(ESlateVisibility::Visible);
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, ClickSurface, FVector2D(0.0f, 0.0f), FVector2D(ReferenceWidth, ReferenceHeight), 0);
+
 		// 底部羽化黑烟主对白长带（1× 精致边角 1540×244，左右对称留白 190px，距底 54px）
 		EscapeWidgetBuilderUtils::AddNineSlice2xToCanvas(
 			WidgetTree, RootCanvas, TEXT("Image_DialoguePanelBase"),
@@ -255,8 +261,10 @@ namespace DialogueWidgetBuilder
 			EscapeWidgetBuilderUtils::MakeImageBrush2x(Textures.TopStarClasp, FLinearColor(1.22f, 1.18f, 1.08f, 1.0f)));
 		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, TopStarClasp, FVector2D(912.0f, 770.5f), FVector2D(96.0f, 36.0f), 4);
 
-		// 左侧八角菱印头像框（下沉至 74% 嵌入对白框内、26% 轻探顶边，消除下方暗角空洞）
+		// 左侧八角菱印头像框（下沉至 74% 嵌入对白框内、26% 轻探顶边；无头像时由运行时动态收折）
 		UOverlay* PortraitOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_Portrait"));
+		PortraitOverlay->bIsVariable = true;
+		PortraitOverlay->SetVisibility(ESlateVisibility::Collapsed);
 		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, PortraitOverlay, FVector2D(224.0f, 724.0f), FVector2D(210.0f, 224.0f), 4);
 
 		UImage* PortraitFrame = EscapeWidgetBuilderUtils::MakeDecorImage(
@@ -275,10 +283,11 @@ namespace DialogueWidgetBuilder
 		PortraitScale->SetContent(SpeakerPortrait);
 		EscapeWidgetBuilderUtils::FillOverlaySlot(
 			PortraitOverlay->AddChildToOverlay(PortraitScale),
-			FMargin(30.0f, 30.0f, 30.0f, 24.0f));
+			FMargin(34.0f, 34.0f, 34.0f, 30.0f));
 
 		// 说话者太刀斜切铭牌（悬于顶细轨上方 8px，1× 精致斜切，与右侧工具栏共线对齐）
 		UOverlay* NameplateOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Overlay_Nameplate"));
+		NameplateOverlay->bIsVariable = true;
 		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, NameplateOverlay, FVector2D(454.0f, 730.0f), FVector2D(320.0f, 44.0f), 5);
 
 		UScaleBox* NameplateBox = EscapeWidgetBuilderUtils::MakeNineSlice2xBox(
@@ -305,7 +314,14 @@ namespace DialogueWidgetBuilder
 			NameSlot->SetPadding(FMargin(44.0f, 0.0f, 28.0f, 2.0f));
 		}
 
-		// 对白正文区域（左缘与名牌字首齐平，1.5× 舒适行距）
+		// 对白正文区域（包入 ClipToBounds 的 UScrollBox，严格约束在顶轨 Y=788 与底轨 Y=1018 之间，杜绝多行文本溢出错位）
+		UScrollBox* ContextScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("ScrollBox_SpeakerContext"));
+		ContextScroll->bIsVariable = true;
+		ContextScroll->SetClipping(EWidgetClipping::ClipToBounds);
+		ContextScroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
+		EscapeWidgetBuilderUtils::ApplyUIv2ScrollStyle(ContextScroll);
+		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, ContextScroll, FVector2D(468.0f, 814.0f), FVector2D(1210.0f, 184.0f), 5);
+
 		UTextBlock* SpeakerContext = EscapeWidgetBuilderUtils::MakeStyledText(
 			WidgetTree,
 			TEXT("SpeakerContextTextBlock"),
@@ -316,7 +332,11 @@ namespace DialogueWidgetBuilder
 			true,
 			true);
 		SpeakerContext->SetLineHeightPercentage(1.5f);
-		EscapeWidgetBuilderUtils::AddToCanvas(RootCanvas, SpeakerContext, FVector2D(468.0f, 818.0f), FVector2D(1210.0f, 156.0f), 5);
+		SpeakerContext->SetVisibility(ESlateVisibility::HitTestInvisible);
+		if (UScrollBoxSlot* ContextSlot = Cast<UScrollBoxSlot>(ContextScroll->AddChild(SpeakerContext)))
+		{
+			ContextSlot->SetHorizontalAlignment(HAlign_Fill);
+		}
 
 		// 右上角对白工具栏（移至顶细轨上方 10px，右缘 X=1694 与选项区齐平，绝不跨压顶金线）
 		UHorizontalBox* ToolsRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HorizontalBox_DialogueTools"));

@@ -43,14 +43,17 @@ struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
+class AEscapeGameCharacter;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSelectedHotbarSlotChanged, int32, NewSlotIndex);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapePlayerDied, AEscapeGameCharacter*, DeadCharacter);
 
 /**
  *  A simple player-controllable third person character
  *  Implements a controllable orbiting camera
  */
-UCLASS(abstract)
-class AEscapeGameCharacter : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatAttacker, public IEscapeCombatWeaponProvider
+UCLASS()
+class ESCAPEGAME_API AEscapeGameCharacter : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatAttacker, public IEscapeCombatWeaponProvider
 {
 	GENERATED_BODY()
 
@@ -308,6 +311,10 @@ public:
 	/** 开启时可在轻击、重击现有闪避取消窗口内用跳跃取消后摇。 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Input", meta = (DisplayName = "允许跳跃取消攻击后摇"))
 	bool bAllowJumpCancelAttackRecovery = true;
+
+	/** 玩家角色获得 Action.State.Dead 标签（0 -> >0）时广播，供 GameMode 驱动延迟复活流程。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|State", meta = (DisplayName = "玩家死亡事件"))
+	FOnEscapePlayerDied OnPlayerDied;
 
 	/** Handles jump pressed inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")

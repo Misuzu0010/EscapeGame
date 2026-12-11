@@ -81,6 +81,8 @@ private:
 	bool bFinishedNormally = false;
 	/** 防 EndAbility 重入守卫。 */
 	bool bIsEnding = false;
+	/** 在满足最短倒地时长后等待离开 Start Section 的累计轮询秒数（防止异常资产导致死循环）。 */
+	float PollStartSectionElapsedSeconds = 0.f;
 
 	/** 倒地最短循环计时器（不少于 2 秒）。 */
 	FTimerHandle TimerHandle_LoopMinimum;

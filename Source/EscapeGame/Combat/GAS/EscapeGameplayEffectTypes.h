@@ -113,3 +113,29 @@ class ESCAPEGAME_API UEscapeDeadEffect : public UGameplayEffect
 public:
 	UEscapeDeadEffect();
 };
+
+/**
+ * 敌人动态数值倍率 Infinite GameplayEffect。
+ * 通过 SetByCaller 乘数分别缩放敌人 MaxHealth 与 AttackPower，单实例至多驻留一个有效句柄。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeEnemyStatScaleEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeEnemyStatScaleEffect();
+};
+
+/**
+ * 任务永久属性奖励 Infinite GameplayEffect。
+ * 以 Additive 方式叠加玩家 MaxHealth，与装备槽位修饰器相互独立，避免穿卸装备重算时丢失任务加成。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeQuestAttributeRewardEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeQuestAttributeRewardEffect();
+};

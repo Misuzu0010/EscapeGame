@@ -437,6 +437,11 @@ bool FEscapeCombatFSMNonCombatClosureTest::RunTest(const FString& Parameters)
 	Participant->RegisterComponent();
 	Dialogue->DialogueID = EscapeGameplayTags::Dialogue_Gatekeeper_Intro;
 	Dialogue->StartNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	FDialogueNode RootNode;
+	RootNode.NodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	RootNode.NodeType = EDialogueNodeType::Line;
+	RootNode.SpeakerText = FText::FromString(TEXT("止步。"));
+	Dialogue->Nodes.Add(RootNode);
 	Participant->bCanTalk = true;
 	Participant->DialogueDefinition = Dialogue;
 

@@ -99,6 +99,10 @@ public:
 	/** 由 EncounterDirector 等外部遭遇系统声明当前是否处于敌意交战威胁期。 */
 	void SetExternalCombatThreatActive(bool bActive);
 
+	/** 查询当前是否存在遭遇战等外部强制敌意交战威胁。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
+	bool HasExternalCombatThreat() const { return bExternalCombatThreatActive; }
+
 	/** 检查当前主态与物理条件是否允许切换潜行下蹲。 */
 	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
 	bool CanCrouch() const;
@@ -214,6 +218,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat|FSM")
 	FOnAdditiveHitReactionRequested OnAdditiveHitReactionRequested;
 
+	/** 查询当前锁定的或前方近身范围内满足条件的可处决目标（供仲裁执行与 HUD 提示复用）。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
+	AActor* FindCurrentExecutableTarget() const;
+
 private:
 	/** 缓存同宿主身上的核心组件并建立 Tick 依赖顺序。 */
 	void CacheOwnerComponents();
@@ -253,9 +261,6 @@ private:
 	bool TryExecuteStanceEnterRequest();
 	bool TryExecuteJumpRequest();
 	bool TryExecuteMoveCancelRequest();
-
-	/** 查询当前锁定的或附近的可处决目标。 */
-	AActor* FindCurrentExecutableTarget() const;
 
 	/** 判断指定 GAS 能力的当前激活状态是否仍存活。 */
 	bool HasActiveMasterAbility() const;

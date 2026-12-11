@@ -7,12 +7,16 @@
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
+#include "Combat/GAS/Abilities/EscapeExecutionAbility.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/GAS/EscapeGameplayAbility.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Inventory/InventoryComponent.h"
@@ -876,10 +880,10 @@ void UCombatActionArbiterComponent::EvaluateActiveTransitions(float DeltaTime)
 		ActionRequest->RejectRequest(ECombatActionRequest::HeavyAttack, EActionRejectReason::ResourceOrStateBlocked);
 	}
 
-	// 6. 轻击（R1：若面前存在可执行处决的目标优先路由为处决；否则触发跳劈/架势轻击/地面轻连段）
+	// 6. 轻击（R1：仅触发跳劈/架势轻击/地面轻连段；处决严格由独立 F 键触发，避免轻击误触）
 	if (ActionRequest->HasActiveRequest(ECombatActionRequest::LightAttack))
 	{
-		if (TryExecuteExecutionRequest() || TryExecuteLightAttackRequest())
+		if (TryExecuteLightAttackRequest())
 		{
 			ActionRequest->ConsumeRequest(ECombatActionRequest::LightAttack);
 			return;
@@ -1508,18 +1512,126 @@ bool UCombatActionArbiterComponent::TryActivateTaggedAbility(
 
 AActor* UCombatActionArbiterComponent::FindCurrentExecutableTarget() const
 {
-	const UCombatTargetingComponent* Targeting = CachedTargetingComp.Get();
-	AActor* LockedTarget = Targeting ? Targeting->GetCurrentTarget() : nullptr;
-	if (!IsValid(LockedTarget))
+	const AActor* OwnerActor = GetOwner();
+	const UEscapeAbilitySystemComponent* SelfASC = CachedASC.Get();
+	if (!IsValid(OwnerActor))
 	{
 		return nullptr;
 	}
 
-	if (const UEscapeAbilitySystemComponent* TargetASC = LockedTarget->FindComponentByClass<UEscapeAbilitySystemComponent>())
+	// 读取宿主已授予的处决能力实例（或 CDO），统一复用 CanExecuteTargetFromActor 门禁避免距离/角度不一致。
+	const UEscapeExecutionAbility* ExecutionAbility = nullptr;
+	if (SelfASC)
 	{
-		return TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable) ? LockedTarget : nullptr;
+		for (const FGameplayAbilitySpec& Spec : SelfASC->GetActivatableAbilities())
+		{
+			if (Spec.Ability && Spec.Ability->GetAssetTags().HasTag(EscapeGameplayTags::Ability_Combat_Execution))
+			{
+				const UGameplayAbility* Instance = Spec.GetPrimaryInstance() ? Spec.GetPrimaryInstance() : Spec.Ability.Get();
+				ExecutionAbility = Cast<UEscapeExecutionAbility>(Instance);
+				break;
+			}
+		}
 	}
-	return nullptr;
+
+	auto IsCandidateExecutable = [OwnerActor, ExecutionAbility](AActor* Candidate) -> bool
+	{
+		if (!IsValid(Candidate) || Candidate == OwnerActor)
+		{
+			return false;
+		}
+		const UEscapeAbilitySystemComponent* TargetASC = Candidate->FindComponentByClass<UEscapeAbilitySystemComponent>();
+		if (!TargetASC || !TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable) ||
+			TargetASC->IsExecutionLocked())
+		{
+			return false;
+		}
+		if (ExecutionAbility)
+		{
+			return ExecutionAbility->CanExecuteTargetFromActor(OwnerActor, Candidate);
+		}
+		return !TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) &&
+			!TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+	};
+
+	// 1. 优先检查当前锁定目标；若已锁定但在处决距离外，绝不吞掉普通轻击，顺延检查近身可执行目标。
+	const UCombatTargetingComponent* Targeting = CachedTargetingComp.Get();
+	AActor* LockedTarget = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (IsCandidateExecutable(LockedTarget))
+	{
+		return LockedTarget;
+	}
+
+	// 2. 无锁定时（或锁定目标不在处决条件内）自动检索前方近身范围内带 State.Status.Executable 的最近有效目标。
+	const UWorld* World = OwnerActor->GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	const float BaseRange = ExecutionAbility ? FMath::Max(0.f, ExecutionAbility->MaxExecutionDistance) : 180.f;
+	const float SearchRadius = BaseRange + 260.f;
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(FindExecutableTarget), false, OwnerActor);
+	const bool bHasOverlaps = World->OverlapMultiByChannel(
+		Overlaps,
+		OwnerActor->GetActorLocation(),
+		FQuat::Identity,
+		ECC_Pawn,
+		FCollisionShape::MakeSphere(SearchRadius),
+		QueryParams);
+	if (!bHasOverlaps)
+	{
+		return nullptr;
+	}
+
+	const FVector OwnerLoc = OwnerActor->GetActorLocation();
+	const FVector OwnerForward2D = OwnerActor->GetActorForwardVector().GetSafeNormal2D();
+	const ACharacter* OwnerChar = Cast<ACharacter>(OwnerActor);
+	const float OwnerRadius = (OwnerChar && OwnerChar->GetCapsuleComponent())
+		? OwnerChar->GetCapsuleComponent()->GetScaledCapsuleRadius()
+		: 0.f;
+
+	AActor* BestCandidate = nullptr;
+	float BestSurfaceDistance = TNumericLimits<float>::Max();
+	float BestForwardDot = -2.f;
+	TSet<const AActor*> CheckedActors;
+
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Candidate = Overlap.GetActor();
+		if (!IsValid(Candidate) || CheckedActors.Contains(Candidate))
+		{
+			continue;
+		}
+		CheckedActors.Add(Candidate);
+
+		if (!IsCandidateExecutable(Candidate))
+		{
+			continue;
+		}
+
+		const ACharacter* CandidateChar = Cast<ACharacter>(Candidate);
+		const float CandidateRadius = (CandidateChar && CandidateChar->GetCapsuleComponent())
+			? CandidateChar->GetCapsuleComponent()->GetScaledCapsuleRadius()
+			: 0.f;
+		const FVector ToCandidate2D(Candidate->GetActorLocation().X - OwnerLoc.X, Candidate->GetActorLocation().Y - OwnerLoc.Y, 0.f);
+		const float Dist2D = ToCandidate2D.Size();
+		const float SurfaceDist = FMath::Max(0.f, Dist2D - OwnerRadius - CandidateRadius);
+		const float ForwardDot = (Dist2D > KINDA_SMALL_NUMBER && !OwnerForward2D.IsNearlyZero())
+			? FVector::DotProduct(OwnerForward2D, ToCandidate2D / Dist2D)
+			: 1.f;
+
+		if (SurfaceDist < BestSurfaceDistance - 5.f ||
+			(FMath::Abs(SurfaceDist - BestSurfaceDistance) <= 5.f && ForwardDot > BestForwardDot))
+		{
+			BestCandidate = Candidate;
+			BestSurfaceDistance = SurfaceDist;
+			BestForwardDot = ForwardDot;
+		}
+	}
+
+	return BestCandidate;
 }
 
 bool UCombatActionArbiterComponent::TryExecuteExecutionRequest()

@@ -2,6 +2,7 @@
 
 
 #include "AI/AICharacter_1.h"
+#include "AI/Spawning/EscapeWorldZoneSubsystem.h"
 #include "AbilitySystemGlobals.h"
 #include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/ActionRequestComponent.h"
@@ -9,9 +10,12 @@
 #include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
+#include "Combat/GAS/EscapeGameplayEffectTypes.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Dialogue/DialogueQuestSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
@@ -70,11 +74,26 @@ void AAICharacter_1::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (!bHasHomeLocation)
+	{
+		HomeLocation = GetActorLocation();
+		bHasHomeLocation = true;
+	}
+	if (!EnemyInstanceGuid.IsValid())
+	{
+		EnemyInstanceGuid = FGuid::NewGuid();
+	}
+
 	if (AbilitySystemComponent)
 	{
 		AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
 		AbilitySystemComponent->SetReactionProfile(ReactionProfile);
 		GrantStartupAbilities();
+		if (!FMath::IsNearlyEqual(HealthScaleMultiplier, 1.0f) ||
+			!FMath::IsNearlyEqual(AttackPowerScaleMultiplier, 1.0f))
+		{
+			ApplyStatScaleMultipliers(HealthScaleMultiplier, AttackPowerScaleMultiplier);
+		}
 	}
 	if (AbilityAttributeSet)
 	{
@@ -84,6 +103,54 @@ void AAICharacter_1::BeginPlay()
 	{
 		CombatArbiterComp->OnMasterStateChanged.AddDynamic(this, &AAICharacter_1::HandleArbiterMasterStateChanged);
 	}
+}
+
+void AAICharacter_1::SetHomeLocation(const FVector& InHomeLocation)
+{
+	HomeLocation = InHomeLocation;
+	bHasHomeLocation = true;
+}
+
+FVector AAICharacter_1::GetHomeLocation() const
+{
+	return bHasHomeLocation ? HomeLocation : GetActorLocation();
+}
+
+void AAICharacter_1::ApplyStatScaleMultipliers(float InHealthMult, float InAttackMult)
+{
+	HealthScaleMultiplier = FMath::Max(0.01f, InHealthMult);
+	AttackPowerScaleMultiplier = FMath::Max(0.01f, InAttackMult);
+
+	if (!AbilitySystemComponent || !AbilityAttributeSet)
+	{
+		return;
+	}
+
+	if (ActiveStatScaleEffectHandle.IsValid())
+	{
+		AbilitySystemComponent->RemoveActiveGameplayEffect(ActiveStatScaleEffectHandle);
+		ActiveStatScaleEffectHandle.Invalidate();
+	}
+
+	if (!FMath::IsNearlyEqual(HealthScaleMultiplier, 1.0f) ||
+		!FMath::IsNearlyEqual(AttackPowerScaleMultiplier, 1.0f))
+	{
+		FGameplayEffectContextHandle EffectContext = AbilitySystemComponent->MakeEffectContext();
+		EffectContext.AddSourceObject(this);
+
+		FGameplayEffectSpecHandle SpecHandle = AbilitySystemComponent->MakeOutgoingSpec(
+			UEscapeEnemyStatScaleEffect::StaticClass(), 1.0f, EffectContext);
+		if (SpecHandle.IsValid())
+		{
+			SpecHandle.Data->SetSetByCallerMagnitude(
+				EscapeGameplayTags::Data_SetByCaller_EnemyScale_MaxHealth, HealthScaleMultiplier);
+			SpecHandle.Data->SetSetByCallerMagnitude(
+				EscapeGameplayTags::Data_SetByCaller_EnemyScale_AttackPower, AttackPowerScaleMultiplier);
+			ActiveStatScaleEffectHandle = AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+		}
+	}
+
+	AbilityAttributeSet->SetHealth(AbilityAttributeSet->GetMaxHealth());
 }
 
 void AAICharacter_1::GrantStartupAbilities()
@@ -225,14 +292,33 @@ void AAICharacter_1::RequestDamageReaction_Implementation(
 	{
 		// 现役受击管线统一写黑板仇恨目标；敌人与 Boss 受击不再施加物理冲量，
 		// 避免轻/重击将小怪或大体型 Boss 挑飞并破坏 RootMotion 与受击动画表现。
+		// 安全区攻击者与正在归位（bIsReturningHome）的敌人禁止覆写 TargetActor，防止安全区拉怪或打断脱战归位。
 		AActor* Attacker = DamageContext.InstigatorActor;
 		if (IsValid(Attacker) && Attacker != this)
 		{
-			if (AAIController* AIController = Cast<AAIController>(GetController()))
+			bool bAttackerInSafeZone = false;
+			if (const UWorld* World = GetWorld())
 			{
-				if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())
+				if (const UEscapeWorldZoneSubsystem* ZoneSubsystem = World->GetSubsystem<UEscapeWorldZoneSubsystem>())
 				{
-					Blackboard->SetValueAsObject(TEXT("TargetActor"), Attacker);
+					bAttackerInSafeZone = ZoneSubsystem->IsActorInSafeZone(Attacker);
+				}
+			}
+
+			if (!bAttackerInSafeZone)
+			{
+				if (AAIController* AIController = Cast<AAIController>(GetController()))
+				{
+					if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())
+					{
+						const bool bIsReturningHome =
+							Blackboard->GetKeyID(TEXT("bIsReturningHome")) != FBlackboard::InvalidKey &&
+							Blackboard->GetValueAsBool(TEXT("bIsReturningHome"));
+						if (!bIsReturningHome)
+						{
+							Blackboard->SetValueAsObject(TEXT("TargetActor"), Attacker);
+						}
+					}
 				}
 			}
 		}
@@ -286,6 +372,27 @@ void AAICharacter_1::HandleDeath()
 	else
 	{
 		UE_LOG(LogTemp, Error, TEXT("[AICharacter_1] HandleDeath failed to stop AI: controller is not AAIController on %s."), *GetName());
+	}
+
+	// 仅在真正进入 HandleDeath 时广播致死事件与任务击杀推进，确保非致死 Destroy() 绝不刷掉落或计击杀。
+	if (OnEnemyDefeated.IsBound())
+	{
+		OnEnemyDefeated.Broadcast(this, EnemyTypeTag);
+	}
+
+	if (EnemyTypeTag.IsValid())
+	{
+		if (UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UDialogueQuestSubsystem* DQSubsystem = GameInstance->GetSubsystem<UDialogueQuestSubsystem>())
+			{
+				if (!EnemyInstanceGuid.IsValid())
+				{
+					EnemyInstanceGuid = FGuid::NewGuid();
+				}
+				DQSubsystem->NotifyEnemyKilled(EnemyTypeTag, DefeatSourceTag, EnemyInstanceGuid);
+			}
+		}
 	}
 
 	SetLifeSpan(3.0f);

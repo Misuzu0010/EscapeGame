@@ -1086,10 +1086,6 @@ void UEscapeAbilitySystemComponent::DispatchDamageReaction(
 		if (!Arbiter || Arbiter->EnterPassiveReactionState(
 			EDamageReactionType::KnockDown, DamageContext.ActionTag, DamageContext.InstigatorActor, PostureRatio, false))
 		{
-			if (PostureRecovery)
-			{
-				PostureRecovery->DisarmKnockDown();
-			}
 			Selection.ReactionType = EDamageReactionType::KnockDown;
 
 			UCombatDamageReactionEventPayload* Payload = NewObject<UCombatDamageReactionEventPayload>(this);
@@ -1102,7 +1098,25 @@ void UEscapeAbilitySystemComponent::DispatchDamageReaction(
 			EventData.Instigator = DamageContext.InstigatorActor;
 			EventData.Target = ResolvedAvatar;
 			EventData.OptionalObject = Payload;
-			HandleGameplayEvent(EventData.EventTag, &EventData);
+			const int32 ActivatedCount = HandleGameplayEvent(EventData.EventTag, &EventData);
+			if (ActivatedCount > 0)
+			{
+				if (PostureRecovery)
+				{
+					PostureRecovery->DisarmKnockDown();
+				}
+			}
+			else
+			{
+				// 原子回滚：若 KnockDown 能力被标签阻断未能激活，必须撤销 Arbiter 的 KnockDown 主态以防永久硬控锁死。
+				UE_LOG(LogTemp, Warning, TEXT("GAS KnockDown 激活失败（事件返回 0），已回滚 Arbiter 倒地状态：Owner=%s。"),
+					*GetNameSafe(ResolvedAvatar));
+				Selection.bShouldStartReaction = false;
+				if (Arbiter)
+				{
+					Arbiter->ExitPassiveReactionState(EMasterCombatState::KnockDown);
+				}
+			}
 		}
 		else
 		{
@@ -1219,7 +1233,21 @@ void UEscapeAbilitySystemComponent::DispatchDamageReaction(
 			EventData.Instigator = DamageContext.InstigatorActor;
 			EventData.Target = ResolvedAvatar;
 			EventData.OptionalObject = Payload;
-			HandleGameplayEvent(EventData.EventTag, &EventData);
+			const int32 ActivatedCount = HandleGameplayEvent(EventData.EventTag, &EventData);
+			if (ActivatedCount <= 0)
+			{
+				// 原子回滚：若受击/破势/弹反后摇能力未能激活，对称释放 Arbiter 主态避免永久卡死硬控。
+				Selection.bShouldStartReaction = false;
+				if (Arbiter)
+				{
+					const EMasterCombatState ExpectedState =
+						(Selection.ReactionType == EDamageReactionType::HitBreak ||
+						 Selection.ReactionType == EDamageReactionType::Block)
+						? EMasterCombatState::Stunned
+						: EMasterCombatState::HitReact;
+					Arbiter->ExitPassiveReactionState(ExpectedState);
+				}
+			}
 		}
 	}
 
@@ -1258,6 +1286,8 @@ void UEscapeAbilitySystemComponent::ResetPassiveReactionsForRespawn()
 		}
 		if (ACharacter* OwnerCharacter = Cast<ACharacter>(ResolvedAvatar))
 		{
+			// 复活/重置时主动停播可能残留的死亡或倒地蒙太奇，避免复活后仍停留在倒地动作。
+			OwnerCharacter->StopAnimMontage();
 			if (UCharacterMovementComponent* CharMoveComp = OwnerCharacter->GetCharacterMovement();
 				CharMoveComp && CharMoveComp->MovementMode == MOVE_None)
 			{

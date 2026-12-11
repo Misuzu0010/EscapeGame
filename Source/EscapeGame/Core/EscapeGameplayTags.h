@@ -203,6 +203,11 @@ namespace EscapeGameplayTags
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_Defense);
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_CriticalChance);
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Equipment_CriticalDamage);
+	/** 敌人动态属性缩放的 SetByCaller 键（生命上限倍率与攻击力倍率）。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_EnemyScale_MaxHealth);
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_EnemyScale_AttackPower);
+	/** 任务永久生命上限奖励的 SetByCaller 键。 */
+	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_SetByCaller_Reward_MaxHealth);
 	// Boss 当前处于基础战斗阶段。
 	ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Boss_Phase_2);
 	// Boss 当前处于追加技能阶段。
@@ -281,4 +286,85 @@ namespace EscapeGameplayTags
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_Gesture_Talk);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_Gesture_Point);
     ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Character_Focus_Player);
+
+    // ==========================================
+    // 9. 亚坛高原关卡闭环 (Altus Plateau Gameplay Loop)
+    // ==========================================
+    /** 亚坛主线任务与分阶段目标。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Quest_Altus_ClearArena);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Quest_Objective_Altus_ExploreWarmup);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Quest_Objective_Altus_FindRelicKey);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Quest_Objective_Altus_UnlockBossGate);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Quest_Objective_Altus_DefeatGodefroy);
+
+    /** 亚坛营地 NPC 与对话资产标识。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(NPC_Altus_Guide);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(NPC_Altus_Merchant);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Altus_Guide);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Altus_Merchant);
+
+    /** 亚坛向导（艾尔文）对话节点与选项标识。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_Router);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_Offer);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_Accepted);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_InProgressNoKey);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_HasKeyNotOpen);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_GateOpened);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_TurnIn);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Guide_PostClear);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Branch_PostClear);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Branch_TurnIn);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Branch_GateOpened);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Branch_HasKey);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Branch_InProgress);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Branch_Offer);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_AcceptQuest);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_AskTips);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_TurnInQuest);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Guide_Leave);
+
+    /** 亚坛流浪商人（马洛）对话节点与选项标识。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Merchant_Router);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Merchant_Root);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Merchant_RootPostClear);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Merchant_ShopPlaceholder);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Merchant_TreasureHints);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Node_Altus_Merchant_Lore);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_Branch_PostClear);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_Branch_Default);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_OpenShop);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_AskHints);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_AskLore);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_Back);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Dialogue_Option_Altus_Merchant_Leave);
+
+    /** 亚坛敌人层级与 Boss 遭遇战标识。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Altus);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Altus_Katana);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Altus_EliteGuard);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Enemy_Boss_AltusGodefroy);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Encounter_Boss_AltusGodefroy);
+
+    /** 亚坛关键任务物品与传说奖励装备标识（与 DT_ItemData RowName 一致）。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Item_Key_AltusRelic);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Item_Equip_RelicBelt_GodefroyCrest);
+
+    /** 亚坛全局旗标、世界事件与区域地点标签。 */
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_GuideMet);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_BossGateUnlocked);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_BossDefeated);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_MainLoopCompleted);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_Chest_POI1);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_Chest_POI2);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_Chest_POI3);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Flag_Altus_Chest_POI4);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(WorldEvent_Altus_BossGateUnlocked);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(WorldEvent_Altus_BossDefeated);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_SafeCamp);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_POI1);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_POI2);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_POI3);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_POI4);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_BossForecourt);
+    ESCAPEGAME_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Location_Altus_BossArena);
 }

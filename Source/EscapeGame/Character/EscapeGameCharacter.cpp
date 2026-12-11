@@ -22,6 +22,7 @@
 #include "GameFramework/Controller.h"
 #include "InputActionValue.h"
 #include "Core/EscapeGame.h"
+#include "Core/EscapeGameGameMode.h"
 #include"Blueprint/UserWidget.h"
 #include "Character/Components/SprintComponent.h"
 #include "UI/GameHUDWidget.h" 
@@ -307,6 +308,14 @@ void AEscapeGameCharacter::BeginPlay()
 		{
 			UE_LOG(LogEscapeGame, Warning, TEXT("跳过 HUD 创建：本地玩家角色未配置 HUDWidgetClass。Character=%s。"),
 				*GetNameSafe(this));
+		}
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		if (AEscapeGameGameMode* GameMode = Cast<AEscapeGameGameMode>(World->GetAuthGameMode()))
+		{
+			GameMode->RegisterPlayerCharacter(this);
 		}
 	}
 }
@@ -750,6 +759,12 @@ void AEscapeGameCharacter::RefreshWeaponAttachmentForCombatMode()
 void AEscapeGameCharacter::ResetForRespawn()
 {
 	ResetGameplayInput();
+	StopAnimMontage();
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->StopMovementImmediately();
+		MoveComp->Velocity = FVector::ZeroVector;
+	}
 	if (bIsCrouched)
 	{
 		UnCrouch();

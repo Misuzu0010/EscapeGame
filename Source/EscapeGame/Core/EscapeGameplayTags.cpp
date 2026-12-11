@@ -119,6 +119,9 @@ namespace EscapeGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_Defense, "Data.SetByCaller.Equipment.Defense");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_CriticalChance, "Data.SetByCaller.Equipment.CriticalChance");
 	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Equipment_CriticalDamage, "Data.SetByCaller.Equipment.CriticalDamage");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_EnemyScale_MaxHealth, "Data.SetByCaller.EnemyScale.MaxHealth");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_EnemyScale_AttackPower, "Data.SetByCaller.EnemyScale.AttackPower");
+	UE_DEFINE_GAMEPLAY_TAG(Data_SetByCaller_Reward_MaxHealth, "Data.SetByCaller.Reward.MaxHealth");
 	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_2, "Boss.Phase.2");
 	UE_DEFINE_GAMEPLAY_TAG(Boss_Phase_3, "Boss.Phase.3");
     UE_DEFINE_GAMEPLAY_TAG(Data_HitDirection_Front, "Data.HitDirection.Front");
@@ -183,4 +186,76 @@ namespace EscapeGameplayTags
     UE_DEFINE_GAMEPLAY_TAG(Character_Gesture_Talk, "Character.Gesture.Talk");
     UE_DEFINE_GAMEPLAY_TAG(Character_Gesture_Point, "Character.Gesture.Point");
     UE_DEFINE_GAMEPLAY_TAG(Character_Focus_Player, "Character.Focus.Player");
+
+    // 亚坛高原关卡闭环标签定义
+    UE_DEFINE_GAMEPLAY_TAG(Quest_Altus_ClearArena, "Quest.Altus.ClearArena");
+    UE_DEFINE_GAMEPLAY_TAG(Quest_Objective_Altus_ExploreWarmup, "Quest.Objective.Altus.ExploreWarmup");
+    UE_DEFINE_GAMEPLAY_TAG(Quest_Objective_Altus_FindRelicKey, "Quest.Objective.Altus.FindRelicKey");
+    UE_DEFINE_GAMEPLAY_TAG(Quest_Objective_Altus_UnlockBossGate, "Quest.Objective.Altus.UnlockBossGate");
+    UE_DEFINE_GAMEPLAY_TAG(Quest_Objective_Altus_DefeatGodefroy, "Quest.Objective.Altus.DefeatGodefroy");
+
+    UE_DEFINE_GAMEPLAY_TAG(NPC_Altus_Guide, "NPC.Altus.Guide");
+    UE_DEFINE_GAMEPLAY_TAG(NPC_Altus_Merchant, "NPC.Altus.Merchant");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Altus_Guide, "Dialogue.Altus.Guide");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Altus_Merchant, "Dialogue.Altus.Merchant");
+
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_Router, "Dialogue.Node.Altus.Guide.Router");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_Offer, "Dialogue.Node.Altus.Guide.Offer");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_Accepted, "Dialogue.Node.Altus.Guide.Accepted");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_InProgressNoKey, "Dialogue.Node.Altus.Guide.InProgressNoKey");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_HasKeyNotOpen, "Dialogue.Node.Altus.Guide.HasKeyNotOpen");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_GateOpened, "Dialogue.Node.Altus.Guide.GateOpened");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_TurnIn, "Dialogue.Node.Altus.Guide.TurnIn");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Guide_PostClear, "Dialogue.Node.Altus.Guide.PostClear");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Branch_PostClear, "Dialogue.Option.Altus.Guide.Branch_PostClear");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Branch_TurnIn, "Dialogue.Option.Altus.Guide.Branch_TurnIn");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Branch_GateOpened, "Dialogue.Option.Altus.Guide.Branch_GateOpened");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Branch_HasKey, "Dialogue.Option.Altus.Guide.Branch_HasKey");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Branch_InProgress, "Dialogue.Option.Altus.Guide.Branch_InProgress");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Branch_Offer, "Dialogue.Option.Altus.Guide.Branch_Offer");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_AcceptQuest, "Dialogue.Option.Altus.Guide.AcceptQuest");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_AskTips, "Dialogue.Option.Altus.Guide.AskTips");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_TurnInQuest, "Dialogue.Option.Altus.Guide.TurnInQuest");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Guide_Leave, "Dialogue.Option.Altus.Guide.Leave");
+
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Merchant_Router, "Dialogue.Node.Altus.Merchant.Router");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Merchant_Root, "Dialogue.Node.Altus.Merchant.Root");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Merchant_RootPostClear, "Dialogue.Node.Altus.Merchant.RootPostClear");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Merchant_ShopPlaceholder, "Dialogue.Node.Altus.Merchant.ShopPlaceholder");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Merchant_TreasureHints, "Dialogue.Node.Altus.Merchant.TreasureHints");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Node_Altus_Merchant_Lore, "Dialogue.Node.Altus.Merchant.Lore");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_Branch_PostClear, "Dialogue.Option.Altus.Merchant.Branch_PostClear");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_Branch_Default, "Dialogue.Option.Altus.Merchant.Branch_Default");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_OpenShop, "Dialogue.Option.Altus.Merchant.OpenShop");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_AskHints, "Dialogue.Option.Altus.Merchant.AskHints");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_AskLore, "Dialogue.Option.Altus.Merchant.AskLore");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_Back, "Dialogue.Option.Altus.Merchant.Back");
+    UE_DEFINE_GAMEPLAY_TAG(Dialogue_Option_Altus_Merchant_Leave, "Dialogue.Option.Altus.Merchant.Leave");
+
+    UE_DEFINE_GAMEPLAY_TAG(Enemy_Altus, "Enemy.Altus");
+    UE_DEFINE_GAMEPLAY_TAG(Enemy_Altus_Katana, "Enemy.Altus.Katana");
+    UE_DEFINE_GAMEPLAY_TAG(Enemy_Altus_EliteGuard, "Enemy.Altus.EliteGuard");
+    UE_DEFINE_GAMEPLAY_TAG(Enemy_Boss_AltusGodefroy, "Enemy.Boss.AltusGodefroy");
+    UE_DEFINE_GAMEPLAY_TAG(Encounter_Boss_AltusGodefroy, "Encounter.Boss.AltusGodefroy");
+
+    UE_DEFINE_GAMEPLAY_TAG(Item_Key_AltusRelic, "Item.Key.AltusRelic");
+    UE_DEFINE_GAMEPLAY_TAG(Item_Equip_RelicBelt_GodefroyCrest, "Item.Equip.RelicBelt.GodefroyCrest");
+
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_GuideMet, "Flag.Altus.GuideMet");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_BossGateUnlocked, "Flag.Altus.BossGateUnlocked");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_BossDefeated, "Flag.Altus.BossDefeated");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_MainLoopCompleted, "Flag.Altus.MainLoopCompleted");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_Chest_POI1, "Flag.Altus.Chest.POI1");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_Chest_POI2, "Flag.Altus.Chest.POI2");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_Chest_POI3, "Flag.Altus.Chest.POI3");
+    UE_DEFINE_GAMEPLAY_TAG(Flag_Altus_Chest_POI4, "Flag.Altus.Chest.POI4");
+    UE_DEFINE_GAMEPLAY_TAG(WorldEvent_Altus_BossGateUnlocked, "WorldEvent.Altus.BossGateUnlocked");
+    UE_DEFINE_GAMEPLAY_TAG(WorldEvent_Altus_BossDefeated, "WorldEvent.Altus.BossDefeated");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_SafeCamp, "Location.Altus.SafeCamp");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_POI1, "Location.Altus.POI1");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_POI2, "Location.Altus.POI2");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_POI3, "Location.Altus.POI3");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_POI4, "Location.Altus.POI4");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_BossForecourt, "Location.Altus.BossForecourt");
+    UE_DEFINE_GAMEPLAY_TAG(Location_Altus_BossArena, "Location.Altus.BossArena");
 }

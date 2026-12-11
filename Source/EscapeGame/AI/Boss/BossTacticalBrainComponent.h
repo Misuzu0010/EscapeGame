@@ -113,6 +113,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Boss|Brain")
 	void NotifyExternalPhaseTransition(int32 NewPhase, bool bPlayTransitionMontage = true);
 
+	/** 由 CombatEncounterDirector 外部通知转阶段演出结束，复位战术意图并平滑淡出残留转场蒙太奇。 */
+	UFUNCTION(BlueprintCallable, Category = "Boss|Brain")
+	void FinishExternalPhaseTransition(bool bStopTransitionMontage = true);
+
 	/** 返回当前计划执行的招式定义；无计划时返回 nullptr。 */
 	const FBossMoveDefinition* GetPlannedMoveDefinition() const;
 
@@ -205,6 +209,9 @@ private:
 
 	/** 播放转阶段吼叫蒙太奇（若配置有效）。 */
 	void PlayPhaseTransitionMontageIfConfigured();
+
+	/** 若转阶段吼叫蒙太奇仍在播放，平滑淡出停播避免恢复 AI 移动后滑步吼叫。 */
+	void StopPhaseTransitionMontageIfPlaying(float BlendOutTime = 0.25f);
 
 	/** 确定性随机流与开关。 */
 	FRandomStream RandomStream;

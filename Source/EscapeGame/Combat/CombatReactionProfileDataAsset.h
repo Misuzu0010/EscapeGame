@@ -155,6 +155,18 @@ public:
 	FKnockDownDeathDirectionMapping KnockDownDeathDirectionMapping;
 
 	// ==========================================
+	// 5.5 受处决配置（按目标骨架与体型独立配置）
+	// ==========================================
+
+	/** 该角色被玩家处决时播放的受处决 Montage（必须与自身骨架兼容；为空时回退玩家处决能力默认值）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (DisplayName = "受处决蒙太奇"))
+	TObjectPtr<UAnimMontage> ExecutionVictimMontage = nullptr;
+
+	/** 该角色被处决时双方胶囊中心的水平对位间距覆盖（0 表示自动取玩家默认值与双方胶囊半径之和+安全余量中的较大值）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Execution", meta = (ClampMin = "0.0", Units = "cm", DisplayName = "受处决对位间距覆盖"))
+	float ExecutionAlignmentDistanceOverride = 0.f;
+
+	// ==========================================
 	// 6. 纯查询与蒙太奇解析辅助
 	// ==========================================
 

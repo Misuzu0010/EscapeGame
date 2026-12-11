@@ -755,6 +755,7 @@ void AEscapeGamePlayerController::RefreshGameplayInputMode()
 	const bool bShouldLockMoveAndLook =
 		(FocusWidget != nullptr && (!bDialogueActiveInViewport || !DialogueSubsystem || DialogueSubsystem->ActiveSession.bLockPlayer))
 		|| bTunerLocksInput;
+	const bool bWasDialogueCursorActive = bDialogueCursorActive;
 	bDialogueCursorActive = bDialogueActiveInViewport && !bShouldLockMoveAndLook;
 
 	if (bModalGameplayInput != bShouldLockMoveAndLook)
@@ -763,6 +764,11 @@ void AEscapeGamePlayerController::RefreshGameplayInputMode()
 		bModalGameplayInput = bShouldLockMoveAndLook;
 		SetIgnoreMoveInput(bModalGameplayInput);
 		SetIgnoreLookInput(bModalGameplayInput);
+		FlushPressedKeys();
+	}
+	else if (bWasDialogueCursorActive && !bDialogueCursorActive)
+	{
+		// 非锁移动对话结束时清空当帧鼠标/按键残留，防止点击「告辞」或结束最后一句时误触发一次挥刀进入 InCombat。
 		FlushPressedKeys();
 	}
 

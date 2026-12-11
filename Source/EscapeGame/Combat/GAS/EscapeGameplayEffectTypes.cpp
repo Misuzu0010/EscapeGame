@@ -213,3 +213,39 @@ UEscapeDeadEffect::UEscapeDeadEffect()
 	TargetTagsComp->SetAndApplyTargetTagChanges(TagContainer);
 	GEComponents.Add(TargetTagsComp);
 }
+
+UEscapeEnemyStatScaleEffect::UEscapeEnemyStatScaleEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+
+	auto AddMultiplicativeModifier = [this](const FGameplayAttribute& Attribute, const FGameplayTag& DataTag)
+	{
+		FGameplayModifierInfo& Mod = Modifiers.AddDefaulted_GetRef();
+		Mod.Attribute = Attribute;
+		Mod.ModifierOp = EGameplayModOp::Multiplicitive;
+
+		FSetByCallerFloat Magnitude;
+		Magnitude.DataTag = DataTag;
+		Mod.ModifierMagnitude = FGameplayEffectModifierMagnitude(Magnitude);
+	};
+
+	AddMultiplicativeModifier(
+		UEscapeAttributeSet::GetMaxHealthAttribute(),
+		EscapeGameplayTags::Data_SetByCaller_EnemyScale_MaxHealth);
+	AddMultiplicativeModifier(
+		UEscapeAttributeSet::GetAttackPowerAttribute(),
+		EscapeGameplayTags::Data_SetByCaller_EnemyScale_AttackPower);
+}
+
+UEscapeQuestAttributeRewardEffect::UEscapeQuestAttributeRewardEffect()
+{
+	DurationPolicy = EGameplayEffectDurationType::Infinite;
+
+	FGameplayModifierInfo& MaxHealthModifier = Modifiers.AddDefaulted_GetRef();
+	MaxHealthModifier.Attribute = UEscapeAttributeSet::GetMaxHealthAttribute();
+	MaxHealthModifier.ModifierOp = EGameplayModOp::Additive;
+
+	FSetByCallerFloat MaxHealthMagnitude;
+	MaxHealthMagnitude.DataTag = EscapeGameplayTags::Data_SetByCaller_Reward_MaxHealth;
+	MaxHealthModifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(MaxHealthMagnitude);
+}

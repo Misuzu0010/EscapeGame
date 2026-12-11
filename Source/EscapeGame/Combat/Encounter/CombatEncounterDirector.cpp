@@ -1,5 +1,6 @@
 #include "Combat/Encounter/CombatEncounterDirector.h"
 
+#include "AI/AICharacter_1.h"
 #include "AI/Boss/BossTacticalBrainComponent.h"
 #include "AbilitySystemInterface.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
@@ -13,6 +14,7 @@
 #include "BehaviorTree/BlackboardComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 
 UCombatEncounterDirector::UCombatEncounterDirector()
@@ -67,9 +69,19 @@ void UCombatEncounterDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UCombatEncounterDirector::StartEncounter()
 {
-	ResetEncounter();
+	// StartEncounter 前置清场不向外广播 OnEncounterReset，避免误触发外层控制器关雾墙。
+	ResetEncounterInternal(false);
 	CurrentWaveIndex = INDEX_NONE;
 	bBossPhase3Triggered = false;
+
+	// 无前置小怪波次时直入 Boss 战，避免无效闪播 Phase1_Waves。
+	if (WaveDefinitions.IsEmpty())
+	{
+		StartProgressMonitoring();
+		SpawnBoss();
+		return;
+	}
+
 	SetPhase(ECombatEncounterPhase::Phase1_Waves);
 	StartProgressMonitoring();
 	StartNextWave();
@@ -77,8 +89,41 @@ void UCombatEncounterDirector::StartEncounter()
 
 void UCombatEncounterDirector::ResetEncounter()
 {
+	ResetEncounterInternal(true);
+}
+
+void UCombatEncounterDirector::ResetEncounterInternal(const bool bBroadcastReset)
+{
+	if (bIsResettingEncounter)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	const bool bHasActiveTimers = IsValid(World) && (
+		World->GetTimerManager().IsTimerActive(ProgressTimerHandle) ||
+		World->GetTimerManager().IsTimerActive(WaveSpawnTimerHandle) ||
+		World->GetTimerManager().IsTimerActive(BossPhase3TransitionTimerHandle));
+	const bool bAlreadyCleanCompleted =
+		CurrentPhase == ECombatEncounterPhase::Completed &&
+		!IsValid(BossActor) &&
+		SpawnedWaveActors.IsEmpty() &&
+		!bHasActiveTimers &&
+		!bBossBrainPausedForTransition &&
+		!bWaveSpawningInProgress &&
+		!bBossPhase3Triggered;
+
+	if (bBroadcastReset && bAlreadyCleanCompleted)
+	{
+		// 幂等保护：已经处于干净 Completed 态时直接返回，绝不重复广播 OnEncounterReset。
+		return;
+	}
+
+	TGuardValue<bool> ResetGuard(bIsResettingEncounter, true);
+
+	// 严格先稳定全部内部状态与计时器，最后再对外广播委托，杜绝重入观测到半清理态。
 	StopProgressMonitoring();
-	if (UWorld* World = GetWorld())
+	if (IsValid(World))
 	{
 		World->GetTimerManager().ClearTimer(WaveSpawnTimerHandle);
 		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
@@ -91,9 +136,11 @@ void UCombatEncounterDirector::ResetEncounter()
 	bBossBrainPausedForTransition = false;
 	CurrentWaveIndex = INDEX_NONE;
 	bBossPhase3Triggered = false;
+	SyncPlayerEncounterCombatThreat(false);
 	SetPhase(ECombatEncounterPhase::Completed);
+
 #if !UE_BUILD_SHIPPING
-	if (UWorld* World = GetWorld())
+	if (IsValid(World))
 	{
 		if (UCombatDebugSubsystem* DebugSubsystem = World->GetSubsystem<UCombatDebugSubsystem>())
 		{
@@ -101,6 +148,89 @@ void UCombatEncounterDirector::ResetEncounter()
 		}
 	}
 #endif
+
+	if (bBroadcastReset && OnEncounterReset.IsBound())
+	{
+		OnEncounterReset.Broadcast();
+	}
+}
+
+bool UCombatEncounterDirector::IsBossPhase3TransitionActive() const
+{
+	const UWorld* World = GetWorld();
+	const bool bTimerActive = IsValid(World) && World->GetTimerManager().IsTimerActive(BossPhase3TransitionTimerHandle);
+	return bTimerActive || bBossBrainPausedForTransition;
+}
+
+bool UCombatEncounterDirector::IsBossTrulyDefeated(AActor* InBoss) const
+{
+	if (!IsValid(InBoss))
+	{
+		return false;
+	}
+
+	if (const AAICharacter_1* BossAIChar = Cast<AAICharacter_1>(InBoss))
+	{
+		if (BossAIChar->IsDeathHandled())
+		{
+			return true;
+		}
+	}
+
+	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(InBoss))
+	{
+		if (const UAbilitySystemComponent* ASC = AbilityInterface->GetAbilitySystemComponent())
+		{
+			if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead))
+			{
+				return true;
+			}
+			if (const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>())
+			{
+				if (Attributes->GetHealth() <= 0.f)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+void UCombatEncounterDirector::CompleteBossDefeat()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(BossPhase3TransitionTimerHandle);
+	}
+	if (IsValid(BossActor))
+	{
+		if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+		{
+			if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+			{
+				if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition))
+				{
+					ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+				}
+			}
+		}
+		if (UBossTacticalBrainComponent* BossBrain = BossActor->FindComponentByClass<UBossTacticalBrainComponent>())
+		{
+			BossBrain->FinishExternalPhaseTransition(false);
+		}
+	}
+	bBossBrainPausedForTransition = false;
+	StopProgressMonitoring();
+	SyncPlayerEncounterCombatThreat(false);
+
+	AActor* DefeatedBoss = BossActor;
+	if (OnBossDefeated.IsBound())
+	{
+		OnBossDefeated.Broadcast(DefeatedBoss);
+	}
+	SetPhase(ECombatEncounterPhase::Completed);
 }
 
 void UCombatEncounterDirector::StartNextWave()
@@ -253,25 +383,42 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 		return;
 	}
 
-	if (CurrentPhase == ECombatEncounterPhase::Phase2_Boss && IsValid(BossActor))
+	if (CurrentPhase == ECombatEncounterPhase::Phase2_Boss)
 	{
+		if (!IsValid(BossActor))
+		{
+			// 非致死异常销毁：重置遭遇并允许重开，绝不误判 Boss 胜利。
+			ResetEncounter();
+			return;
+		}
+
+		if (IsBossTrulyDefeated(BossActor))
+		{
+			CompleteBossDefeat();
+			return;
+		}
+
 		// Director 只依赖标准 GAS 接口，不依赖具体 Boss 类；接口先返回基类 ASC，再校验为项目 ASC。
 		const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor);
 		const UEscapeAbilitySystemComponent* ASC = AbilityInterface
 			? Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent())
 			: nullptr;
-		// 从项目 ASC 查询项目 AttributeSet，读取 Boss 的实际 GAS Health，而不是旧生命组件。
 		const UEscapeAttributeSet* Attributes = ASC
 			? ASC->GetSet<UEscapeAttributeSet>()
 			: nullptr;
 
-		if (Attributes && Attributes->GetHealth() <= 0.f)
-		{
-			SetPhase(ECombatEncounterPhase::Completed);
-		}
-		// 处决与转阶段锁持有双方动画和 AI；延后转阶段，避免无敌与 Brain 恢复交叉覆盖。
-		else if (Attributes && !ASC->IsExecutionLocked() &&
-			!ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition) &&
+		// 处决、转阶段锁以及倒地/破势/眩晕/可处决硬控期间延后转阶段，防止吼叫蒙太奇打断倒地状态引发硬控异常。
+		const UCombatActionArbiterComponent* BossArbiter = BossActor->FindComponentByClass<UCombatActionArbiterComponent>();
+		const bool bBossHardControlledOrLocked =
+			(BossArbiter && BossArbiter->IsHardControlledOrDead()) ||
+			(ASC && (ASC->IsExecutionLocked() ||
+				ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition) ||
+				ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+				ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+				ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+				ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+				ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable)));
+		if (Attributes && ASC && !bBossHardControlledOrLocked &&
 			Attributes->GetMaxHealth() > 0.f &&
 			Attributes->GetHealth() / Attributes->GetMaxHealth() <= BossPhase3HealthThreshold)
 		{
@@ -282,38 +429,59 @@ void UCombatEncounterDirector::CheckEncounterProgress()
 	{
 		if (!IsValid(BossActor))
 		{
-			// Boss 被销毁等同于本次 Demo 遭遇结束；当前枚举没有单独的失败终态。
-			SetPhase(ECombatEncounterPhase::Completed);
+			// 转阶段计时器或三阶段期间 Boss 发生非致死异常销毁：清理全部计时器并走重置通路降雾墙允许重开。
+			ResetEncounter();
+			return;
 		}
-		else if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+
+		if (IsBossTrulyDefeated(BossActor))
 		{
-			const UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent());
-			const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
-			if (Attributes && Attributes->GetHealth() <= 0.f)
-			{
-				SetPhase(ECombatEncounterPhase::Completed);
-			}
+			CompleteBossDefeat();
+			return;
 		}
 	}
 }
 
 void UCombatEncounterDirector::SpawnBoss()
 {
-	if (!GetWorld() || !BossClass)
+	UWorld* World = GetWorld();
+	if (!IsValid(World) || !BossClass)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Encounter Boss 生成失败：BossClass 或 World 无效。"));
 		SetPhase(ECombatEncounterPhase::Completed);
 		return;
 	}
 
-	FActorSpawnParameters SpawnParameters;
-	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	BossActor = GetWorld()->SpawnActor<AActor>(BossClass, BossSpawnTransform, SpawnParameters);
-	if (!BossActor)
+	// 采用 SpawnActorDeferred，在 Boss 执行 BeginPlay 前注入类型标签、全盆地索敌半径与外部唯一三阶段控制权。
+	AActor* DeferredBoss = World->SpawnActorDeferred<AActor>(
+		BossClass,
+		BossSpawnTransform,
+		GetOwner(),
+		nullptr,
+		ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (!IsValid(DeferredBoss))
 	{
 		SetPhase(ECombatEncounterPhase::Completed);
 		return;
 	}
+
+	if (AAICharacter_1* BossAIChar = Cast<AAICharacter_1>(DeferredBoss))
+	{
+		if (BossEnemyTypeTag.IsValid())
+		{
+			BossAIChar->EnemyTypeTag = BossEnemyTypeTag;
+		}
+		BossAIChar->AggroRadiusOverride = BossAggroRadiusOverride;
+		BossAIChar->SoftLeashRadius = 0.0f;
+	}
+	if (UBossTacticalBrainComponent* BossBrain = DeferredBoss->FindComponentByClass<UBossTacticalBrainComponent>())
+	{
+		BossBrain->bAllowAutonomousPhase3 = false;
+	}
+
+	UGameplayStatics::FinishSpawningActor(DeferredBoss, BossSpawnTransform);
+	BossActor = DeferredBoss;
+
 	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
 	{
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
@@ -323,12 +491,14 @@ void UCombatEncounterDirector::SpawnBoss()
 	}
 	if (APawn* BossPawn = Cast<APawn>(BossActor))
 	{
-		// Blackboard 切换行为树分支；暂停 Brain 和停止移动可避免过渡期间继续决策或追击。
 		if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
 		{
 			if (UBlackboardComponent* Blackboard = AIController->GetBlackboardComponent())
 			{
-				Blackboard->SetValueAsBool(TEXT("bBossPhase3"), false);
+				if (Blackboard->GetKeyID(TEXT("bBossPhase3")) != FBlackboard::InvalidKey)
+				{
+					Blackboard->SetValueAsBool(TEXT("bBossPhase3"), false);
+				}
 			}
 		}
 	}
@@ -344,6 +514,31 @@ void UCombatEncounterDirector::EnterBossPhase3()
 	}
 
 	bBossPhase3Triggered = true;
+	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+	{
+		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+		{
+			// 先干净取消活跃主动攻击并加挂转阶段锁/无敌/霸体，防止旧攻击蒙太奇中断与转场期被破防打断。
+			FGameplayTagContainer CombatCancelTags;
+			CombatCancelTags.AddTag(EscapeGameplayTags::Ability_Combat);
+			ASC->CancelAbilities(&CombatCancelTags);
+
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
+			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
+			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_3);
+
+			// 阶段三只追加配置中的新 Ability；阶段二已有 Ability 保留不变。
+			for (const TSubclassOf<UGameplayAbility>& AbilityClass : Phase3BossAbilities)
+			{
+				if (AbilityClass)
+				{
+					ASC->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, BossActor));
+				}
+			}
+		}
+	}
 	if (APawn* BossPawn = Cast<APawn>(BossActor))
 	{
 		if (UBossTacticalBrainComponent* BossBrain = BossPawn->FindComponentByClass<UBossTacticalBrainComponent>())
@@ -362,26 +557,6 @@ void UCombatEncounterDirector::EnterBossPhase3()
 				bBossBrainPausedForTransition = true;
 			}
 			AIController->StopMovement();
-		}
-	}
-	if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
-	{
-		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
-		{
-			// 过渡标签负责无敌/霸体，阶段标签供 Ability 与 AI 条件查询。
-			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
-			ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
-			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
-			ASC->AddLooseGameplayTag(EscapeGameplayTags::Boss_Phase_3);
-
-			// 阶段三只追加配置中的新 Ability；阶段二已有 Ability 保留不变。
-			for (const TSubclassOf<UGameplayAbility>& AbilityClass : Phase3BossAbilities)
-			{
-				if (AbilityClass)
-				{
-					ASC->GiveAbility(FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, BossActor));
-				}
-			}
 		}
 	}
 	if (UWorld* World = GetWorld())
@@ -406,8 +581,26 @@ void UCombatEncounterDirector::EnterBossPhase3()
 
 void UCombatEncounterDirector::FinishBossPhase3Transition()
 {
-	if (!IsValid(BossActor))
+	if (CurrentPhase != ECombatEncounterPhase::Phase3_BossEnraged || !IsValid(BossActor) || IsBossTrulyDefeated(BossActor))
 	{
+		if (IsValid(BossActor))
+		{
+			if (const IAbilitySystemInterface* AbilityInterface = Cast<IAbilitySystemInterface>(BossActor))
+			{
+				if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
+				{
+					if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition))
+					{
+						ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+					}
+				}
+			}
+			if (UBossTacticalBrainComponent* BossBrain = BossActor->FindComponentByClass<UBossTacticalBrainComponent>())
+			{
+				BossBrain->FinishExternalPhaseTransition(false);
+			}
+		}
+		bBossBrainPausedForTransition = false;
 		return;
 	}
 
@@ -415,12 +608,25 @@ void UCombatEncounterDirector::FinishBossPhase3Transition()
 	{
 		if (UEscapeAbilitySystemComponent* ASC = Cast<UEscapeAbilitySystemComponent>(AbilityInterface->GetAbilitySystemComponent()))
 		{
-			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
-			if (!bKeepPhase3SuperArmor)
+			if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition))
+			{
+				ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+			}
+			if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Invincible))
+			{
+				ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+			}
+			if (!bKeepPhase3SuperArmor && ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_SuperArmor))
 			{
 				ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
 			}
 		}
+	}
+
+	if (UBossTacticalBrainComponent* BossBrain = BossActor->FindComponentByClass<UBossTacticalBrainComponent>())
+	{
+		// 复位 BossBrain 战术意图并平滑淡出残留转场吼叫蒙太奇，避免恢复 AI 移动后滑步吼叫。
+		BossBrain->FinishExternalPhaseTransition(true);
 	}
 
 	if (bBossBrainPausedForTransition)
@@ -429,8 +635,8 @@ void UCombatEncounterDirector::FinishBossPhase3Transition()
 		{
 			if (AAIController* AIController = Cast<AAIController>(BossPawn->GetController()))
 			{
-			if (AIController->GetBrainComponent())
-			{
+				if (AIController->GetBrainComponent())
+				{
 					AIController->GetBrainComponent()->ResumeLogic(TEXT("Boss phase transition complete"));
 				}
 			}

@@ -98,12 +98,90 @@ int32 UInventoryComponent::AddItem(const FItemData& InItemData, int32 InCount)
 		LeftoverCount -= AmountToMove;
 	}
 
-	if (LeftoverCount < InCount && OnInventoryUpdated.IsBound())
+	const int32 AddedCount = InCount - LeftoverCount;
+	if (AddedCount > 0)
 	{
-		OnInventoryUpdated.Broadcast();
+		if (OnInventoryUpdated.IsBound())
+		{
+			OnInventoryUpdated.Broadcast();
+		}
+		if (OnItemAdded.IsBound())
+		{
+			OnItemAdded.Broadcast(InItemData, AddedCount);
+		}
 	}
 
 	return LeftoverCount;
+}
+
+bool UInventoryComponent::CanFitItems(const TArray<FItemGrantRequest>& Requests) const
+{
+	if (Requests.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<FItemStack> SimulatedItems = Items;
+	for (const FItemGrantRequest& Request : Requests)
+	{
+		if (!Request.ItemData.IsValidItem() || Request.Count <= 0)
+		{
+			return false;
+		}
+
+		int32 LeftoverCount = Request.Count;
+		bool bCanStack = true;
+		int32 MaxStackSize = 99;
+		if (const UItemDefinition* LogicAsset = Request.ItemData.ItemLogic)
+		{
+			bCanStack = LogicAsset->bStackable;
+			MaxStackSize = FMath::Max(1, LogicAsset->MaxStackCount);
+		}
+
+		if (bCanStack)
+		{
+			for (FItemStack& Slot : SimulatedItems)
+			{
+				if (Slot.IsValidStack() && Slot.ItemData.ID == Request.ItemData.ID && Slot.Count < MaxStackSize)
+				{
+					const int32 ToAdd = FMath::Min(MaxStackSize - Slot.Count, LeftoverCount);
+					Slot.Count += ToAdd;
+					LeftoverCount -= ToAdd;
+					if (LeftoverCount <= 0)
+					{
+						break;
+					}
+				}
+			}
+		}
+
+		while (LeftoverCount > 0)
+		{
+			int32 EmptySlotIndex = INDEX_NONE;
+			for (int32 Index = 0; Index < SimulatedItems.Num(); ++Index)
+			{
+				if (SimulatedItems[Index].IsEmpty())
+				{
+					EmptySlotIndex = Index;
+					break;
+				}
+			}
+
+			if (EmptySlotIndex == INDEX_NONE)
+			{
+				return false;
+			}
+
+			FItemStack& TargetStack = SimulatedItems[EmptySlotIndex];
+			TargetStack.ItemData = Request.ItemData;
+			const int32 AmountToMove = bCanStack ? FMath::Min(LeftoverCount, MaxStackSize) : 1;
+			TargetStack.Count = AmountToMove;
+			TargetStack.bMarked = false;
+			LeftoverCount -= AmountToMove;
+		}
+	}
+
+	return true;
 }
 
 void UInventoryComponent::SwapSlots(int32 IndexA, int32 IndexB)

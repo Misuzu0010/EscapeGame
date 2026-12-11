@@ -13,6 +13,7 @@ class UButton;
 class UDialogueQuestSubsystem;
 class UDialogueOptionWidget;
 class UImage;
+class UOverlay;
 class UScrollBox;
 class UTextBlock;
 class UVerticalBox;
@@ -84,6 +85,18 @@ protected:
 	// 说话者头像图像控件，对接 WBP_Dialogue 既有控件。
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UImage> Image_SpeakerPortrait;
+
+	// 左侧头像整框容器；无有效头像纹理时自动收折，避免显示空白八角框。
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UOverlay> Overlay_Portrait;
+
+	// 说话者铭牌容器；无头像时自动左对齐至主框左侧，保持版面平衡。
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UOverlay> Overlay_Nameplate;
+
+	// 对白正文滚动容器；防止长文本溢出底线并随头像显隐同步调整左右宽度。
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UScrollBox> ScrollBox_SpeakerContext;
 
 	// 无选项节点时展示的继续指示图标，提示玩家可按键或点击推进关闭。
 	UPROPERTY(meta = (BindWidgetOptional))

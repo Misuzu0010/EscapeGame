@@ -86,6 +86,15 @@ public:
 	/** 供输入/锁定层和无资产契约查询当前目标是否满足处决资格与空间门禁。 */
 	bool CanExecuteTarget(AActor* TargetActor) const;
 
+	/** 允许在能力尚未激活前由 Arbiter 传入施法者 Actor 执行处决资格与空间门禁预检。 */
+	bool CanExecuteTargetFromActor(const AActor* AvatarActor, AActor* TargetActor) const;
+
+	/** 按目标 ReactionProfile 解析受处决蒙太奇（未配置时回退本能力默认 TargetExecutionMontage）。 */
+	UAnimMontage* ResolveTargetExecutionMontage(const AActor* TargetActor) const;
+
+	/** 计算结合目标 ReactionProfile 覆盖与双方胶囊半径后的生效对位水平间距。 */
+	float ResolveEffectiveAlignmentDistance(const ACharacter* Player, const ACharacter* Target) const;
+
 protected:
 	/** 收集双人处决软引用 Montage 供授予时异步预加载。 */
 	virtual void GatherPreloadMontagePaths(TArray<FSoftObjectPath>& OutPaths) const override;
@@ -101,15 +110,30 @@ protected:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
-	/** 校验活体、资格与激活时空间条件。 */
-	bool IsExecutionTargetValid(AActor* TargetActor, bool bCheckGeometry) const;
+	/** 校验活体、资格与激活时空间条件（支持传入显式施法者以供激活前仲裁检索）。 */
+	bool IsExecutionTargetValid(const AActor* Avatar, AActor* TargetActor, bool bCheckGeometry) const;
 	/** 读取事件目标或消费 ASC 暂存目标。 */
 	AActor* ResolveExecutionTarget(const FGameplayEventData* TriggerEventData);
 	/** 保存并接管输入、移动、根运动、AI 和恢复；调用前先占用双方 ASC。 */
 	void LockParticipant(FEscapeExecutionParticipantState& State, ACharacter* Character);
 	/** 释放本次占用并恢复存活角色。 */
 	void ReleaseParticipant(FEscapeExecutionParticipantState& State);
-	/** 碰撞检测对位，受阻时回到起点并拒绝启动。 */
+	/** 沿指定水平朝向计算斜坡贴地后的对位终点坐标并校验静态环境无阻挡。 */
+	bool TryComputeClearAlignmentForDirection(
+		const ACharacter* Player,
+		const ACharacter* Target,
+		const FVector& CandidateFacing,
+		float EffectiveDistance,
+		FVector& OutDestination) const;
+	/** 预计算斜坡贴地且无静态阻挡的处决对位终点与朝向（优先目标正前方，被墙阻挡时回退玩家接近方向）。 */
+	bool ComputeAlignmentTransform(
+		const ACharacter* Player,
+		const ACharacter* Target,
+		FVector& OutDestination,
+		FVector& OutFacing) const;
+	/** 在抢占目标倒地态前校验对位终点与静态环境是否无阻挡，避免地形/墙体阻挡导致倒地被提前取消。 */
+	bool CanAlignParticipants(const ACharacter* Player, const ACharacter* Target) const;
+	/** 安全对位双方位置与朝向（静态环境预检通过后避开目标自身胶囊体挡路）。 */
 	bool AlignParticipants(ACharacter* Player, ACharacter* Target);
 	/** 统一取消收尾。 */
 	void CancelExecution();

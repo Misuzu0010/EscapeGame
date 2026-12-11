@@ -16,7 +16,28 @@ bool UCombatReactionProfileDataAsset::HasValidUnifiedKnockDownMontage() const
 	const int32 StartIdx = KnockDownMontage->GetSectionIndex(KnockDownStartSectionName);
 	const int32 LoopIdx = KnockDownMontage->GetSectionIndex(KnockDownLoopSectionName);
 	const int32 EndIdx = KnockDownMontage->GetSectionIndex(KnockDownEndSectionName);
-	return StartIdx != INDEX_NONE && LoopIdx != INDEX_NONE && EndIdx != INDEX_NONE;
+	if (StartIdx == INDEX_NONE || LoopIdx == INDEX_NONE || EndIdx == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// UE 的 UAnimMontage::GetSectionIndexFromPosition 严格假定 CompositeSections 按时间升序存储；
+	// 若资产中 Section 逆序保存（如 End/Loop/Start），Start 区间会吞并整段蒙太奇导致无限倒地起身循环。
+	const float StartTime = KnockDownMontage->GetAnimCompositeSection(StartIdx).GetTime();
+	const float LoopTime = KnockDownMontage->GetAnimCompositeSection(LoopIdx).GetTime();
+	const float EndTime = KnockDownMontage->GetAnimCompositeSection(EndIdx).GetTime();
+	if (!(StartIdx < LoopIdx && LoopIdx < EndIdx && StartTime < LoopTime && LoopTime < EndTime))
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("倒地整合蒙太奇 Section 顺序非法（必须按 Start < Loop < End 升序排列）：Montage=%s，Start=(#%d, %.3fs)，Loop=(#%d, %.3fs)，End=(#%d, %.3fs)。"),
+			*GetNameSafe(KnockDownMontage),
+			StartIdx, StartTime,
+			LoopIdx, LoopTime,
+			EndIdx, EndTime);
+		return false;
+	}
+
+	return true;
 }
 
 bool UCombatReactionProfileDataAsset::HasValidAirLargeHitChain() const

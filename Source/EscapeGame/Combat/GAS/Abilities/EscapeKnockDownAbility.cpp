@@ -56,6 +56,7 @@ void UEscapeKnockDownAbility::ActivateAbility(
 	bFinishedNormally = false;
 	bUsingUnifiedMontage = false;
 	bLoopMinimumElapsed = false;
+	PollStartSectionElapsedSeconds = 0.f;
 	ActiveStage = EKnockDownStage::Inactive;
 	ActiveKnockDownMontage = nullptr;
 
@@ -296,14 +297,25 @@ void UEscapeKnockDownAbility::TryFinishKnockDownLoop()
 		const FName CurrentSection = AnimInstance->Montage_GetCurrentSection(ActiveKnockDownMontage);
 		if (CurrentSection == Profile->KnockDownStartSectionName)
 		{
-			if (UWorld* World = GetWorld(); World && !World->GetTimerManager().IsTimerActive(TimerHandle_PollReadyToEnd))
+			// 兜底限时：若已满最短倒地时长且连续 1.5 秒仍滞留在 Start Section（如极慢播速或异常资产），强制切入 End 避免永久锁死。
+			constexpr float PollIntervalSeconds = 1.f / 60.f;
+			constexpr float MaxStartSectionWaitSeconds = 1.5f;
+			if (PollStartSectionElapsedSeconds < MaxStartSectionWaitSeconds)
 			{
-				World->GetTimerManager().SetTimer(
-					TimerHandle_PollReadyToEnd, this, &UEscapeKnockDownAbility::PollReadyToEndKnockDown, 1.f / 60.f, true);
+				PollStartSectionElapsedSeconds += PollIntervalSeconds;
+				if (UWorld* World = GetWorld(); World && !World->GetTimerManager().IsTimerActive(TimerHandle_PollReadyToEnd))
+				{
+					World->GetTimerManager().SetTimer(
+						TimerHandle_PollReadyToEnd, this, &UEscapeKnockDownAbility::PollReadyToEndKnockDown, PollIntervalSeconds, true);
+				}
+				return;
 			}
-			return;
+			UE_LOG(LogTemp, Warning,
+				TEXT("GAS KnockDown 等待离开 Start Section 超时（%.2fs），强制跳转 End 起身：Owner=%s, Montage=%s。"),
+				PollStartSectionElapsedSeconds, *GetNameSafe(OwnerCharacter), *GetNameSafe(ActiveKnockDownMontage));
 		}
 
+		PollStartSectionElapsedSeconds = 0.f;
 		ActiveStage = EKnockDownStage::Ending;
 		if (UWorld* World = GetWorld())
 		{
@@ -311,7 +323,7 @@ void UEscapeKnockDownAbility::TryFinishKnockDownLoop()
 		}
 		if (CurrentSection != Profile->KnockDownEndSectionName)
 		{
-			if (Profile->bWaitLoopCycleBeforeKnockDownEnd)
+			if (Profile->bWaitLoopCycleBeforeKnockDownEnd && CurrentSection == Profile->KnockDownLoopSectionName)
 			{
 				AnimInstance->Montage_SetNextSection(
 					Profile->KnockDownLoopSectionName, Profile->KnockDownEndSectionName, ActiveKnockDownMontage);
@@ -400,13 +412,9 @@ void UEscapeKnockDownAbility::OnKnockDownMontageEnded(UAnimMontage* Montage, boo
 
 	if (bUsingUnifiedMontage)
 	{
-		if (!bInterrupted || ActiveStage == EKnockDownStage::Ending)
+		if (!bInterrupted || ActiveStage == EKnockDownStage::Ending || bLoopMinimumElapsed)
 		{
 			FinishKnockDownNormally();
-		}
-		else if (bLoopMinimumElapsed)
-		{
-			TryFinishKnockDownLoop();
 		}
 		return;
 	}
@@ -535,6 +543,7 @@ void UEscapeKnockDownAbility::EndAbility(
 	ActiveStage = EKnockDownStage::Inactive;
 	bUsingUnifiedMontage = false;
 	bLoopMinimumElapsed = false;
+	PollStartSectionElapsedSeconds = 0.f;
 
 	UAnimMontage* MontageToStop = ActiveKnockDownMontage;
 	ActiveKnockDownMontage = nullptr;

@@ -280,3 +280,56 @@ bool UKnockDownMontageBuilderLibrary::BuildAndWireYunoKnockDownMontage(bool bSav
 		*KnockDownMontage->GetPathName());
 	return true;
 }
+
+bool UKnockDownMontageBuilderLibrary::SortMontageSectionsAndSave(UAnimMontage* Montage, bool bSaveAsset)
+{
+	if (!Montage)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] SortMontageSectionsAndSave 失败：Montage 为空。"));
+		return false;
+	}
+
+	Montage->Modify();
+	Montage->CompositeSections.Sort([](const FCompositeSection& A, const FCompositeSection& B)
+	{
+		return A.GetTime() < B.GetTime();
+	});
+	Montage->UpdateLinkableElements();
+	Montage->RefreshCacheData();
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+
+	if (bSaveAsset && !UEditorAssetLibrary::SaveLoadedAsset(Montage, false))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] 保存排序后的 Montage 失败：%s"), *Montage->GetPathName());
+		return false;
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("[KnockDownMontageBuilder] 已按时间升序重排 Montage Sections：%s（Sections=%d）"),
+		*Montage->GetPathName(), Montage->CompositeSections.Num());
+	return true;
+}
+
+bool UKnockDownMontageBuilderLibrary::SetMontageAutoBlendOutAndSave(UAnimMontage* Montage, bool bAutoBlendOut, bool bSaveAsset)
+{
+	if (!Montage)
+	{
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] SetMontageAutoBlendOutAndSave 失败：Montage 为空。"));
+		return false;
+	}
+
+	Montage->Modify();
+	Montage->bEnableAutoBlendOut = bAutoBlendOut;
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+
+	if (bSaveAsset && !UEditorAssetLibrary::SaveLoadedAsset(Montage, false))
+	{
+		UE_LOG(LogTemp, Error, TEXT("[KnockDownMontageBuilder] 保存 Montage AutoBlendOut 失败：%s"), *Montage->GetPathName());
+		return false;
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("[KnockDownMontageBuilder] 已更新 Montage bEnableAutoBlendOut=%s：%s"),
+		bAutoBlendOut ? TEXT("true") : TEXT("false"), *Montage->GetPathName());
+	return true;
+}

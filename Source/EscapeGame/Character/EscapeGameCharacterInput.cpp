@@ -183,9 +183,16 @@ void AEscapeGameCharacter::UnPossessed()
 
 void AEscapeGameCharacter::HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount)
 {
-	if (NewCount > 0 && CombatTargetingComp)
+	if (NewCount > 0)
 	{
-		CombatTargetingComp->ClearLock();
+		if (CombatTargetingComp)
+		{
+			CombatTargetingComp->ClearLock();
+		}
+		if (OnPlayerDied.IsBound())
+		{
+			OnPlayerDied.Broadcast(this);
+		}
 	}
 }
 
@@ -326,7 +333,7 @@ void AEscapeGameCharacter::Input_ToggleLockOn()
 
 void AEscapeGameCharacter::Input_Execution()
 {
-	if (CanRouteCombatInput() && CombatTargetingComp)
+	if (CanRouteCombatInput())
 	{
 		ActionRequestComp->NotifyExecutionPressed();
 	}

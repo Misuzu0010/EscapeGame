@@ -7,12 +7,17 @@
 #include "Engine/TimerHandle.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Dialogue/EscapeDialogueTypes.h"
+#include "Inventory/ItemData.h"
+#include "Templates/SubclassOf.h"
 #include "DialogueQuestSubsystem.generated.h"
 
 class AActor;
+class APickupData;
+class UDataTable;
 class UDialogueDefinition;
 class UQuestDefinition;
 class UDialogueParticipantComponent;
+class UEscapeAbilitySystemComponent;
 class UEscapeDialogueSaveGame;
 class UEscapeAttributeSet;
 class UWorld;
@@ -24,6 +29,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueNodeChanged, FGameplayTag
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuestRuntimeChanged, const FGameplayTag, QuestID);
 // 全局追踪任务切换事件；参数只携带新的 QuestID，监听者收到后重新查询显示快照。
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTrackedQuestChanged, FGameplayTag, QuestID);
+// 世界事件触发广播（供关卡机关、Boss 控制器与任务监听方解耦响应）。
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueWorldEventTriggered, FGameplayTag, EventID);
+// 对话请求启动首领遭遇战广播。
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueBossEncounterStartRequested, FGameplayTag, EncounterID);
 
 // 对话与任务运行时管理器。
 // 负责管理跨世界对话会话、中断策略、节点跳转与效果求值、任务进度、全局旗标及 SaveGame 序列化闭环。
@@ -33,6 +42,8 @@ class ESCAPEGAME_API UDialogueQuestSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	UDialogueQuestSubsystem();
+
 	// 注册跨世界卸载与清理回调，避免关卡切换残留悬空对话会话。
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
@@ -106,6 +117,18 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Quest", meta = (DisplayName = "追踪任务变化事件"))
 	FOnTrackedQuestChanged OnTrackedQuestChanged;
 
+	// 世界事件被通知或由对话效果广播时触发。
+	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "世界事件广播事件"))
+	FOnDialogueWorldEventTriggered OnWorldEventTriggered;
+
+	// 对话效果请求启动指定首领遭遇战时触发。
+	UPROPERTY(BlueprintAssignable, Category="Dialogue", meta = (DisplayName = "首领遭遇战启动请求事件"))
+	FOnDialogueBossEncounterStartRequested OnBossEncounterStartRequested;
+
+	// 物品发奖溢出背包时落地生成的世界拾取物类（默认 APickupData::StaticClass()）。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue|Items", meta = (DisplayName = "溢出落地拾取物类"))
+	TSubclassOf<APickupData> OverflowPickupClass;
+
 	// 等待发放的奖励队列。
 	UPROPERTY(Transient)
 	TArray<FRewardEffect> PendingRewardQueue;
@@ -138,7 +161,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	bool RequestInterruptConversation(EInterruptReason Reason);
 
-	// 当会话激活且当前节点无任何可用选项时，以 NormalEnd 关闭对话并返回 true，防止无选项节点卡死。
+	// 推进当前节点下一句；若已至末句且无可用选项，则沿 NextNodeID 跳转下一节点或以 NormalEnd 结束对话。
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	bool AdvanceOrCloseConversation();
 
@@ -153,6 +176,22 @@ public:
 	// 获取当前正在显示的对话节点副本；无活跃会话或节点缺失时返回空结构体。
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	FDialogueNode GetCurrentNode() const;
+
+	// 解析当前会话节点与 CurrentLineIndex 对应的应展示台词文本（优先 Lines，自动兼容单句 SpeakerText）。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	FText GetCurrentSpeakerText() const;
+
+	// 获取当前节点正在播放的句下标（从 0 起算）。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	int32 GetCurrentLineIndex() const { return ActiveSession.CurrentLineIndex; }
+
+	// 获取当前节点总句数。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	int32 GetCurrentNodeLineCount() const;
+
+	// 当前节点是否还有未播放完的后续句子（为 true 时应隐藏选项并通过点击/确认键逐句推进）。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	bool HasMoreLinesInCurrentNode() const;
 
 	// 获取当前节点下满足全部条件的选项列表，并按 SortOrder 升序执行稳定排序。
 	UFUNCTION(BlueprintPure, Category="Dialogue")
@@ -222,6 +261,76 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Dialogue|Save")
 	bool LoadStateFromSlot(const FString& InSlotName, int32 InUserIndex = 0);
 
+	// 推进所有处于 Active 状态且匹配类型、层级目标标签与附加条件的任务目标；支持 SourceID 一次性去重与 InstanceEventId 实例去重。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool AdvanceObjectivesByWorldEvent(
+		EObjectiveType ObjectiveType,
+		FGameplayTag TargetID,
+		int32 Delta = 1,
+		FGameplayTag SourceID = FGameplayTag(),
+		FGuid InstanceEventId = FGuid());
+
+	// 通知玩家已与指定 NPC 完成有效对话启动。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool NotifyNPCTalked(FGameplayTag NPCID, FGameplayTag SourceID = FGameplayTag());
+
+	// 通知玩家收集到指定物品（同时记录单局收集历史以支持先取钥匙开门再接任务的倒序回溯）。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool NotifyItemCollected(FGameplayTag ItemID, int32 Count = 1, FGameplayTag SourceID = FGameplayTag());
+
+	// 通知指定类型敌人被真实击败（使用 InstanceEventId 保证同怪不重复计数、不同怪正确累加）。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool NotifyEnemyKilled(FGameplayTag EnemyTypeTag, FGameplayTag SourceID = FGameplayTag(), FGuid InstanceEventId = FGuid());
+
+	// 通知玩家抵达指定区域地点标签。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool NotifyLocationReached(FGameplayTag LocationTag, FGameplayTag SourceID = FGameplayTag());
+
+	// 通知世界事件发生：记录单局事件历史、广播 OnWorldEventTriggered 并推进 TriggerWorldEvent 目标。
+	UFUNCTION(BlueprintCallable, Category="Quest")
+	bool NotifyWorldEventTriggered(FGameplayTag EventID, FGameplayTag SourceID = FGameplayTag());
+
+	// 受控写入全局旗标的布尔与数值状态（供宝箱、锁门、Boss 控制器及测试调用）。
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	void SetGlobalFlagBool(FGameplayTag FlagID, bool bValue, int32 NumericValue = 0);
+
+	// 读取全局旗标布尔开关状态（缺失时返回 false）。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	bool GetGlobalFlagBool(FGameplayTag FlagID) const;
+
+	// 读取全局旗标数值状态（缺失时返回 0）。
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	int32 GetGlobalFlagNumeric(FGameplayTag FlagID) const;
+
+	// 显式注入物品静态数据表（未设置时按需懒加载 /Game/Data/DT_ItemData.DT_ItemData）。
+	UFUNCTION(BlueprintCallable, Category="Dialogue|Items")
+	void SetItemDataTable(UDataTable* InItemDataTable);
+
+	// 解析指定物品 ID 对应的完整静态 FItemData 行。
+	UFUNCTION(BlueprintPure, Category="Dialogue|Items")
+	bool ResolveItemData(FName ItemID, FItemData& OutItemData) const;
+
+	// 向目标角色发放物品；背包满时在玩家前方贴地生成永久 APickupData，并返回未交付余量 OutUndeliveredCount。
+	UFUNCTION(BlueprintCallable, Category="Dialogue|Items")
+	bool GrantItemWithOverflowFallback(
+		AActor* TargetActor,
+		FName ItemID,
+		int32 Count,
+		const FText& FallbackName,
+		int32& OutUndeliveredCount);
+
+	// 仅重置当前单局内存态表（对话/任务/旗标/追踪/事件历史），不改存档槽位。
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	void ResetSessionRuntimeState();
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// 仅自动化测试用：注入任务生命恢复失败钩子以确定性验证 MaxHealth GE 原子回滚。
+	void SetQuestHealthRecoveryOverrideForTest(TFunction<bool(UEscapeAbilitySystemComponent*, float)> InOverride)
+	{
+		QuestHealthRecoveryOverrideForTest = MoveTemp(InOverride);
+	}
+#endif
+
 private:
 	// 组装指定任务的只读展示快照；缺少运行时状态或静态定义时返回 false。
 	bool BuildQuestDisplayData(const FGameplayTag& QuestID, FQuestDisplayData& OutDisplayData) const;
@@ -229,8 +338,29 @@ private:
 	// 无错误日志噪声地查找当前活跃节点指针，供内部策略解析与节点进入流程复用。
 	const FDialogueNode* FindCurrentNode() const;
 
-	// 统一的节点进入管线：更新会话与运行时当前节点、记录已看集合、执行 OnEnterEffects 并在会话存活时广播节点变化。
-	void EnterDialogueNode(const FGameplayTag& TargetNodeID);
+	// 统一的节点进入管线：先纯解析 Branch 链到真实展示节点，再提交状态与广播。返回是否成功进入展示节点。
+	bool EnterDialogueNode(const FGameplayTag& TargetNodeID);
+
+	// 纯解析 Branch 节点链（绝不写 CurrentNodeID/SeenNodeIDs/Transcript），带环路与最大跳数保护。
+	bool ResolveDisplayNodeFromBranchChain(const FGameplayTag& StartNodeID, FGameplayTag& OutDisplayNodeID);
+
+	// 将已解析的真实展示节点写入会话、已看集合、对白历史，执行 OnEnterEffects 并在存活时广播节点变化。
+	void CommitDisplayNode(const FGameplayTag& DisplayNodeID);
+
+	// 解析当前对话或任务发奖的目标玩家 Actor（优先 ActiveInstigatorActor，失效时回退 PlayerPawn 0）。
+	AActor* ResolveDialoguePlayerActor() const;
+
+	// 获取当前可用的物品数据表（优先注入表，否则懒加载默认 DT_ItemData）。
+	UDataTable* ResolveItemDataTable() const;
+
+	// 接取任务时根据当前背包与单局内存历史回溯同步已完成目标与任务状态。
+	void SyncQuestObjectivesFromWorldState(const FGameplayTag& QuestID, bool bBroadcastIfChanged);
+
+	// 执行任务生命上限奖励后的当前生命同步恢复（支持测试失败注入）。
+	bool ApplyQuestRewardHealthRecovery(UEscapeAbilitySystemComponent* TargetASC, float Delta);
+
+	// 事务化执行任务奖励发放：零副作用预检 + 部分物品余量持久化 + 属性恢复失败原子补偿。
+	bool ExecuteGrantQuestRewards(const FDialogueEffect& Effect);
 
 	// 判断指定任务状态是否属于不可再追踪的终态（Completed / RewardClaimed / Failed）。
 	static bool IsTerminalQuestState(EQuestState QuestState);
@@ -298,4 +428,31 @@ private:
 	// 当前会话的有序对白历史记录（仅存于当前会话生命周期，不写入存档）。
 	UPROPERTY(Transient)
 	TArray<FDialogueTranscriptEntry> ActiveSessionTranscript;
+
+	// 缓存的物品静态数据表（可由外部/测试显式注入或按需懒加载）。
+	UPROPERTY(Transient)
+	mutable TObjectPtr<UDataTable> CachedItemDataTable = nullptr;
+
+	// 单局已触发的世界事件集合，供倒序接任务回溯同步。
+	TSet<FGameplayTag> SessionTriggeredWorldEvents;
+
+	// 单局已到达的地点标签集合，供倒序接任务回溯同步。
+	TSet<FGameplayTag> SessionReachedLocations;
+
+	// 单局已对话的 NPC 标签集合，供倒序接任务回溯同步。
+	TSet<FGameplayTag> SessionTalkedNPCs;
+
+	// 单局已收集的物品累计数量表（防止钥匙已消耗解锁 Boss 门后再接任务时背包数为 0 导致无法回溯）。
+	TMap<FGameplayTag, int32> SessionCollectedItemCounts;
+
+	// 单局已击败各类型敌人计数表，供倒序接任务回溯同步。
+	TMap<FGameplayTag, int32> SessionEnemyKillCounts;
+
+	// 单局已计入 SessionEnemyKillCounts 的敌人实例 GUID 集合，防止同怪重复累计历史击杀。
+	TSet<FGuid> SessionCountedKillGuids;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// 自动化测试专用：覆盖任务奖励生命恢复调用返回值。
+	TFunction<bool(UEscapeAbilitySystemComponent*, float)> QuestHealthRecoveryOverrideForTest;
+#endif
 };
