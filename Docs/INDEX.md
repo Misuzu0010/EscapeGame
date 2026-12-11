@@ -152,6 +152,7 @@
 - [2026-12-08-knockdown-unified-montage-and-hitbreak-fix](DevelopmentLogs/2026-12-08-knockdown-unified-montage-and-hitbreak-fix.md)：2026-12-08：倒地（BreakDown / KnockDown）三段整合蒙太奇重构与破势（HitBreak）状态机边界修复
 - [2026-12-08-retire-statemachine-to-gas](DevelopmentLogs/2026-12-08-retire-statemachine-to-gas.md)：2026-12-08：退役旧 `UStateMachineComponent` / `UEscapeCombatComponent` 并将被动战斗反应全量迁移至 GAS（2026-12-10 回填）
 - [2026-12-10-altus-plateau-level-and-pcg-biome](DevelopmentLogs/2026-12-10-altus-plateau-level-and-pcg-biome.md)：2026-12-10：亚坛高原正式关卡 `/Game/Maps/L_AltusPlateau` 搭建、生态聚簇 PCG 与渲染性能闭环
+- [2026-12-10-boss-godefroy-materials-textures-and-winding-fix](DevelopmentLogs/2026-12-10-boss-godefroy-materials-textures-and-winding-fix.md)：2026-12-10：「接肢」葛孚亚（c4750）贴图材质重构与全网格翻面绕序根治（2026-12-11 回填）
 - [README](DevelopmentLogs/README.md)：开发日志
 
 ## 根目录
