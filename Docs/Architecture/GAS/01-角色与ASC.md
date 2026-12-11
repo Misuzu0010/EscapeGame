@@ -1,186 +1,132 @@
 # 01 角色、ActorInfo 与 ASC
 
-这一章只回答一个问题：**GAS 到底挂在谁身上，什么时候开始知道自己的 Owner 和 Avatar？**
+这一章回答两个问题：**GAS 及配套战斗组件到底挂在谁身上？玩家输入与 AI 决策怎样经过 4 层 FSM 到达 Ability？**
 
-## 一、玩家身上的 GAS 组成
+## 一、玩家身上的 GAS 与战斗组件树
 
 文件：[EscapeGameCharacter.h](../../../Source/EscapeGame/Character/EscapeGameCharacter.h)、[EscapeGameCharacter.cpp](../../../Source/EscapeGame/Character/EscapeGameCharacter.cpp)
 
-玩家构造函数创建了三类和 GAS 直接相关的对象：
+玩家构造函数创建了一套职责正交的组件树（历史 `UAttributeComponent`、`UStateMachineComponent`、`UEscapeCombatComponent` 均已物理删除）：
 
 ```text
 AEscapeGameCharacter
-  ├─ UEscapeAbilitySystemComponent  AbilitySystemComponent
-  ├─ UEscapeAttributeSet            AbilityAttributeSet
-  └─ UCombatPostureRecoveryComponent PostureRecoveryComp
+  ├─ 4 层 FSM 中枢
+  │    ├─ UActionRequestComponent          ActionRequestComp   （Layer 1 输入边沿与双门控缓冲）
+  │    ├─ UCombatWindowComponent           CombatWindowComp    （Layer 2A 心跳窗口与实例隔离）
+  │    └─ UCombatActionArbiterComponent    CombatArbiterComp   （Layer 2B 唯一主态与优先级仲裁）
+  ├─ GAS 核心
+  │    ├─ UEscapeAbilitySystemComponent    AbilitySystemComponent
+  │    ├─ UEscapeAttributeSet              AbilityAttributeSet （10 维属性唯一真相源）
+  │    ├─ UCombatPostureRecoveryComponent  PostureRecoveryComp （架势延迟恢复 + 命名暂停 + 滞回）
+  │    └─ UCombatReactionProfileDataAsset* ReactionProfile     （DA_Reaction_Yuno 数据资产）
+  └─ 攻击运行时与周边协作
+       ├─ UEscapeAttackRuntimeComponent    AttackRuntimeComp   （攻击实例、检测器池与去重）
+       ├─ UEquipmentComponent              EquipmentComp       （11 槽装备与 7 维常驻 GAS 加成）
+       ├─ UCombatTargetingComponent        CombatTargetingComp （锁定目标与屏幕筛选）
+       └─ UCombatCameraFeedbackComponent   CameraFeedbackComp  （监听 ASC 播放本地镜头震动）
 ```
 
-同时还创建了 `UCombatTargetingComponent`，它不是 GAS 对象，但 PowerAttack 和 Execution 会从它读取目标。
+### 玩家授予的 10 项主动 Ability + 4 项被动 Reaction Ability
 
-玩家还保存五个可在 CDO/Blueprint 中覆盖的 Ability 类：
+玩家在蓝图 CDO 中可配置 **10 项主动能力类**（统一继承 `UEscapeGameplayAbility`）：
 
-- `LightComboAbilityClass`
-- `PowerAttackAbilityClass`
-- `DodgeAbilityClass`
-- `ParryAbilityClass`
-- `ExecutionAbilityClass`
+| 字段名 | 默认能力类 | 职责 |
+| --- | --- | --- |
+| `LightComboAbilityClass` | `UEscapeLightComboAbility` | 地面 1–4 段轻击连招与起手转向 |
+| `PowerAttackAbilityClass` | `UEscapePowerAttackAbility` | 独立重击 `R2` 及 `L2` 架势强化重击 |
+| `StanceAbilityClass` | `UEscapeStanceAbility` | 魂系长按 `L2` 战技架势（减速 `0.65x`、派生 `R1`/`R2`） |
+| `DodgeAbilityClass` | `UEscapeDodgeAbility` | 零延迟八向闪避（支持双击升格翻滚与闪避接跑） |
+| `RollAbilityClass` | `UEscapeRollAbility` | 独立八向翻滚（与双击闪避共存，防跳互斥） |
+| `AirAttackAbilityClass` | `UEscapeAirAttackAbility` | 空中三段跳劈（含 `MoveCancel`） |
+| `ParryAbilityClass` | `UEscapeParryAbility` | 独立弹反 `L1`，成功削减攻击者架势并触发弹反后摇 |
+| `ExecutionAbilityClass` | `UEscapeExecutionAbility` | 独立 `F` 键处决（`BP_GA_Execution_Yuno`） |
+| `BuffAbilityClass` | `UEscapeBuffAbility` | `BuffItem` 动作与 `AN_ApplyBuff` 帧提交 |
+| `DrinkPotionAbilityClass` | `UEscapeDrinkPotionAbility` | `Consumable` 喝药动作与 `AN_UsePotion` 帧提交 |
 
-这些字段只是“要授予哪种 Ability”的配置，不代表 Ability 已经激活。
+此外，`UEscapeAbilitySystemComponent::EnsurePassiveReactionAbilitiesGranted()` 会自动幂等授予 **4 项内置 C++ 被动反应能力**（直接继承 `UGameplayAbility`，归属 `Ability.Reaction.*`）：
+- `UEscapeHitReactAbility`（普通四向受击、破势 `HitBreak`、被弹反后摇 `Parried`、空中三段大受击）
+- `UEscapeStunAbility`（独立眩晕，唯一授予 `State.Debuff.Stun`）
+- `UEscapeKnockDownAbility`（三段整合倒地、命名暂停架势恢复、起身回满架势）
+- `UEscapeDeathAbility`（施加 `UEscapeDeadEffect`，站立/倒地死亡演出）
 
-## 二、ASC、AttributeSet、Ability 各自管什么
-
-可以把它们想成三个岗位：
+## 二、ASC、AttributeSet、Arbiter、Ability 各自管什么
 
 | 对象 | 负责 | 不负责 |
 | --- | --- | --- |
-| ASC | 能力授予和激活、GameplayTag、Effect 应用、窗口/命中事件转发 | 具体的连招段数和攻击公式 |
-| AttributeSet | 保存属性数值、Clamp、死亡事件、架势派生状态 | 选择使用哪种 Ability |
-| GameplayAbility | 激活门禁、Montage 生命周期、目标判断、何时应用 Effect | 直接把目标 C++ 成员变量改成某个数 |
+| `CombatActionArbiterComponent` | 维护唯一 `EMasterCombatState` / `EExplorationCombatMode`、两阶段原子切招、`Level 1 被动 > Level 2 主动` 抢占 | 计算伤害数值或直接修改属性 |
+| `UEscapeAbilitySystemComponent` | 能力授予与激活、GameplayTag、Effect 应用、窗口/命中/处决/道具事件转发、被动反应路由与移动输入计数锁 | 连招段数、武器几何扫描与 AI 战术选招 |
+| `UEscapeAttributeSet` | 保存 10 维属性、Clamp 不变量、UI 广播、`Executable` 标签、单次致死广播与 `bPostureDepleted` 守卫 | 决策激活哪个 Ability 或播哪个动画 |
+| `GameplayAbility` | 激活门禁、Montage 生命周期、攻击上下文与结束清理 | 直接写目标 C++ 浮点成员变量 |
 
-当前项目的 `UEscapeAbilitySystemComponent` 只放项目级胶水，例如：
+## 三、ActorInfo 与初始化时序
 
-- `InitializeAbilityActorInfo`
-- `ApplyCombatEffectToTarget`
-- `BeginCombatWindow` / `EndCombatWindow`
-- `NotifyAttackTrace`
-- 活动 Parry、LightCombo、Execution 的引用管理
-
-具体攻击规则仍然在各自 Ability 里。
-
-## 三、ActorInfo 是什么
-
-GAS 的 Ability 需要知道三件事：
-
-```text
-OwnerActor  —— 这套能力归谁所有
-AvatarActor —— 这套能力当前表现在哪个角色身上
-ASC         —— 从哪里读取 Tag、属性和能力
-```
-
-本项目玩家使用：
+GAS 的 Ability 需要知道 `OwnerActor`（能力归属者）、`AvatarActor`（能力表现的 Pawn）与 `ASC`。当前项目玩家与敌人均采用：
 
 ```cpp
 AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
 ```
 
-也就是 Owner 和 Avatar 暂时都是玩家角色本身。后续如果把 ASC 移到 PlayerState，Owner/Avatar 才会分开；当前代码不是这种架构。
-
-## 四、玩家的初始化时序
-
-玩家有两个入口，是为了应对 UE 生命周期先后差异：
+玩家为了覆盖 UE 中 `BeginPlay` 与 `PossessedBy` 先后顺序差异，在两处均调用幂等入口 `InitializeGASActorInfo()`：
 
 ```text
-BeginPlay
+BeginPlay / PossessedBy(HasAuthority)
   ↓
-InitializeGASActorInfo
-  ↓
-如果 Owner/Avatar 变化，调用 ASC 初始化
-  ↓
-服务器尝试 GrantConfiguredAbilities
+InitializeGASActorInfo()
+  ├─ Owner/Avatar 变更时初始化 ActorInfo
+  ├─ 绑定 ASC->SetReactionProfile(ReactionProfile)
+  ├─ 幂等授予 4 项被动 Reaction Ability 与 10 项主动 Ability（bConfiguredAbilitiesGranted 防重）
+  ├─ 绑定 AttributeSet->OnDeathRequested 与 Action.State.Dead 标签监听
+  └─ 通知 EquipmentComp->ReapplyAllGASModifiers() 恢复装备常驻加成
 ```
 
-服务器 Possess 也会走一次：
+## 四、玩家输入怎样经 4 层 FSM 到达 Ability
+
+旧版“输入函数直接调用 `ASC->TryActivateAbilitiesByTag`”已升级为 4 层解耦流（[EscapeGameCharacterInput.cpp](../../../Source/EscapeGame/Character/EscapeGameCharacterInput.cpp)）：
 
 ```text
-PossessedBy
+Enhanced Input（R1 / R2 / L2 / L1 / Dodge / Roll / F 处决 / Jump / Interact）
   ↓
-HasAuthority()
+UActionRequestComponent（记录按下/松开边沿、防连发屏蔽、带 TTL 的双门控预输入缓冲）
   ↓
-InitializeGASActorInfo
-```
-
-`bConfiguredAbilitiesGranted` 防止 `BeginPlay` 和 `PossessedBy` 两条路径重复授予同一批 Ability。
-
-授予代码的核心逻辑是：
-
-```cpp
-for (const TSubclassOf<UGameplayAbility>& AbilityClass : AbilityClasses)
-{
-	if (AbilityClass)
-	{
-		AbilitySystemComponent->GiveAbility(
-			FGameplayAbilitySpec(AbilityClass, 1, INDEX_NONE, this));
-	}
-}
-```
-
-注意：`GiveAbility` 是“把能力放进 ASC”，不是“立即执行能力”。输入或行为树后面还要通过标签请求激活。
-
-## 五、玩家输入怎样找到 Ability
-
-玩家输入回调在 `EscapeGameCharacter.cpp` 中完成标签转发：
-
-```text
-AttackAction
-  ↓
-Input_LightAttack
-  ↓
-有 PowerAttackReady 时先尝试 PowerAttack
-  ↓ 失败则尝试 LightCombo
-  ↓
+UCombatActionArbiterComponent（查询当前主态、窗口 AllowLatch/AllowEmit 与两阶段原子切招预检）
+  ↓ 允许切招时先取消旧主动能力，再调用：
 ASC->TryActivateAbilitiesByTag(...)
+  ↓
+UEscapeGameplayAbility::CanActivateAbility / ActivateAbility
 ```
 
-闪避、弹反、处决也是同样的路径：
+这也意味着：不要从输入回调中绕过 Arbiter 手动创建或直接激活战斗 Ability；处决已由 `IA_Execution`（`F` 键）独占，左键 `R1` 不再自动吸附处决。
+
+## 五、敌人与 Boss 的初始化方式
+
+文件：[AICharacter_1.h](../../../Source/EscapeGame/AI/AICharacter_1.h)、[EscapeMeleeEnemyCharacter.h](../../../Source/EscapeGame/AI/Enemies/EscapeMeleeEnemyCharacter.h)、[EscapeBossCharacter.h](../../../Source/EscapeGame/AI/Boss/EscapeBossCharacter.h)
 
 ```text
-输入回调
-  ↓
-构造 Ability Tag
-  ↓
-ASC->TryActivateAbilitiesByTag
-  ↓
-GAS 检查 Ability 自身门禁和阻塞 Tag
-  ↓
-CanActivateAbility / ActivateAbility
+AAICharacter_1（实现 IAbilitySystemInterface / IEscapeCombatDamageable / IEscapeCombatTargetable）
+  ├─ UEscapeAbilitySystemComponent + UEscapeAttributeSet（初始值直接在蓝图默认值配置）
+  ├─ UCombatPostureRecoveryComponent + UCombatReactionProfileDataAsset* ReactionProfile
+  ├─ 4 层 FSM（ActionRequestComp / CombatWindowComp / CombatArbiterComp）+ AttackRuntimeComp
+  ├─ 子类 AEscapeMeleeEnemyCharacter（普通持械小怪，如 BP_Enemy_Katana）
+  └─ 子类 AEscapeBossCharacter（挂载 UBossTacticalBrainComponent，默认开启常驻基础韧性）
 ```
 
-这也是为什么 GameplayTag 字符串一旦改名，输入、Ability 资产和测试可能一起断掉。
+旧 `UAttributeComponent` 已彻底删除，不再存在“启动时从旧组件拷贝 MaxHealth”或“反向同步健康镜像”的过渡逻辑。敌人在 `BeginPlay` 初始化 ActorInfo、同步 `ReactionProfile`、授予启动能力与 4 项被动反应能力，并监听 `OnDeathRequested` 进入统一死亡清理与 `OnEnemyDefeated` 真实击杀广播。
 
-## 六、敌人的初始化方式
+## 六、当前运行模式的现实限制
 
-文件：[AICharacter_1.h](../../../Source/EscapeGame/AI/AICharacter_1.h)、[AICharacter_1.cpp](../../../Source/EscapeGame/AI/AICharacter_1.cpp)
-
-基础敌人同样持有：
-
-```text
-AAICharacter_1
-  ├─ UEscapeAbilitySystemComponent
-  ├─ UEscapeAttributeSet
-  └─ UCombatPostureRecoveryComponent
-```
-
-敌人在 `BeginPlay` 中初始化自己的 ActorInfo：
-
-```cpp
-AbilitySystemComponent->InitializeAbilityActorInfo(this, this);
-```
-
-然后把旧 `UAttributeComponent` 的初始最大生命值迁移到 GAS：
-
-```text
-旧 AttributeComponent.MaxHealth
-  ↓ 只在初始化时读取
-GAS MaxHealth / Health
-```
-
-运行时的 Health 以 GAS 为唯一事实来源，旧组件只接收 `OnHealthChanged` 做兼容镜像。这一点很重要：不要因为旧组件还存在，就认为现在有两套可以同时写入的 Health。
-
-## 七、当前运行模式的现实限制
-
-`UEscapeAbilitySystemComponent` 构造函数当前设置：
+`UEscapeAbilitySystemComponent` 构造函数仍保持：
 
 ```cpp
 PrimaryComponentTick.bCanEverTick = false;
 SetIsReplicatedByDefault(false);
 ```
 
-所以当前代码明显按本地单机 Demo 和本地验证路径组织，并不是完整的网络 GAS 方案。阅读时不要把它误解成已经具备服务器预测、复制和多客户端同步。
+当前架构面向单机动作 RPG 体验组织，未实现多客户端预测、服务端回滚或网络属性复制；相关扩展需另行设计网络同步层。
 
 ## 这一章读完后应该能回答
 
-1. 谁创建 ASC 和 AttributeSet？
-2. 谁调用 `InitAbilityActorInfo`？
-3. 谁在服务器上授予默认 Ability？
-4. 输入为什么不能直接调用 Ability 的 `ActivateAbility`？
-5. 敌人的旧 Health 组件现在扮演什么角色？
+1. 玩家身上的 4 层 FSM 组件与 GAS 组件各自承担什么边界？
+2. 为什么被动反应能力要与主动战斗能力分成 `Ability.Reaction.*` 和 `Ability.Combat.*` 两条线？
+3. `InitializeGASActorInfo()` 为什么需要在 `BeginPlay` 与 `PossessedBy` 两处幂等调用？
+4. 为什么输入不能绕过 `CombatActionArbiterComponent` 直接调用 `ActivateAbility`？
+5. 敌人的生命、攻防与受击配置现在分别存储在哪里？

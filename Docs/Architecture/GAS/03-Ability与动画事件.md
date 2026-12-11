@@ -1,224 +1,75 @@
 # 03 GameplayAbility、Montage 与动画事件
 
-这一章解释“按下攻击键以后，代码为什么要绕一圈才真正造成伤害”。答案是：**动作时间点属于动画，战斗规则属于 Ability。**
+这一章解释现行战斗管线中 **Ability 如何分双轨继承、Montage 如何异步预加载、动画通知如何经心跳窗口与 `AttackRuntime` 驱动命中结算**。核心原则始终不变：**动作时间点属于动画，生命周期与规则属于 Ability，几何采样属于 AttackRuntime。**
 
-## 一、项目 Ability 的共同基类
+## 一、双轨 Ability 基类架构
+
+### 1. 主动能力基类：`UEscapeGameplayAbility`
 
 文件：[EscapeGameplayAbility.h](../../../Source/EscapeGame/Combat/GAS/EscapeGameplayAbility.h)、[EscapeGameplayAbility.cpp](../../../Source/EscapeGame/Combat/GAS/EscapeGameplayAbility.cpp)
 
-`UEscapeGameplayAbility` 继承自 UE 的 `UGameplayAbility`，只提供三类公共能力：
+所有玩家与敌人的主动战斗能力（`Ability.Combat.*`）均继承 `UEscapeGameplayAbility`（`InstancedPerActor`），集中获得以下基础设施：
 
-- `GetEscapeAbilitySystemComponent()`：取当前 Ability 的项目 ASC。
-- `GetEscapeAvatarActor()`：取当前 Avatar。
-- `HasEscapeGameplayTag(...)`：查询 Avatar ASC 上的 Tag。
+- **硬控与死亡基类门禁**：构造函数统一配置 `ActivationBlockedTags`（`Action.State.Dead`、`State.Debuff.{Stun,Knockdown,HitBreak,Parried}`、`State.Status.Blocking`），并在 `CanActivateAbility` 中以 `CombatActionArbiterComponent` 为唯一权威。
+- **两阶段原子切招标签预检**：重写 `DoesAbilitySatisfyTagRequirements`，在 Arbiter 执行切招预检时忽略即将被取消的同层主动动作标签，同时严格保留硬控与封锁标签校验。
+- **`ScopeLockCount` 延迟收尾守卫**：`EndAbility` 标记为 `override final`——检测到 GAS `ScopeLockCount > 0` 或子类 `ShouldDeferEscapeAbilityEnd()` 返回真时透传给 GAS 延迟队列；解锁后在 `bEndingEscapeAbility` 防重入守卫下按序调用 `OnEscapeAbilityEnd` → `Super::EndAbility` → `OnEscapeAbilityPostEnd`，根治永久激活死锁。
+- **零卡顿异步 Montage 预加载**：`OnGiveAbility` 收集子类 `GatherPreloadMontagePaths` 并通过 `FStreamableManager` 发起异步预加载（`OnRemoveAbility`/`BeginDestroy` 对称释放句柄），`ResolvePreloadedMontage` 优先命中内存缓存，仅在异步未完成时回退同步加载。
+- **统一 Montage 与近战模板**：封装 `CreateAbilityMontageTask`、`StopAbilityMontageTask`（默认走 `TaskOwnerEnded()` 正确停播归属 Montage）、`NotifyArbiterAbilityActivated`、`NotifyArbiterBlendOut`、`AlignAvatarFacingForAttack` 及面向 [IEscapeCombatWeaponProvider](../../../Source/EscapeGame/Interfaces/EscapeCombatWeaponProvider.h) 的 `ValidateActiveMontageDetectionWindow` / `BeginWeaponMeleeDetection` / `EndWeaponMeleeDetection` / `EndWeaponAttack`。
 
-构造函数设置：
+### 2. 被动反应能力：直接继承 `UGameplayAbility`
 
-```cpp
-InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
-```
+`UEscapeHitReactAbility`、`UEscapeStunAbility`、`UEscapeKnockDownAbility`、`UEscapeDeathAbility` **不继承 `UEscapeGameplayAbility`**，而是直接继承引擎 `UGameplayAbility` 并归属 `Ability.Reaction.*` 标签族：
+- 原因一：避免在已被施加硬控/死亡标签时被 `UEscapeGameplayAbility` 的 `ActivationBlockedTags` 反向拦截（例如倒地中被致死抢占）；
+- 原因二：主动能力或仲裁器执行 `CancelAbilitiesWithTag(Ability.Combat)` 时绝不会误杀正在进行的被动受击/倒地/死亡演出。
 
-这意味着每个角色可以拥有自己的一份 Ability 实例。连击段数、输入缓存、当前 Montage Task 等状态可以存在 Ability 实例里，而不会被所有角色共享。
+## 二、动画通知与心跳窗口管线（已取代旧 `UAN_CombatTrace`）
 
-## 二、输入到 Ability 的标准路径
-
-```text
-Enhanced Input
-  ↓
-AEscapeGameCharacter::Input_*
-  ↓
-构造 FGameplayTagContainer
-  ↓
-ASC->TryActivateAbilitiesByTag
-  ↓
-GAS 查找匹配 AbilitySpec
-  ↓
-检查阻塞 Tag、资源和 CanActivateAbility
-  ↓
-Ability::ActivateAbility
-```
-
-不要从角色输入函数里手动创建 Ability 对象，也不要直接调用 Ability 的 `ActivateAbility`。角色只负责把输入翻译成 Ability 请求。
-
-## 三、动画为什么要通过 Notify 转发
-
-### `UANS_CombatWindow`
-
-文件：[ANS_CombatWindow.h](../../../Source/EscapeGame/Combat/Animation/ANS_CombatWindow.h)
-
-它是 `AnimNotifyState`，一段动画窗口有 Begin 和 End 两个时点。
+旧版通过 `UAN_CombatTrace` 在 Ability 内直接做单帧前向 Sweep 的路径已被实例隔离的武器轨迹管线取代（历史 `AN_CombatTrace` 仅保留资产兼容，不再作为现行主线）：
 
 ```text
-NotifyBegin
-  ↓
-ASC->BeginCombatWindow(WindowTag)
-  ├─ 广播 OnCombatWindowBegin
-  └─ 添加 Loose GameplayTag
-
-NotifyEnd
-  ↓
-ASC->EndCombatWindow(WindowTag)
-  ├─ 广播 OnCombatWindowEnd
-  └─ 移除 Loose GameplayTag
+Montage 动画通知（携带 SourceMesh / Animation / MontageInstanceId / 可选 HitboxChannelName）
+  ├─ UANS_MeleeWeaponDetection（Branching Point）
+  │    → UCombatWindowComponent 心跳登记（支持同 Montage 多部位通道并发重叠）
+  │    → ASC::OnMeleeDetectionWindowBegin/End & OnMeleeDetectionChannelWindowBegin/End
+  │    → Ability 校验 MontageInstanceId → UEscapeAttackRuntimeComponent 启停检测器
+  │    → UEscapeMeleeWeaponDetector（双骨胶囊体 / 单骨球形扫掠）产生候选命中
+  │    → AttackRuntime 校验身份/阵营/去重 → FEscapeAttackHitResolver 结算 GAS
+  ├─ UANS_ComboWindow（Queued，避免同帧 Branching Point 冲突）
+  │    → UCombatWindowComponent 转发连段输入窗口开关 → 驱动 ActionRequestComponent 双门控
+  ├─ UANS_CombatWindow
+  │    → 转发 DodgeCancel / DodgeIFrame / Parry / MoveCancel / SuperArmor / AI.ComboBranch 等窗口
+  ├─ UAN_ExecutionHit
+  │    → ASC::NotifyExecutionHit → UEscapeExecutionAbility 单次提交处决伤害
+  └─ UAN_UsePotion / UAN_ApplyBuff
+       → ASC::NotifyPotionCommit / NotifyBuffCommit → 校验 FGuid 预留并单次扣减与生效
 ```
 
-当前可见的窗口包括：
+- **核心安全不变量**：攻击身份（`FGuid`）与轨迹采样历史全部保存在运行时 `UEscapeAttackRuntimeComponent` 实例中，绝不存入多角色共享的 `AnimNotifyState` 资产；`EndDetection` 关闭当前窗口但保留本段去重集合，`EndAttack` 先作废身份再停止检测；换装、取消、切段或死亡均由 `CombatWindowComponent` 与 `AttackRuntime` 对称清场，杜绝幽灵 Hitbox。
 
-- `Window.Combat.Combo`
-- `Window.Combat.DodgeCancel`
-- `Window.Combat.DodgeIFrame`
-- `Window.Combat.Parry`
-- `Window.Combat.AttackTrace`
-- `Window.Combat.Execution`
+## 三、现行玩家核心主动 Ability 速览
 
-NotifyState 不知道自己是在做轻攻击、闪避还是弹反，它只负责报告动画上配置的标签。
+### 1. 轻攻击连招（`UEscapeLightComboAbility`）
+文件：[EscapeLightComboAbility.h](../../../Source/EscapeGame/Combat/GAS/Abilities/EscapeLightComboAbility.h)
+- 维护 `Segment 0 ~ 3` 四段动作，默认关闭第四段循环（`bLoopLightCombo = false`）以保护重击终结窗。
+- 起手与换段调用 `AlignAvatarFacingForAttack()` 对齐锁定目标或移动方向；段间不预停旧 Montage，交由 `DefaultSlot` 按 `BlendIn` 原生等权交叉淡化；`HandleLightComboInput()` 返回布尔值防止未开窗时吞键。
+- 连段窗口与 `MoveCancel` 经 `CombatWindowComponent` 与 `ActionRequestComponent` 的 `AllowLatch`/`AllowEmit` 双门控衔接，收招 `MoveCancel` 开放轻重击重开。
 
-### `UAN_CombatTrace`
+### 2. 独立重击与 `L2` 战技架势（`UEscapePowerAttackAbility` / `UEscapeStanceAbility`）
+- `R2` 独立触发 `UEscapePowerAttackAbility`（`BP_GA_PowerAttack_Yuno` 已关闭旧长按与 `bRequirePowerAttackReadyTag=False`），活跃期保留 `BlockAbilitiesWithTag` 防止被轻击抢占。
+- 按住 `L2` 激活 `UEscapeStanceAbility`（授予 `Action.State.Stance`、移动减速 `0.65x`），期间按 `R1`/`R2` 派生强化战技（强化重击默认伤害倍率 `+0.35`、削韧 `+15`）。
 
-文件：[AN_CombatTrace.h](../../../Source/EscapeGame/Combat/Animation/AN_CombatTrace.h)
+### 3. 闪避、独立翻滚与空中跳劈（`UEscapeDodgeAbility` / `UEscapeRollAbility` / `UEscapeAirAttackAbility`）
+- 单按 `IA_Dodge`（`LeftAlt`）即零延迟闪避；支持双击升格翻滚与第 34 帧后接跑（`QueueDodgeRunHandoff`）；`IA_Roll` 也可直接触发独立八向翻滚。
+- 闪避/翻滚耗耐走独立 `ASC::ConsumeStamina()`（`UEscapeStaminaCostEffect`），不受无敌帧拦截；`DodgeIFrame` 窗口跨蒙太奇升格翻滚时，`CombatWindowComponent` 重发开启通知并在切入翻滚时显式关闭旧实例窗口，确保重叠无敌帧不丢失。
+- 空中按 `R1` 触发 `UEscapeAirAttackAbility` 三段跳劈，已补齐 `MoveCancel` 窗口。
 
-它是一次性 `AnimNotify`，到达判定帧时：
-
-```text
-Notify
-  ↓
-找到 Mesh Owner 的 ASC
-  ↓
-ASC->NotifyAttackTrace(DamageSourceBone)
-  ↓
-ASC 广播 OnCombatTraceRequested
-  ↓
-当前激活的 Ability 处理 Trace
-```
-
-它不做 Sweep、不判断目标、不应用伤害。
-
-### `UAN_ExecutionHit`
-
-文件：[AN_ExecutionHit.h](../../../Source/EscapeGame/Combat/Animation/AN_ExecutionHit.h)
-
-它和 `UAN_CombatTrace` 类似，但只转发处决伤害帧：
-
-```text
-ExecutionHit Notify
-  ↓
-ASC->NotifyExecutionHit
-  ↓
-当前 ExecutionAbility::HandleExecutionHit
-```
-
-真正的单次结算由 Execution Ability 校验来源 Montage 和目标状态后完成。
-
-## 四、轻攻击连招
-
-文件：[EscapeLightComboAbility.h](../../../Source/EscapeGame/Combat/GAS/Abilities/EscapeLightComboAbility.h)、`EscapeLightComboAbility.cpp`
-
-轻攻击 Ability 一次激活后，自己维护四段动作：
-
-```text
-Segment 0 → Segment 1 → Segment 2 → Segment 3
-```
-
-每段会：
-
-1. 从 `CharacterAnimData` 按动作 Tag 查找 Montage 和数值。
-2. 创建 `UAbilityTask_PlayMontageAndWait`。
-3. 监听 Combo Window、AttackTrace 和 HitResolved 委托。
-4. 在 Trace 回调中筛选目标、做单动作去重、应用统一 Effect。
-5. Montage 完成后，根据窗口内缓存的输入决定是否进入下一段。
-
-第四段命中后，ASC 会授予 `Combat.PowerAttackReady`，并启动自动过期计时器。
-
-这里的关键思想是：
-
-```text
-连招状态属于 LightComboAbility 实例
-动画时机来自 Notify
-属性修改仍然统一走 ASC/GameplayEffect
-```
-
-## 五、闪避
-
-文件：[EscapeDodgeAbility.h](../../../Source/EscapeGame/Combat/GAS/Abilities/EscapeDodgeAbility.h)
-
-闪避的关键门禁在 `CanActivateAbility` 和 `ActivateAbility` 两处都检查：
-
-- 基础 GAS 条件是否允许。
-- 当前是否在 `Window.Combat.DodgeCancel`。
-- 是否死亡、眩晕或可处决。
-- `StaminaCost` 不能为负数，当前 Stamina 必须足够。
-- Montage 和 AnimInstance 必须有效。
-
-成功激活后：
-
-```text
-支付 Stamina
-  ↓
-应用闪避位移
-  ↓
-播放 DodgeMontage
-  ↓
-动画中的 DodgeIFrame 窗口添加 Invincible Tag
-  ↓
-窗口结束移除 Invincible Tag
-```
-
-注意：闪避无敌不是 Ability 一开始就拥有，而是由动画的 `DodgeIFrame` 窗口控制。
-
-## 六、PowerAttack
-
-PowerAttack 需要同时经过：
-
-- `Combat.PowerAttackReady` 资格。
-- 目标存在并实现战斗受击接口。
-- 目标 ASC 有效。
-- 目标没有 Dead Tag，Health 大于 0。
-- 目标满足距离和前方角度。
-
-Ready 不应该在 `CanActivateAbility` 阶段被消费。当前代码在真正激活、Montage 加载成功且目标再次校验后，才调用：
-
-```cpp
-ASC->ClearPowerAttackReady();
-```
-
-Trace 结算前还会再次检查目标，防止“锁定组件尚未清理，但目标已经死亡”的时间差。
-
-## 七、BossAttack
-
-BossAttack 与玩家 Ability 使用相同的 Montage/Window/Trace 管线，但目标来自行为树黑板：
-
-```text
-Blackboard.TargetActor
-  ↓
-BossAttackAbility
-  ↓
-AttackTrace 窗口内收到 Trace Notify
-  ↓
-先尝试目标 Parry
-  ↓失败
-按 TraceDistance、TraceRadius、MaxTargetAngle 做几何判断
-  ↓
-应用统一 Combat Effect
-```
-
-BossAttack 不决定连击、重击、突进的权重。它只执行被行为树选中的具体攻击动作。
-
-## 八、Ability 结束为什么重要
-
-Ability 结束时必须清理：
-
-- ASC 委托。
-- 窗口状态和 Loose Tag。
-- 活动 Ability 引用。
-- Montage Task。
-- 输入缓存或动作去重集合。
-
-否则下一次激活可能出现“旧 Ability 还在接收新 Notify”的幽灵问题。
+### 4. 消耗品与增益道具（`UEscapeDrinkPotionAbility` / `UEscapeBuffAbility`）
+- 两者共享 `UInventoryComponent` 的统一 `FGuid` 异步预留事务：`UEscapeBuffAbility` 重写 `CanActivateAbility` 校验 `ASC->HasPendingBuffAction()`，避免空载荷误打断当前动作；在 `AN_UsePotion` / `AN_ApplyBuff` 提交帧才扣除实物库存并执行 `UItemDefinition::ApplyCommittedEffect`；帧前被打断由 `CancelConsumableUse` 无损回滚预留。
 
 ## 这一章读完后应该能回答
 
-1. 为什么攻击伤害不能写在 `UAN_CombatTrace::Notify` 里？
-2. Combo Window 和 AttackTrace Window 的区别是什么？
-3. 为什么 PowerAttack 要在多个阶段重复检查目标？
-4. 闪避无敌来自 Ability 还是动画窗口？
-5. BossAttack 和行为树的职责边界在哪里？
+1. 为什么 `UEscapeGameplayAbility::EndAbility` 要设为 `override final` 并引入 `ScopeLockCount` 与 `OnEscapeAbilityEnd/PostEnd`？
+2. 为什么 4 项被动反应能力必须直接继承 `UGameplayAbility` 而不是 `UEscapeGameplayAbility`？
+3. 攻击身份与武器轨迹历史为什么绝对不能存在 `UANS_MeleeWeaponDetection` 里？
+4. 为什么连段窗口 `ANS_ComboWindow` 采用 Queued 通知而不是和检测窗口共用 Branching Point？
+5. Dodge 升格为 Roll 时，重叠的 `DodgeIFrame` 是怎么保证不丢失无敌的？

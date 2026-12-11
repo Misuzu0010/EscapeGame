@@ -10,7 +10,22 @@
 
 ## 总览
 
-本次审查发现当前仍需处理的问题数：**10 个**
+> **2026-12-11 现行状态回溯（保留下方 2026-06-06 历史审查原文作追溯）**：经对照 2026-11-13 ~ 2026-12-11 现行 C++ 源码与 `-NullRHI` `109/109` 自动化测试复核，本清单当年列出的 **10 项问题已全部解决或随旧组件物理退役删除**（当前活跃残留：`0`）：
+>
+> | 原编号 | 问题摘要 | 截至 2026-12-11 核对状态 |
+> | --- | --- | --- |
+> | #1 | 门已打开后仍可重复交互并继续消耗钥匙 | **已修复**（Wave 2：`UInteractComponent` 与 `AInteractDoor::Interact_Implementation` 均前置校验 `Execute_CanInteract` 与 `GetUnreservedCountOfItem`；新增 `ABossArenaGate` 进一步防软锁） |
+> | #2 | `UEscapeCombatComponent` 未在 `EndPlay` 清理委托与 Timer | **已随组件退役删除**（`2026-12-08` 物理删除 `EscapeCombatComponent.{h,cpp}`，窗口/生命周期改由 `UCombatWindowComponent` 与 `UEscapeGameplayAbility` 托管） |
+> | #3 | `UEscapeCombatComponent` 重击释放在验证失败前改 Tag | **已随组件退役删除**（`2026-12-08` 删除旧组件，重击改由独立 `UEscapePowerAttackAbility` + `CombatActionArbiterComponent` 执行） |
+> | #4 | HUD 快捷栏初始化检查生命组件而非背包组件 | **已修复**（[GameHUDWidget.cpp](../../Source/EscapeGame/UI/GameHUDWidget.cpp) `InitializeGASWidget` 现严格检查 `if (HotbarWidget && NewInventoryComp)`） |
+> | #5 | `USprintComponent` 速度 Buff 参数未校验 | **已修复**（[SprintComponent.cpp](../../Source/EscapeGame/Character/Components/SprintComponent.cpp) `SetSpeedBuffMultiplier`/`ApplyTimedSpeedBuff` 校验 `FMath::IsFinite && > 0.f`，`EndPlay` 对称清理全部定时器） |
+> | #6 | `UStateMachineComponent::ApplyStun` 时长无效可能永久眩晕 | **已修复并随旧组件退役**（`2026-12-08` 删除 `StateMachineComponent.{h,cpp}`；现行 `ASC::ApplyStunReaction` 与 `UEscapeStunAbility` 严格拒绝非有限或 `<= 0` 时长，已纳入自动化测试） |
+> | #7 | 动画线程安全更新访问 `GetWorld()` 且存在除零风险 | **已修复**（[CharacterAnimInstance.cpp](../../Source/EscapeGame/Character/Animation/CharacterAnimInstance.cpp) 在 GameThread 缓存 `CachedWorldTimeSeconds`，并增加 `BounceSpeedSpan`/`AuthoredRunSpeed > KINDA_SMALL_NUMBER` 除零保护） |
+> | #8 | 最大耐力降低后 `CurrentStamina` 未同步 Clamp | **已修复（迁入 GAS）**（`2026-11-13` 移除 `SprintComponent` 耐力存储，现由 `UEscapeAttributeSet` 在 `Pre/PostAttributeChange` 统一钳制当前值不超过最大值） |
+> | #9 | 武器导入失败留下部分半成品资产 | **已修复**（Wave 1 迁入 `Source/EscapeGameEditor/Private/WeaponImportToolLibrary.cpp` 并补齐 `CreatedAssets` 事务追踪与失败 `Rollback()`） |
+> | #10 | 攻击输入路径同步加载 Montage 可能卡顿 | **已随组件退役并替换**（旧 `EscapeCombatComponent` 已删除；现行 `UEscapeGameplayAbility::OnGiveAbility` 通过 `FStreamableManager` 异步预加载软引用 Montage，`ResolvePreloadedMontage` 优先零卡顿命中缓存） |
+
+本次审查发现当前仍需处理的问题数（2026-06-06 历史快照）：**10 个**
 
 严重性统计：
 
@@ -43,7 +58,7 @@
 | 文件 | `Source/EscapeGame/InterectComponent.cpp:107`，`Source/EscapeGame/WorldInteractObject/InteractDoor.cpp:41` |
 | 严重性 | 严重 |
 | 类型 | 逻辑错误 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复（2026-12-11 复核）** |
 
 代码片段：
 
@@ -93,7 +108,7 @@ if (bConsumeKey)
 | 文件 | `Source/EscapeGame/EscapeCombatComponent.cpp:40`，`Source/EscapeGame/EscapeCombatComponent.cpp:437` |
 | 严重性 | 警告 |
 | 类型 | 生命周期 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已随组件退役删除（2026-12-08）** |
 
 代码片段：
 
@@ -130,7 +145,7 @@ GetWorld()->GetTimerManager().SetTimer(
 | 文件 | `Source/EscapeGame/EscapeCombatComponent.cpp:184` |
 | 严重性 | 警告 |
 | 类型 | 逻辑错误 / 生命周期 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已随组件退役删除（2026-12-08）** |
 
 代码片段：
 
@@ -163,7 +178,7 @@ if (!OwnerChar || !CharacterAnimData || !RuntimeState.CurrentActionTag.IsValid()
 | 文件 | `Source/EscapeGame/GameHUDWidget.cpp:53` |
 | 严重性 | 警告 |
 | 类型 | 逻辑错误 / UI |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复（2026-12-11 复核）** |
 
 代码片段：
 
@@ -195,7 +210,7 @@ if (HotbarWidget && AttributeCompRef.IsValid())
 | 文件 | `Source/EscapeGame/SprintComponent.cpp:48` |
 | 严重性 | 警告 |
 | 类型 | 逻辑错误 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复（2026-12-11 复核）** |
 
 代码片段：
 
@@ -232,7 +247,7 @@ void USprintComponent::StartSpeedBuff(float Duration, float Multiplier)
 | 文件 | `Source/EscapeGame/statemachine/StateMachineComponent.cpp:83` |
 | 严重性 | 警告 |
 | 类型 | 逻辑错误 / 生命周期 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复并随组件退役（2026-12-08）** |
 
 代码片段：
 
@@ -274,7 +289,7 @@ void UStateMachineComponent::ApplyStun(float Duration)
 | 文件 | `Source/EscapeGame/CharacterAnimInstance.cpp:78`，`Source/EscapeGame/CharacterAnimInstance.cpp:101` |
 | 严重性 | 警告 |
 | 类型 | 生命周期 / 逻辑错误 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复（2026-12-11 复核）** |
 
 代码片段：
 
@@ -307,7 +322,7 @@ LocomotionPlayRate = FMath::Clamp(GroundSpeed / AuthoredRunSpeed, 0.5f, 2.0f);
 | 文件 | `Source/EscapeGame/SprintComponent.cpp:208` |
 | 严重性 | 警告 |
 | 类型 | 逻辑错误 / UI |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复，耐力已迁入 GAS AttributeSet（2026-11-13）** |
 
 代码片段：
 
@@ -344,7 +359,7 @@ void USprintComponent::ApplyMaxChange(float Delta)
 | 文件 | `Source/EscapeGame/WeaponImportToolLibrary.cpp:431` |
 | 严重性 | 警告 |
 | 类型 | Editor 工具 / 资产维护 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已修复，已迁入 EscapeGameEditor 并实现 Rollback（Wave 1）** |
 
 代码片段：
 
@@ -387,7 +402,7 @@ if (!DiffuseTexture)
 | 文件 | `Source/EscapeGame/EscapeCombatComponent.cpp:120` |
 | 严重性 | 建议 |
 | 类型 | 性能 |
-| 当前状态 | 未修复 |
+| 当前状态 | 未修复（2026-06-06 快照） → **已随组件退役，现由 `UEscapeGameplayAbility::OnGiveAbility` 异步预加载替代** |
 
 代码片段：
 
