@@ -1,219 +1,96 @@
 # 02 属性、GameplayEffect 与 Execution
 
-这一章是 GAS 数值链的核心。建议边读边问自己：**这次伤害从哪里来，最后是谁把 Health 减掉？**
+这一章是 GAS 数值链的核心。阅读时请紧扣三个问题：**10 维属性由谁守卫不变量？一次命中怎样套用攻防暴击与独立架势公式？9 个 GameplayEffect 各自解决什么问题？**
 
-## 一、项目当前的六个属性
+## 一、项目当前的 10 维战斗属性
 
 文件：[EscapeAttributeSet.h](../../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.h)、[EscapeAttributeSet.cpp](../../../Source/EscapeGame/Combat/GAS/EscapeAttributeSet.cpp)
 
-`UEscapeAttributeSet` 目前定义三组“当前值 + 最大值”：
+`UEscapeAttributeSet` 是玩家、普通敌人与 Boss 共用的唯一数值账本（蓝图类默认值 `Combat | GAS → 战斗属性集` 直接配置，无需旧 `AttributeComponent`）：
 
-| 当前属性 | 最大属性 | 初始值 | 用途 |
-| --- | --- | ---: | --- |
-| `Health` | `MaxHealth` | 100 | 生命值，归零触发死亡请求 |
-| `Stamina` | `MaxStamina` | 100 | 闪避、弹反等动作的资源 |
-| `Posture` | `MaxPosture` | 100 | 架势，归零后产生 `Executable` |
+| 属性 | 类型 / 约束 | 用途 |
+| --- | --- | --- |
+| `Health` / `MaxHealth` | `>= 0`，`Health <= MaxHealth` | 生命值与上限；负向 Effect 归零触发单次 `OnDeathRequested` |
+| `Stamina` / `MaxStamina` | `>= 0`，`Stamina <= MaxStamina` | 闪避、翻滚、弹反、交战冲刺消耗；脱战冲刺免耗耐 |
+| `Posture` / `MaxPosture` | `>= 0`，`Posture <= MaxPosture` | 架势与上限；归零派生 `State.Status.Executable` 并触发 `KnockDown` |
+| `AttackPower` | `>= 0` | 基础攻击力；动作只配倍率，装备与 Buff 经 GAS 聚合修正 |
+| `Defense` | `>= 0` | 普通生命伤害的固定减伤值（不影响架势伤害与处决） |
+| `CriticalChance` | `0 ~ 100`（%） | 普通生命伤害暴击概率 |
+| `CriticalDamage` | `>= 100`（%） | 暴击总伤害倍率百分比（如 `150` 表示 `1.5x`） |
 
-它们不是普通的 `float`，而是 `FGameplayAttributeData`。宏 `ESCAPE_ATTRIBUTE_ACCESSORS` 为每个属性生成 GAS 需要的访问器，例如：
+宏 `ESCAPE_ATTRIBUTE_ACCESSORS` 为每项属性生成 `Get*Attribute()`、`Get*()`、`Set*()`、`Init*()` 访问器。另对外暴露 `OnHealthChanged`、`OnStaminaChanged`、`OnPostureChanged`、`OnDeathRequested` 四个动态多播委托。
 
-```cpp
-UEscapeAttributeSet::GetHealthAttribute()
-GetHealth()
-SetHealth(...)
-InitHealth(...)
-```
+## 二、四道回调的分工边界
 
-## 二、属性修改会经过哪些回调
-
-当前代码可以按两道门理解：
+当前代码把“写入前钳制”、“统一状态不变量”与“瞬时负向 Effect 事件”严格拆开，避免重复广播或漏同步：
 
 ```text
-GameplayEffect 试图修改属性
+GameplayEffect / SetNumericAttributeBase 修改属性
         ↓
-PreAttributeChange
+PreAttributeChange / PreAttributeBaseChange
+  └─ 统一调用 ClampAttributeValue()：有限值检查、非负、Current <= Max、双暴边界
         ↓
-属性真正写入
+属性写入完成
         ↓
+PostAttributeChange（单一状态不变量中心）
+  ├─ MaxHealth / MaxStamina / MaxPosture 收缩时同步钳制当前值（抬升上限不白嫖回血）
+  ├─ 广播 OnHealthChanged / OnStaminaChanged / OnPostureChanged（覆盖 GE、装备、F6 调优台与复活）
+  ├─ 复活路径将 Health 恢复至 > 0 时复位 bDeathRequestedBroadcast
+  └─ 按 Posture <= 0 && MaxPosture > 0 同步增删 State.Status.Executable，并更新 bPostureDepleted
+        ↓（仅瞬时 GE 执行路径）
 PostGameplayEffectExecute
+  ├─ Health 因负向 Effect 归零且 !bDeathRequestedBroadcast → 置锁并广播一次 OnDeathRequested
+  └─ Posture 受到负向修改且尚未处于 bPostureDepleted 耗尽态 → 通知 PostureRecoveryComp 刷新延迟
 ```
 
-### `PreAttributeChange`
+> **为什么需要 `bPostureDepleted` 守卫（2026-12-08 根治）**：若目标架势已经为 `0` 且玩家继续连击，旧代码每次受击都会重置 `2.0s` 恢复延迟，导致敌人永远停在 `State.Status.Executable` 呆坐不还手。引入 `bPostureDepleted` 后，0 架势下持续受击不再无限刷新计时器；同时倒地起身时也会主动回满架势解除该锁。
 
-这里先保证六个基础属性不小于 0：
-
-```cpp
-NewValue = FMath::Max(0.f, NewValue);
-```
-
-它适合做“写入前的基础约束”，不适合放死亡事件或复杂状态转换。
-
-### `PostGameplayEffectExecute`
-
-这里负责当前项目真正的状态收尾：
-
-- 把当前值 Clamp 到 `0 ~ MaxValue`。
-- Health 变化时广播 `OnHealthChanged`。
-- Health 因负向 Effect 归零时只广播一次 `OnDeathRequested`。
-- Posture 归零/恢复时更新 `State.Status.Executable`。
-- Posture 受到负向修改时通知恢复组件刷新延迟。
-- Stamina 变化时广播 `OnStaminaChanged`。
-
-因此，Ability 只要正确应用 Effect，就会自动进入这些状态处理。
-
-## 三、统一战斗 Effect 的设计
+## 三、三类战斗结算公式与 `UEscapeCombatExecutionCalculation`
 
 文件：[EscapeGameplayEffectTypes.h](../../../Source/EscapeGame/Combat/GAS/EscapeGameplayEffectTypes.h)、[EscapeGameplayEffectTypes.cpp](../../../Source/EscapeGame/Combat/GAS/EscapeGameplayEffectTypes.cpp)
 
-项目使用一个统一的瞬时 Effect：
+1. **普通生命伤害**（入口 `ASC::ApplyAttackEffectToTarget`）：
+   - 攻击者 ASC 创建 `UEscapeCombatInstantEffect` Spec，传入动作倍率 `Data.SetByCaller.DamageMultiplier`（不再接受固定普通伤害覆盖值）。
+   - 执行器通过 GAS 属性捕获读取攻击者 `AttackPower`、`CriticalChance`、`CriticalDamage`（天然包含装备与 Buff 聚合修正）及目标 `Defense`：
+     ```text
+     基础伤害 = max(攻击者 AttackPower × 动作 DamageMultiplier − 目标 Defense, 0)
+     若命中暴击（CriticalChance%）→ 最终伤害 = 基础伤害 × (CriticalDamage / 100)
+     ```
+2. **架势伤害**（同次攻击可并行提交）：
+   - 通过 `Data.SetByCaller.PostureDamage` 独立扣减目标 `Posture`，**不套用攻防与暴击公式**；即便生命伤害被防御减为 0，仍可削减架势。
+3. **处决伤害**（专用入口 `ASC::ApplyExecutionDamageToTarget`）：
+   - 通过 `Data.SetByCaller.ExecutionDamage` 直接输出生命扣减，不走普通攻防暴击公式（普通目标默认 `10000`，Boss 为目标 `MaxHealth × 15%`）。
 
-```text
-UEscapeCombatInstantEffect
-  └─ UEscapeCombatExecutionCalculation
-```
+**统一无敌门禁**：`UEscapeCombatExecutionCalculation` 在输出任何数值前检查目标是否带有 `State.Status.Invincible`；一旦命中无敌，本次生命/架势/耐力输出全部跳过。因此自身动作耗耐不能走这个执行器（见下节 `UEscapeStaminaCostEffect`）。
 
-它通过三个 SetByCaller 标签接收数值：
+## 四、项目全部 9 个 GameplayEffect 一览
 
-| SetByCaller 标签 | 含义 | 输出属性 |
+| GameplayEffect 类 | DurationPolicy | 核心职责与设计要点 |
 | --- | --- | --- |
-| `Data.SetByCaller.Damage` | 生命伤害 | `Health` 负向修改 |
-| `Data.SetByCaller.PostureDamage` | 架势伤害 | `Posture` 负向修改 |
-| `Data.SetByCaller.StaminaCost` | 耐力消耗 | `Stamina` 负向修改 |
+| `UEscapeCombatInstantEffect` | `Instant` | 挂载 `UEscapeCombatExecutionCalculation`，承担攻击扣血、削韧与处决结算 |
+| `UEscapePostureRecoveryEffect` | `Instant` | 通过 `Data.SetByCaller.PostureRecovery` 正向恢复架势，走 AttributeSet 回调自动移除 `Executable` |
+| `UEscapeHealthRecoveryEffect` | `Instant` | 药水与任务生命同步恢复统一入口，自动钳制至 `MaxHealth` 并刷新 HUD |
+| `UEscapeStaminaCostEffect` | `Instant` | `ASC::ConsumeStamina()` 专用自身耗耐，**不经过攻击执行器，因此不受 `State.Status.Invincible` 拦截**（解决闪避/弹反无敌帧内无法扣耐的边界问题） |
+| `UEscapeEquipmentBonusEffect` | `Infinite` | 11 槽装备常驻 7 维属性 Additive 加成（`Data.SetByCaller.Equipment.*`），每槽独立持有 `FActiveGameplayEffectHandle` 幂等穿脱 |
+| `UEscapeStunEffect` | `HasDuration` | 通过 `Data.SetByCaller.StunDuration` 控制时长并**唯一授予 `State.Debuff.Stun`**（直接驱动 `CharacterAnimInstance::bIsStunned`） |
+| `UEscapeDeadEffect` | `Infinite` | **唯一授予 `Action.State.Dead`**，持续至复活调用 `ResetPassiveReactionsForRespawn` 移除句柄 |
+| `UEscapeEnemyStatScaleEffect` | `Infinite` | 自由区刷怪器按 `HealthScaleMultiplier` / `AttackPowerScaleMultiplier` 单次缩放精英敌人属性 |
+| `UEscapeQuestAttributeRewardEffect` | `Infinite` | 任务永久最大生命奖励（Additive 叠加，与装备槽位句柄完全隔离，换装重算绝不丢失） |
 
-缺失的 SetByCaller 数值按 0 处理，所以同一个 Effect 可以只改其中一项，也可以同时改三项。
+> **UE 5.7 工程避坑（2026-12-08 实测）**：在 C++ `UGameplayEffect` 构造函数（CDO 初始化期）中**禁止**调用 `AddComponent<UTargetTagsGameplayEffectComponent>()`（内部空名 `NewObject` 会触发致命断言），必须改用 `CreateDefaultSubobject<UTargetTagsGameplayEffectComponent>(...)` 配合 `SetAndApplyTargetTagChanges(...)` 并加入 `GEComponents`。
 
-## 四、ExecutionParameters 和 ExecutionOutput
+## 五、架势恢复组件与阈值滞回
 
-Execution 的函数签名是：
+文件：[CombatPostureRecoveryComponent.h](../../../Source/EscapeGame/Combat/GAS/CombatPostureRecoveryComponent.h)
 
-```cpp
-void Execute_Implementation(
-	const FGameplayEffectCustomExecutionParameters& ExecutionParams,
-	FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const;
-```
-
-可以把它理解成：
-
-```text
-ExecutionParams —— GAS 给你的输入工具箱
-OutExecutionOutput —— 你交还给 GAS 的属性修改结果
-```
-
-### `FGameplayEffectCustomExecutionParameters`
-
-它主要用来读取：
-
-- 当前 `FGameplayEffectSpec`。
-- SetByCaller 数值。
-- EffectContext、Instigator 和 EffectCauser。
-- 目标 ASC、来源 ASC。
-- 预先声明并捕获的属性。
-- 本次执行携带的 GameplayTag。
-
-当前项目的代码就是：
-
-```cpp
-const FGameplayEffectSpec& Spec = ExecutionParams.GetOwningSpec();
-const UAbilitySystemComponent* TargetASC =
-	ExecutionParams.GetTargetAbilitySystemComponent();
-```
-
-然后从 `Spec` 读取 `Damage`、`PostureDamage` 和 `StaminaCost`。
-
-### `FGameplayEffectCustomExecutionOutput`
-
-它负责告诉 GAS“这次要怎样改目标属性”：
-
-```cpp
-OutExecutionOutput.AddOutputModifier(
-	FGameplayModifierEvaluatedData(
-		UEscapeAttributeSet::GetHealthAttribute(),
-		EGameplayModOp::Additive,
-		-Damage));
-```
-
-这不是直接改 C++ 成员变量，而是把修改结果交还给 GAS，再由 AttributeSet 完成最终写入和回调。
-
-## 五、当前战斗 Effect 的完整流程
-
-入口是 [EscapeAbilitySystemComponent.cpp](../../../Source/EscapeGame/Combat/GAS/EscapeAbilitySystemComponent.cpp) 的 `ApplyCombatEffectToTarget`：
-
-```text
-Ability 请求 Damage / PostureDamage / StaminaCost
-        ↓
-ASC 把负数 Clamp 为 0
-        ↓
-创建 EffectContext，写入 Instigator / EffectCauser
-        ↓
-创建 UEscapeCombatInstantEffect 的 Spec
-        ↓
-写入三个 SetByCaller 数值
-        ↓
-TargetASC->ApplyGameplayEffectSpecToSelf
-        ↓
-ExecutionCalculation 读取 Spec
-        ↓
-检查目标是否有 State.Status.Invincible
-        ↓
-AddOutputModifier 输出 Health/Posture/Stamina 修改
-        ↓
-AttributeSet 回调完成 Clamp 和状态转换
-```
-
-有一个容易误判的地方：瞬时 Effect 不会像持续 Effect 那样留下可长期查询的 Active Effect。当前代码用 `WasSuccessfullyApplied()` 判断执行是否成功，而不是拿持久句柄的 `IsValid()` 当成功标准。
-
-## 六、无敌门禁在哪里生效
-
-`UEscapeCombatExecutionCalculation` 在输出任何数值之前检查：
-
-```cpp
-TargetASC->HasMatchingGameplayTag(
-	EscapeGameplayTags::State_Status_Invincible)
-```
-
-只要目标有无敌 Tag，Health、Posture、Stamina 三种输出都会被跳过。
-
-所以在当前架构里，“无敌时不掉血”不是每个 Ability 自己重复实现的，而是统一 Effect 的共同门禁。
-
-## 七、为什么架势恢复使用另一个 Effect
-
-负向战斗数值使用 `UEscapeCombatInstantEffect`，但架势正向恢复使用 `UEscapePostureRecoveryEffect`。
-
-原因不是架势属于另一套战斗系统，而是当前 UE/GAS 回调链的工程要求：恢复也要经过 AttributeSet 的 Effect 回调，才能同步移除 `State.Status.Executable`。
-
-恢复流程是：
-
-```text
-UCombatPostureRecoveryComponent 定时器
-  ↓
-ASC->ApplyPostureRecoveryEffect
-  ↓
-Data.SetByCaller.PostureRecovery
-  ↓
-Posture 正向修改
-  ↓
-AttributeSet 发现 Posture > 0
-  ↓
-移除 Executable Tag
-```
-
-组件只负责“什么时候恢复、恢复多少”，Posture 数值和 Executable 规则仍在 AttributeSet。
-
-## 八、当前代码没有做什么
-
-当前 ExecutionCalculation 没有实现：
-
-- 暴击。
-- 护甲减伤。
-- 元素抗性。
-- 伤害类型分支。
-- 复杂攻击力/防御力捕获。
-
-这些都可以以后放进 Execution，但那会是新的核心战斗规则，不能因为有 API 就默认加入。
+`UCombatPostureRecoveryComponent` 现在同时承担两项职责：
+1. **带命名暂停锁的延迟恢复**：通过 `AddRecoveryPauseReason(FName)` / `RemoveRecoveryPauseReason(FName)` 隔离 `"KnockDown"` 与 `"Execution"` 等多来源暂停原因，杜绝两个流程互相提前解封；恢复时经 `ASC->ApplyPostureRecoveryEffect` 写回 GAS。
+2. **破势与倒地重臂滞回**（原位于已退役的 `StateMachineComponent`）：维护 `bHitBreakTriggered` 与 `bKnockDownArmed`，通过 `EnsurePostureThresholdDelegateBound(Profile, InitialPostureOverride)` 支持受击前基线初始化（防止首次受击惰性绑定漏判）；仅当架势恢复至严格高于阈值（`>`）时重臂下一轮破势/倒地资格。
 
 ## 这一章读完后应该能回答
 
-1. 为什么 Ability 不能直接写 `Health`？
-2. `ExecutionParams` 和 `ExecutionOutput` 哪个负责读，哪个负责写？
-3. `SetByCaller` 解决了什么问题？
-4. 死亡事件为什么放在 AttributeSet，而不是每个 Ability？
-5. 为什么架势恢复需要单独的 GameplayEffect？
+1. `PostAttributeChange` 与 `PostGameplayEffectExecute` 在当前项目里为什么这样分工？
+2. 为什么自身耐力消耗要单独建一个 `UEscapeStaminaCostEffect`，而不能复用 `UEscapeCombatInstantEffect`？
+3. 装备加成与任务永久生命加成分别用什么 GE，为什么不会在换装时互相覆盖？
+4. `bPostureDepleted` 解决了什么实战死锁？
+5. 在 UE 5.7 的 C++ `UGameplayEffect` 构造函数里添加 `UTargetTagsGameplayEffectComponent` 要注意什么？

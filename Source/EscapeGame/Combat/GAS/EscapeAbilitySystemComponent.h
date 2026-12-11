@@ -3,11 +3,14 @@
 #include "CoreMinimal.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayTagContainer.h"
+#include "Combat/CombatReactionTypes.h"
 #include "Combat/EscapeCombatType.h"
 #include "EscapeAbilitySystemComponent.generated.h"
 
+class AController;
 class USkeletalMeshComponent;
 class UAnimSequenceBase;
+class UCombatReactionProfileDataAsset;
 class UInventoryComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapeCombatWindowChanged, FGameplayTag, WindowTag);
@@ -218,6 +221,70 @@ public:
 	/** 仅由拥有该预留的 Ability 清除喝药动作上下文。 */
 	void FinishPotionAction(class UEscapeDrinkPotionAbility* Ability, const FGuid& ReservationId);
 
+	/** 绑定/替换该角色使用的受击与控制反应数据资产（玩家、敌人与 Boss 共用同一套 GAS 被动能力）。 */
+	void SetReactionProfile(UCombatReactionProfileDataAsset* InProfile) { ReactionProfile = InProfile; }
+	/** 读取当前绑定的受击与控制反应数据资产。 */
+	UCombatReactionProfileDataAsset* GetReactionProfile() const { return ReactionProfile.Get(); }
+
+	// ==========================================
+	// 被动受击 / 破势 / 眩晕 / 倒地 / 死亡 GAS 统一运行时
+	// ==========================================
+
+	/** 兼容旧监听者的受击结算通知。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击反应请求事件"))
+	FOnDamageReactionRequested OnDamageReactionRequested;
+
+	/** 受击结算后的统一状态/动画选择结果（供调试 HUD 与外围反馈监听）。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击反应选择完成事件"))
+	FOnDamageReactionSelected OnDamageReactionSelected;
+
+	/** 幂等授予 4 个内置 C++ 被动反应能力（HitReact / Stun / KnockDown / Death）并绑定延迟死亡锁监听。 */
+	void EnsurePassiveReactionAbilitiesGranted();
+
+	/** 统一受击反应路由器：评估单调优先级与架势滞回，经 GAS GameplayEvent 激活对应被动反应 Ability。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Hit Reaction")
+	void DispatchDamageReaction(const FCombatDamageContext& DamageContext, const FCombatDamageResult& DamageResult);
+
+	/** 申请独立眩晕（仅当 Duration 为有限正数时生效，唯一授予 State.Debuff.Stun）。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Hit Reaction")
+	bool ApplyStunReaction(float Duration, bool bNotifyArbiter = true);
+
+	/** 申请死亡结算；若持有 State.Lock.DeathDeferred 则自动挂起，待解锁瞬间立刻触发 UEscapeDeathAbility。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|Hit Reaction")
+	void RequestDeathReaction(bool bNotifyArbiter = true);
+
+	/** 供 Arbiter 在直接进入被动态（如脚本或单元测试入口）时激活对应 GAS 被动能力（不回环调用 Arbiter）。 */
+	bool TriggerPassiveReactionAbilityFromArbiter(EDamageReactionType ReactionType, float OptionalStunDuration = 1.0f);
+
+	/** 取消当前受击硬直能力（供闪避/翻滚从 HitReact 脱出时调用，自动清理标签/计时器/移动锁）。 */
+	void CancelPassiveHitReactAbility();
+
+	/** 取消当前所有非死亡被动反应能力（供处决受害者接管时清理 HitReact/Stun/KnockDown）。 */
+	void CancelPassiveReactionAbilities();
+
+	/** 复活/遭遇重置时移除 GE_Dead、取消全部被动反应、恢复 MOVE_Walking 并重臂架势阈值。 */
+	UFUNCTION(BlueprintCallable, Category = "Combat|State")
+	void ResetPassiveReactionsForRespawn();
+
+	/** 查询是否已完成真实死亡物理停机与输入锁定。 */
+	bool IsDeathApplied() const { return bDeathApplied; }
+	/** 由 UEscapeDeathAbility 内部写入死亡停机幂等标志。 */
+	void MarkDeathApplied(bool bApplied) { bDeathApplied = bApplied; }
+	/** 查询当前死亡周期是否已播放过死亡蒙太奇（防止重复受击重播）。 */
+	bool HasDeathMontagePlayed() const { return bDeathMontagePlayed; }
+	/** 标记当前死亡周期已播放死亡蒙太奇。 */
+	void MarkDeathMontagePlayed(bool bPlayed) { bDeathMontagePlayed = bPlayed; }
+	/** 查询并管理 Infinite UEscapeDeadEffect 句柄（保证 Action.State.Dead 唯一归属 GAS）。 */
+	bool HasActiveDeathEffect() const { return ActiveDeathEffectHandle.IsValid(); }
+	void SetActiveDeathEffectHandle(FActiveGameplayEffectHandle Handle) { ActiveDeathEffectHandle = Handle; }
+
+	/** 按来源名称引用计数锁定角色移动输入（0->1 加锁，不覆写对话/处决锁）。 */
+	void AcquireHardControlMoveLock(FName Reason);
+	/** 按来源名称释放角色移动输入锁（1->0 解锁，严格归还至加锁时的同一个 Controller）。 */
+	void ReleaseHardControlMoveLock(FName Reason);
+	/** 释放本 ASC 持有的全部硬控移动输入锁。 */
+	void ClearAllHardControlMoveLocks();
+
 private:
 	/** 统一创建瞬时 Effect；普通攻击只传倍率，处决单独传暂存的专用伤害。 */
 	bool SubmitCombatAttributeEffect(UAbilitySystemComponent* TargetASC, float DamageMultiplier,
@@ -274,4 +341,30 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<class UEscapeDrinkPotionAbility> ActivePotionAbility;
 	FGuid ActivePotionReservationId;
+
+	/** 监听 State.Lock.DeathDeferred 标签移除，解锁瞬间结算被延迟的死亡。 */
+	void HandleDeathDeferredTagChanged(const FGameplayTag Tag, int32 NewCount);
+
+	/** 当前角色绑定的被动受击/破势/倒地/死亡配置数据资产。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UCombatReactionProfileDataAsset> ReactionProfile;
+
+	/** 是否已授予 4 个内置被动反应能力。 */
+	bool bPassiveReactionAbilitiesGranted = false;
+	/** 是否已完成真实物理死亡停机与输入锁。 */
+	bool bDeathApplied = false;
+	/** 当前死亡周期是否已播放过死亡蒙太奇。 */
+	bool bDeathMontagePlayed = false;
+	/** 是否存在被 State.Lock.DeathDeferred 暂缓的死亡请求。 */
+	bool bDeathPending = false;
+	/** 死亡发生时目标是否正处于倒地上下文（用于同帧后续 RequestDamageReaction 选择倒地死亡蒙太奇）。 */
+	bool bPendingKnockDownDeathContext = false;
+	/** Infinite UEscapeDeadEffect 活跃句柄。 */
+	FActiveGameplayEffectHandle ActiveDeathEffectHandle;
+	/** 延迟死亡锁标签事件监听句柄。 */
+	FDelegateHandle DeathDeferredTagDelegateHandle;
+
+	/** 硬控移动输入锁原因集合与对应 Controller 弱引用。 */
+	TSet<FName> HardControlMoveLockReasons;
+	TWeakObjectPtr<AController> HardControlMoveLockController;
 };

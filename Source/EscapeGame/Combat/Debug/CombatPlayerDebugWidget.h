@@ -2,11 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionTypes.h"
 #include "CombatPlayerDebugWidget.generated.h"
 
 class APawn;
 class STextBlock;
+class UEscapeAbilitySystemComponent;
 
 /** 玩家战斗只读调试面板；原生创建布局，不需要额外制作 WBP。 */
 UCLASS()
@@ -33,8 +34,8 @@ private:
 
 	/** 只缓存当前控制的 Pawn，避免逐帧遍历场景。 */
 	TWeakObjectPtr<APawn> ObservedPawn;
-	/** 当前订阅的状态机；切换角色及销毁面板时解除委托。 */
-	TWeakObjectPtr<UStateMachineComponent> ObservedStateMachine;
+	/** 当前订阅的 GAS ASC；切换角色及销毁面板时解除受击反应委托。 */
+	TWeakObjectPtr<UEscapeAbilitySystemComponent> ObservedASC;
 	/** 原生 Slate 文本控件，随 Slate 资源一起释放。 */
 	TSharedPtr<STextBlock> DebugText;
 	/** 以 10 Hz 刷新数值的计时器，不启用逐帧 Widget Tick。 */

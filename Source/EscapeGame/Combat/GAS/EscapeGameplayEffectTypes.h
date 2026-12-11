@@ -87,3 +87,55 @@ class ESCAPEGAME_API UEscapeEquipmentBonusEffect : public UGameplayEffect
 public:
 	UEscapeEquipmentBonusEffect();
 };
+
+/**
+ * 独立眩晕 Duration GameplayEffect。
+ * 通过 Data.SetByCaller.StunDuration 控制时长并唯一授予 State.Debuff.Stun 标签（直接驱动 AnimBP::bIsStunned）。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeStunEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeStunEffect();
+};
+
+/**
+ * 死亡状态 Infinite GameplayEffect。
+ * 唯一授予 Action.State.Dead 标签，持续至 ResetPassiveReactionsForRespawn 移除句柄。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeDeadEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeDeadEffect();
+};
+
+/**
+ * 敌人动态数值倍率 Infinite GameplayEffect。
+ * 通过 SetByCaller 乘数分别缩放敌人 MaxHealth 与 AttackPower，单实例至多驻留一个有效句柄。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeEnemyStatScaleEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeEnemyStatScaleEffect();
+};
+
+/**
+ * 任务永久属性奖励 Infinite GameplayEffect。
+ * 以 Additive 方式叠加玩家 MaxHealth，与装备槽位修饰器相互独立，避免穿卸装备重算时丢失任务加成。
+ */
+UCLASS()
+class ESCAPEGAME_API UEscapeQuestAttributeRewardEffect : public UGameplayEffect
+{
+	GENERATED_BODY()
+
+public:
+	UEscapeQuestAttributeRewardEffect();
+};

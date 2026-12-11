@@ -21,11 +21,11 @@ if not ok:
 montage = unreal.load_asset('/Game/ThirdPerson/AnimationAsset/Montages/Knock_Down/AM_KnockDown')
 bp = unreal.load_asset('/Game/ThirdPerson/Blueprints/BP_Yuno')
 cdo = unreal.get_default_object(bp.generated_class())
-sm = cdo.get_editor_property('state_machine_comp')
-assigned = sm.get_editor_property('knock_down_montage')
+profile = cdo.get_editor_property('reaction_profile')
+assigned = profile.get_editor_property('knock_down_montage') if profile else None
 
 unreal.log(
     f'[AM_KnockDown] 构建并装配成功：'
     f'Montage={montage.get_path_name()}, Length={montage.get_play_length():.3f}s, '
-    f'BP_Yuno.StateMachineComp.KnockDownMontage={assigned.get_path_name() if assigned else None}'
+    f'BP_Yuno.ReactionProfile.KnockDownMontage={assigned.get_path_name() if assigned else None}'
 )

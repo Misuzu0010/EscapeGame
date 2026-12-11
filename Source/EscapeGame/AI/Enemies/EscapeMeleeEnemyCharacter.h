@@ -2,7 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "AI/AICharacter_1.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionTypes.h"
+#include "GameplayTagContainer.h"
 #include "Interfaces/EscapeCombatWeaponProvider.h"
 #include "EscapeMeleeEnemyCharacter.generated.h"
 
@@ -54,9 +55,9 @@ private:
 	/** 只取消本普通小怪的近战能力，并先作废全部武器检测身份。 */
 	void StopMeleeCombat();
 
-	/** 受击/硬控抢占时关闭攻击；不决定硬直时长和递减。 */
+	/** 受击/硬控抢占时关闭攻击并停止 AI 寻路；不决定硬直时长和递减。 */
 	UFUNCTION()
-	void HandleCombatStateChanged(ECharacterState NewState, ECharacterState OldState);
+	void HandlePassivePreempted(EDamageReactionType ReactionType, const FGameplayTag& IncomingAttackTag);
 
 	/** GAS 死亡事件接入小怪攻击清理；既有基类负责碰撞和销毁。 */
 	UFUNCTION()

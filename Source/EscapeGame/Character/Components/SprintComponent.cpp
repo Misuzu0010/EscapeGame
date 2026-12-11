@@ -4,7 +4,6 @@
 #include "Character/Components/SprintComponent.h"
 #include "GameFramework/Character.h" 
 #include "GameFramework/CharacterMovementComponent.h" 
-#include "Character/Components/StateMachineComponent.h" 
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include"TimerManager.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
@@ -174,7 +173,6 @@ void USprintComponent::BeginPlay()
 	if (OwnerCharacter) 
 	{
 		MovementComp = OwnerCharacter->GetCharacterMovement();
-		StateMachine = OwnerCharacter->FindComponentByClass<UStateMachineComponent>();
 		CombatArbiterComp = OwnerCharacter->FindComponentByClass<UCombatActionArbiterComponent>();
 		if (UCombatActionArbiterComponent* Arbiter = CombatArbiterComp.Get())
 		{
@@ -184,15 +182,9 @@ void USprintComponent::BeginPlay()
 		AbilitySystemComponent = OwnerCharacter->FindComponentByClass<UEscapeAbilitySystemComponent>();
 		// 默认子对象在构造时已存在，不依赖 ASC 与 Sprint 的 BeginPlay 顺序。
 		AbilityAttributeSet = Cast<UEscapeAttributeSet>(GetOwner()->GetDefaultSubobjectByName(TEXT("AbilityAttributeSet")));
-		// 🚨 硬核 Debug 拦截：如果组件挂载失败，立刻在控制台高亮报错
-		ensureMsgf(StateMachine, TEXT("香子兰警报：角色身上找不到状态机组件喵！"));
 		if (!MovementComp)
 		{
 			UE_LOG(LogTemp, Warning, TEXT("SprintComponent 初始化警告：Owner=%s 没有 CharacterMovementComponent。"), *GetNameSafe(OwnerCharacter));
-		}
-		if (!StateMachine)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("SprintComponent 初始化警告：Owner=%s 没有 StateMachineComponent。"), *GetNameSafe(OwnerCharacter));
 		}
 		if (!AbilitySystemComponent || !AbilityAttributeSet)
 		{
@@ -225,12 +217,11 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	if (!OwnerCharacter || !MovementComp || !StateMachine || !AbilitySystemComponent || !AbilityAttributeSet)
+	if (!OwnerCharacter || !MovementComp || !AbilitySystemComponent || !AbilityAttributeSet)
 	{
-		UE_LOG(LogTemp, VeryVerbose, TEXT("Sprint Tick 跳过：OwnerCharacter=%s, MovementComp=%s, StateMachine=%s。"),
+		UE_LOG(LogTemp, VeryVerbose, TEXT("Sprint Tick 跳过：OwnerCharacter=%s, MovementComp=%s。"),
 			*GetNameSafe(OwnerCharacter),
-			*GetNameSafe(MovementComp),
-			*GetNameSafe(StateMachine));
+			*GetNameSafe(MovementComp));
 		return;
 	}
 
@@ -242,43 +233,41 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 	{
 		bStaminaDrained = true;
 		MovementComp->MaxWalkSpeed = WalkSpeed * CurrentBuffMultiplier;
-
-		// 只有无 Arbiter 的旧路径且当前正在冲刺时由本组件退回 Moving；有 Arbiter 时由其统一同步。
-		if (!bHasArbiter && StateMachine->GetCurrentState() == ECharacterState::Sprinting)
-		{
-			StateMachine->SetState(ECharacterState::Moving);
-		}
 	}
 
-	ECharacterState CurrentState = StateMachine->GetCurrentState();
 	const bool bHasMovement = !OwnerCharacter->GetVelocity().IsZero() || (bSprintAfterDodge && bMovementInputActive);
-	const bool bCanStartSprint = CurrentState == ECharacterState::Moving || CurrentState == ECharacterState::Idle;
-	const bool bCanKeepSprint = CurrentState == ECharacterState::Sprinting;
-	const bool bDodging = AbilitySystemComponent &&
-		(AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dodging) ||
-		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Rolling));
-	const bool bAttacking = AbilitySystemComponent &&
+	const bool bHardControlledOrDead =
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Blocking);
+	const bool bDodging =
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dodging) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Rolling);
+	const bool bAttacking =
 		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking);
-	const bool bInStance = AbilitySystemComponent &&
+	const bool bInStance =
 		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Stance);
-	const bool bOtherCombatAction = AbilitySystemComponent &&
-		(AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Parrying) ||
-		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_UsingItem) ||
-		 AbilitySystemComponent->IsExecutionLocked());
+	const bool bOtherCombatAction =
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Parrying) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_UsingItem) ||
+		AbilitySystemComponent->IsExecutionLocked();
 	const bool bArbiterAllowsSprint = !bHasArbiter || CombatArbiterComp->CanSprint();
 	const bool bMoveIgnored = OwnerCharacter->GetController() && OwnerCharacter->GetController()->IsMoveInputIgnored();
 	const bool bStaminaBlocked = bStaminaDrained && !bFreeExploreSprint;
-	if (bSprintAfterDodge && (!bMovementInputActive || !bArbiterAllowsSprint ||
-		(!bCanStartSprint && !bCanKeepSprint) || bDodging || bAttacking || bInStance ||
-		bOtherCombatAction || bMoveIgnored || bStaminaBlocked ||
+	if (bSprintAfterDodge && (!bMovementInputActive || !bArbiterAllowsSprint || bHardControlledOrDead ||
+		bDodging || bAttacking || bInStance || bOtherCombatAction || bMoveIgnored || bStaminaBlocked ||
 		!MovementComp->IsMovingOnGround() || OwnerCharacter->bIsCrouched))
 	{
 		bSprintAfterDodge = false;
 	}
 	const bool bWantsSprint = IsSprintRequested();
 
-	// 攻击、架势、弹反、喝药及任意非中立主态均禁止进入或维持冲刺，根治挥刀按 Shift 加速滑步 Bug。
-	bIsActurallySprinting = bWantsSprint && bArbiterAllowsSprint && (bCanStartSprint || bCanKeepSprint) &&
+	// 攻击、架势、弹反、喝药及任意受控/死亡态均禁止进入或维持冲刺，统一以 GAS 标签与仲裁器为准。
+	bIsActurallySprinting = bWantsSprint && bArbiterAllowsSprint && !bHardControlledOrDead &&
 		!bDodging && !bAttacking && !bInStance && !bOtherCombatAction && !bMoveIgnored &&
 		bHasMovement && !bStaminaBlocked && MovementComp->IsMovingOnGround() && !OwnerCharacter->bIsCrouched;
 	const float EffectiveWalkSpeed = bInStance ? (WalkSpeed * StanceWalkSpeedMultiplier) : WalkSpeed;
@@ -308,37 +297,6 @@ void USprintComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 			if (GetCurrentStamina() > 10.0f || GetCurrentStamina() >= GetMaxStamina())
 			{
 				bStaminaDrained = false;
-			}
-		}
-	}
-
-	if (bIsActurallySprinting)
-	{
-		if (!bHasArbiter && CurrentState != ECharacterState::Sprinting)
-		{
-			StateMachine->SetState(ECharacterState::Sprinting);
-		}
-	}
-	else if (!bHasArbiter)
-	{
-		// 有仲裁器时由仲裁器统一维护 Idle/Moving/Sprinting，不再直接覆写 StateMachine。
-		if (CurrentState == ECharacterState::Sprinting)
-		{
-			if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f)
-			{
-				StateMachine->SetState(ECharacterState::Idle);
-			}
-			else
-			{
-				StateMachine->SetState(ECharacterState::Moving);
-			}
-		}
-		else if (CurrentState == ECharacterState::Moving)
-		{
-			// 兜底逻辑：如果处于物理静止，C++状态自动切回 Idle
-			if (OwnerCharacter->GetVelocity().SizeSquared() < 10.0f)
-			{
-				StateMachine->SetState(ECharacterState::Idle);
 			}
 		}
 	}
@@ -392,26 +350,24 @@ bool USprintComponent::CanStartSprintingAfterDodge() const
 	const AController* Controller = OwnerCharacter->GetController();
 	if (!Controller || Controller->IsMoveInputIgnored() || (AbilitySystemComponent &&
 		(AbilitySystemComponent->IsExecutionLocked() ||
-		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking))))
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+		 AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact))))
 	{
 		return false;
 	}
-	if (bHasArbiter)
-	{
-		return true;
-	}
-	if (!StateMachine)
-	{
-		return false;
-	}
-	const ECharacterState State = StateMachine->GetCurrentState();
-	return State == ECharacterState::Idle || State == ECharacterState::Moving || State == ECharacterState::Sprinting;
+	return true;
 }
 
 void USprintComponent::StartSprintingAfterDodge()
 {
 	if (CanStartSprintingAfterDodge() && (!AbilitySystemComponent ||
 		(!AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dodging) &&
+		 !AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Rolling) &&
 		 !AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Attacking) &&
 		 !AbilitySystemComponent->IsExecutionLocked())))
 	{
@@ -419,10 +375,6 @@ void USprintComponent::StartSprintingAfterDodge()
 		// 交接本帧就更新动画所读的状态，避免等下一个组件 Tick 再出现一帧走路/起跑。
 		// 跑速插值和持续耗耐仍由正常 Tick 处理，不额外推进时间或重复扣费。
 		bIsActurallySprinting = true;
-		if (!CombatArbiterComp.IsValid())
-		{
-			StateMachine->SetState(ECharacterState::Sprinting);
-		}
 	}
 }
 

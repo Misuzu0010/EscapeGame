@@ -59,6 +59,16 @@ void UBossTacticalBrainComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	{
 		World->GetTimerManager().ClearTimer(AutonomousPhase3TimerHandle);
 	}
+	if (bInAutonomousPhaseTransition)
+	{
+		bInAutonomousPhaseTransition = false;
+		if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
+		{
+			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
+			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
+			ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
+		}
+	}
 	UnbindOwnerDelegates();
 	Super::EndPlay(EndPlayReason);
 }
@@ -840,6 +850,7 @@ void UBossTacticalBrainComponent::TryTriggerAutonomousPhase3()
 	}
 
 	UEscapeAbilitySystemComponent* ASC = CachedASC.Get();
+	const UCombatActionArbiterComponent* Arbiter = CachedArbiter.Get();
 	if (ASC)
 	{
 		if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::Boss_Phase_3))
@@ -848,8 +859,17 @@ void UBossTacticalBrainComponent::TryTriggerAutonomousPhase3()
 			NotifyExternalPhaseTransition(3, false);
 			return;
 		}
-		// 严格避让处决锁与转阶段锁，防卡死处决演出。
-		if (ASC->IsExecutionLocked() || ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition))
+		// 严格避让处决锁、转阶段锁以及倒地/破势/眩晕/可处决窗口，防止吼叫蒙太奇打断倒地状态导致硬控异常。
+		const bool bBusyOrHardControlled =
+			ASC->IsExecutionLocked() ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable) ||
+			(Arbiter && Arbiter->IsHardControlledOrDead());
+		if (bBusyOrHardControlled)
 		{
 			bPendingAutonomousPhase3 = true;
 			return;
@@ -866,6 +886,12 @@ void UBossTacticalBrainComponent::TryTriggerAutonomousPhase3()
 
 	if (ASC)
 	{
+		// 先取消当前活跃攻击能力，再加挂转阶段锁/无敌/霸体，避免旧攻击蒙太奇被吼叫中断引发状态回弹。
+		FGameplayTagContainer CombatCancelTags;
+		CombatCancelTags.AddTag(EscapeGameplayTags::Ability_Combat);
+		ASC->CancelAbilities(&CombatCancelTags);
+
+		ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
 		ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
 		ASC->AddLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
 		ASC->RemoveLooseGameplayTag(EscapeGameplayTags::Boss_Phase_2);
@@ -912,8 +938,11 @@ void UBossTacticalBrainComponent::FinishAutonomousPhase3Transition()
 		CurrentIntent = EBossTacticalIntent::Idle;
 	}
 
+	StopPhaseTransitionMontageIfPlaying(0.25f);
+
 	if (UEscapeAbilitySystemComponent* ASC = CachedASC.Get())
 	{
+		ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Lock_PhaseTransition);
 		ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_Invincible);
 		ASC->RemoveLooseGameplayTag(EscapeGameplayTags::State_Status_SuperArmor);
 	}
@@ -954,6 +983,18 @@ void UBossTacticalBrainComponent::NotifyExternalPhaseTransition(int32 NewPhase, 
 	}
 }
 
+void UBossTacticalBrainComponent::FinishExternalPhaseTransition(bool bStopTransitionMontage)
+{
+	if (CurrentIntent == EBossTacticalIntent::PhaseTransition)
+	{
+		CurrentIntent = EBossTacticalIntent::Idle;
+	}
+	if (bStopTransitionMontage)
+	{
+		StopPhaseTransitionMontageIfPlaying(0.25f);
+	}
+}
+
 void UBossTacticalBrainComponent::SyncPhaseToBlackboard(bool bPhase3Active) const
 {
 	if (const ACharacter* BossChar = CachedCharacter.Get())
@@ -986,5 +1027,27 @@ void UBossTacticalBrainComponent::PlayPhaseTransitionMontageIfConfigured()
 	if (UAnimMontage* TransitionMontage = CombatProfile->Phase3TransitionMontage.LoadSynchronous())
 	{
 		AnimInstance->Montage_Play(TransitionMontage, 1.f);
+	}
+}
+
+void UBossTacticalBrainComponent::StopPhaseTransitionMontageIfPlaying(float BlendOutTime)
+{
+	if (!CombatProfile || CombatProfile->Phase3TransitionMontage.IsNull())
+	{
+		return;
+	}
+
+	UAnimMontage* TransitionMontage = CombatProfile->Phase3TransitionMontage.Get();
+	if (!TransitionMontage)
+	{
+		return;
+	}
+
+	ACharacter* BossChar = CachedCharacter.Get();
+	USkeletalMeshComponent* Mesh = BossChar ? BossChar->GetMesh() : nullptr;
+	UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	if (AnimInstance && AnimInstance->Montage_IsPlaying(TransitionMontage))
+	{
+		AnimInstance->Montage_Stop(FMath::Max(0.f, BlendOutTime), TransitionMontage);
 	}
 }

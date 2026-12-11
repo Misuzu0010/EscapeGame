@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
-#include "Character/Components/StateMachineComponent.h"  // 包含枚举和组件类
 #include "Character/Components/SprintComponent.h"                      // 包含冲刺组件
+#include "Combat/CombatReactionTypes.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "Inventory/InventoryComponent.h"
 #include "Logging/LogMacros.h"
@@ -18,7 +18,6 @@
 
 class USpringArmComponent;
 class UCameraComponent;
-class UEscapeCombatComponent;
 class UActionRequestComponent;
 class UCombatWindowComponent;
 class UCombatActionArbiterComponent;
@@ -31,6 +30,7 @@ class UInputAction;
 class UClothLODControllerComponent;
 class UEscapeAbilitySystemComponent;
 class UEscapeAttackRuntimeComponent;
+class UCombatReactionProfileDataAsset;
 class UEscapeAttributeSet;
 class UCombatTargetingComponent;
 class UCombatPostureRecoveryComponent;
@@ -43,14 +43,17 @@ struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
+class AEscapeGameCharacter;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSelectedHotbarSlotChanged, int32, NewSlotIndex);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEscapePlayerDied, AEscapeGameCharacter*, DeadCharacter);
 
 /**
  *  A simple player-controllable third person character
  *  Implements a controllable orbiting camera
  */
-UCLASS(abstract)
-class AEscapeGameCharacter : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatAttacker, public IEscapeCombatWeaponProvider
+UCLASS()
+class ESCAPEGAME_API AEscapeGameCharacter : public ACharacter, public IAbilitySystemInterface, public IEscapeCombatDamageable, public IEscapeCombatAttacker, public IEscapeCombatWeaponProvider
 {
 	GENERATED_BODY()
 
@@ -309,6 +312,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Input", meta = (DisplayName = "允许跳跃取消攻击后摇"))
 	bool bAllowJumpCancelAttackRecovery = true;
 
+	/** 玩家角色获得 Action.State.Dead 标签（0 -> >0）时广播，供 GameMode 驱动延迟复活流程。 */
+	UPROPERTY(BlueprintAssignable, Category = "Combat|State", meta = (DisplayName = "玩家死亡事件"))
+	FOnEscapePlayerDied OnPlayerDied;
+
 	/** Handles jump pressed inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoJumpEnd(); 
@@ -372,9 +379,9 @@ public:
 	
 	
 
-	// 注意：这里只是声明“我有个背包”，背包里具体有啥，这里不管
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (DisplayName = "状态机组件"))
-	UStateMachineComponent* StateMachineComp;
+	/** 角色受击/破势/弹反后摇/倒地/死亡配置数据资产（替代已退役的旧 StateMachineComp）。 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Combat|Hit Reaction", meta = (DisplayName = "受击与控制反应配置"))
+	TObjectPtr<UCombatReactionProfileDataAsset> ReactionProfile = nullptr;
 
 	UPROPERTY(VisibleAnywhere,BlueprintReadOnly,Category="Sprinting", meta = (DisplayName = "冲刺组件"))
 	USprintComponent* SprintComp;
@@ -392,10 +399,6 @@ public:
 
 	UPROPERTY(VisibleAnywhere,BlueprintReadOnly, Category = "Component", meta = (DisplayName = "交互组件"))
 	UInteractComponent* InteractComp;
-
-	/** [已废弃-仅保留资产兼容] 旧战斗组件，构造时不再创建实例。 */
-	UPROPERTY(BlueprintReadOnly, Category = "Component(Legacy)", meta = (DisplayName = "[Legacy]旧战斗组件"))
-	TObjectPtr<UEscapeCombatComponent> EscapeCombatComp = nullptr;
 
 	/** Layer 1：统一动作请求与双门控预输入组件。 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|FSM", meta = (DisplayName = "动作请求输入组件"))
@@ -530,9 +533,8 @@ private:
 	bool CanRouteGameplayInput() const;
 	/** 检查当前角色是否可以接收新的战斗意图。 */
 	bool CanRouteCombatInput() const;
-	/** 在死亡等状态切换时清理目标锁定。 */
-	UFUNCTION()
-	void HandleInputStateChanged(ECharacterState NewState, ECharacterState OldState);
+	/** 监听 GAS Action.State.Dead 标签变化，在死亡时清理目标锁定。 */
+	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
 	/** 绑定 GAS AttributeSet 的生命归零委托，经仲裁器与延迟死亡锁统一结算玩家死亡。 */
 	UFUNCTION()
 	void HandleDeathRequested();

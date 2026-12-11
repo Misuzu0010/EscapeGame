@@ -4,7 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "GameplayAbilitySpecHandle.h"
 #include "GameplayTagContainer.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionTypes.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "CombatActionArbiterComponent.generated.h"
 
@@ -18,7 +18,6 @@ class UEscapeAttributeSet;
 class UGameplayAbility;
 class UInventoryComponent;
 class USprintComponent;
-class UStateMachineComponent;
 struct FAbilityEndedData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMasterCombatStateChanged, EMasterCombatState, NewState, EMasterCombatState, OldState);
@@ -100,6 +99,10 @@ public:
 	/** 由 EncounterDirector 等外部遭遇系统声明当前是否处于敌意交战威胁期。 */
 	void SetExternalCombatThreatActive(bool bActive);
 
+	/** 查询当前是否存在遭遇战等外部强制敌意交战威胁。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
+	bool HasExternalCombatThreat() const { return bExternalCombatThreatActive; }
+
 	/** 检查当前主态与物理条件是否允许切换潜行下蹲。 */
 	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
 	bool CanCrouch() const;
@@ -138,17 +141,19 @@ public:
 	void ClearDerivedFromStance() { ComboContext.bDerivedFromStance = false; }
 
 	/**
-	 * 由 UStateMachineComponent 转入的被动受击/倒地/眩晕/被弹反请求入口。
+	 * 由 GAS 被动受击路由或脚本/测试入口转入的被动受击/倒地/眩晕/被弹反协调入口。
 	 * 返回 true 表示已被 Arbiter 接受并原子取消冲突主动能力；返回 false 表示被霸体分流至叠加反应或处决锁定拦截。
+	 * @param bTriggerPassiveAbility 若为 true（外部直接调用场景），同步通过 GAS 激活对应被动反应 Ability；
+	 *        若为 false（已由 UEscapeAbilitySystemComponent::DispatchDamageReaction 触发），仅同步主态与抢占事件。
 	 */
 	bool EnterPassiveReactionState(
 		EDamageReactionType ReactionType,
 		const FGameplayTag& IncomingAttackTag,
 		AActor* InstigatorActor,
 		float PostureDamageRatio = 0.f,
-		bool bSyncMirrorState = true);
+		bool bTriggerPassiveAbility = true);
 
-	/** 由 UStateMachineComponent 在受击/眩晕/倒地起身完毕后通知归还中立控制权。 */
+	/** 由 GAS 被动反应能力在受击/眩晕/倒地起身完毕后通知归还中立控制权。 */
 	void ExitPassiveReactionState(EMasterCombatState ExpectedLeavingState);
 
 	/** 使目标角色在挂起处决双人锁前进入高优先级受控执行态（Execution 优先级 3，覆盖倒地/眩晕/普通受击）。 */
@@ -213,6 +218,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat|FSM")
 	FOnAdditiveHitReactionRequested OnAdditiveHitReactionRequested;
 
+	/** 查询当前锁定的或前方近身范围内满足条件的可处决目标（供仲裁执行与 HUD 提示复用）。 */
+	UFUNCTION(BlueprintPure, Category = "Combat|FSM")
+	AActor* FindCurrentExecutableTarget() const;
+
 private:
 	/** 缓存同宿主身上的核心组件并建立 Tick 依赖顺序。 */
 	void CacheOwnerComponents();
@@ -232,8 +241,8 @@ private:
 	/** 中立状态下根据移动/冲刺/跳跃实时同步 Idle/Moving/Sprinting/Jumping 主态。 */
 	void SyncNeutralLocomotionState();
 
-	/** 权威切换唯一主态、对称增删 State.Master.* / 硬控标签并镜像到 StateMachineComponent。 */
-	void SetMasterState(EMasterCombatState NewState, bool bSyncMirrorState = true);
+	/** 权威切换唯一主态并对称维护 State.Master.*（Debuff/死亡核心标签唯一归属 GAS 被动能力与 GE）。 */
+	void SetMasterState(EMasterCombatState NewState);
 
 	/** 强制取消全部可中断的主动 GAS 能力并扫尾窗口、攻击轨与预输入缓冲。 */
 	void CancelActiveCombatActionsForPreemption(bool bClearBuffers);
@@ -252,9 +261,6 @@ private:
 	bool TryExecuteStanceEnterRequest();
 	bool TryExecuteJumpRequest();
 	bool TryExecuteMoveCancelRequest();
-
-	/** 查询当前锁定的或附近的可处决目标。 */
-	AActor* FindCurrentExecutableTarget() const;
 
 	/** 判断指定 GAS 能力的当前激活状态是否仍存活。 */
 	bool HasActiveMasterAbility() const;
@@ -341,7 +347,6 @@ private:
 	TWeakObjectPtr<UEscapeAttributeSet> CachedAttributeSet;
 	TWeakObjectPtr<UActionRequestComponent> CachedActionRequestComp;
 	TWeakObjectPtr<UCombatWindowComponent> CachedWindowComp;
-	TWeakObjectPtr<UStateMachineComponent> CachedStateMachineComp;
 	TWeakObjectPtr<USprintComponent> CachedSprintComp;
 	TWeakObjectPtr<UEscapeAttackRuntimeComponent> CachedAttackRuntimeComp;
 	TWeakObjectPtr<UCombatTargetingComponent> CachedTargetingComp;

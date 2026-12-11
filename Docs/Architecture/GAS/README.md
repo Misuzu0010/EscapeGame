@@ -1,101 +1,97 @@
 # EscapeGame GAS 代码导读
 
-最后更新：2026-09-21
+最后更新：2026-12-11
 
-> 阶段性代码导读：下文保留 2026-09-21 的讲解结构，其中 Ability 直接 Sweep、旧 Trace 事件等流程后来已经演进。当前检测、攻击身份与结算职责以[战斗运行时](../Combat/combat_runtime_overview.md)为入口；变化原因见[技术迭代过程](../../History/project_technical_evolution.md#animation-notify)。本导读中的“当前”均应结合其记录日期理解。
+这组文档是面向当前项目源码的 GAS 现行代码导读，按 `2026-12-11` 代码库与资产实况重写（已同步 4 层战斗 FSM、10 维属性与攻防暴击结算公式、主动/被动双轨 Ability、`AttackRuntime` 多部位检测、Boss 战术大脑、`F` 键独占处决以及旧 `UStateMachineComponent` / `UEscapeCombatComponent` / `UAttributeComponent` 退役）。
 
-这组文档是给人看的代码导读，不是 API 手册，也不是把每一行代码翻译成中文。阅读时先建立“谁拥有状态、谁发起请求、谁真正改数值”的感觉，再回头看 UE 的类型和函数，会轻松很多。
+阅读时先建立**“谁管理意图与仲裁、谁编排动作、谁检测命中、谁真正改数值、谁执行被动受击反应”**的分层直觉，再对照 C++ 源码会轻松很多。完整战斗职责边界另见 [战斗运行时职责](../Combat/combat_runtime_overview.md)，历史演变见 [项目技术迭代过程](../../History/project_technical_evolution.md)。
+
+[返回架构索引](../README.md) · [返回文档导航](../../README.md)
 
 ## 先记住一张图
 
 ```text
-玩家输入 / 行为树请求
+玩家输入 / Boss 战术大脑 + 行为树请求
         ↓
-Gameplay Ability
+4 层 FSM：ActionRequestComponent（双门控预输入）
+        → CombatActionArbiterComponent（唯一主态与优先级仲裁）
         ↓
-播放 Montage，等待动画 Notify
+主动 GameplayAbility（继承 UEscapeGameplayAbility）
         ↓
-ASC 接收窗口或 Trace 事件
+播放 Montage，AnimNotifyState 经 CombatWindowComponent 心跳同步窗口
         ↓
-Ability 做目标校验和战斗判断
+UEscapeAttackRuntimeComponent + UEscapeMeleeWeaponDetector（单/多部位轨迹与去重）
         ↓
-ASC 创建 GameplayEffectSpec
+FEscapeAttackHitResolver（阵营过滤、弹反拦截、统一结算入口）
         ↓
-ExecutionCalculation 输出属性修改
+ASC 创建 UEscapeCombatInstantEffect Spec
         ↓
-AttributeSet 更新 Health / Stamina / Posture
+UEscapeCombatExecutionCalculation（捕获攻防双暴 / 独立架势 / 独立处决）
         ↓
-派生 GameplayTag、死亡事件、架势恢复和调试事件
+UEscapeAttributeSet（10 维属性 Clamp、Executable 标签、死亡事件、bPostureDepleted 守卫）
+        ↓
+ASC::DispatchDamageReaction → 被动反应 Ability（Ability.Reaction.*，直接继承 UGameplayAbility）
+        + UCombatPostureRecoveryComponent（命名暂停与架势滞回）
 ```
 
 一句话概括当前项目：
 
-> Ability 决定“这次动作能不能做以及什么时候结算”，ASC 负责把请求接进 GAS，GameplayEffect 负责传递和计算数值，AttributeSet 负责维护最终属性和状态。
+> **FSM 管“能不能启动或取消动作”，主动 Ability 管“动作生命周期与窗口编排”，AttackRuntime/HitResolver 管“几何命中与去重”，GameplayEffect/Execution 管“攻防暴击与状态标签”，AttributeSet 管“唯一数值真相与不变量”，被动 Reaction Ability 管“受击、破势、眩晕、倒地与死亡演出”。**
 
 ## 建议阅读顺序
 
-不要一开始把所有 Ability 从头读到尾。按下面顺序读，能较快形成完整闭环：
+1. [01-角色与ASC.md](01-角色与ASC.md)：玩家、敌人与 Boss 的组件树、10 项主动 + 4 项被动能力授予及 4 层 FSM 入口。
+2. [02-属性与GameplayEffect.md](02-属性与GameplayEffect.md)：10 维属性、四道回调分工、攻防暴击公式与全部 9 个 GameplayEffect。
+3. [03-Ability与动画事件.md](03-Ability与动画事件.md)：主动/被动双轨继承基类、异步预加载、`ANS_MeleeWeaponDetection`/`ANS_ComboWindow` 与 `AttackRuntime` 链路。
+4. [04-敌人Boss与AI桥接.md](04-敌人Boss与AI桥接.md)：普通小怪、Boss 战术大脑 + 薄行为树、RootMotion 偏航补偿、多部位判定与遭遇编排。
+5. [05-特殊状态与处决.md](05-特殊状态与处决.md)：独立重击与 `L2` 架势、弹反后摇、被动反应体系与 `F` 键独占处决闭环。
+6. [06-调试测试与常见误区.md](06-调试测试与常见误区.md)：`109/109` 自动化测试、排查链路、`F6` 实时调优台与实战踩坑总结。
 
-1. [01-角色与ASC.md](01-角色与ASC.md)：先看玩家和敌人的 ASC 从哪里来。
-2. [02-属性与GameplayEffect.md](02-属性与GameplayEffect.md)：再看一次伤害怎样变成 Health/Posture/Stamina 的修改。
-3. [03-Ability与动画事件.md](03-Ability与动画事件.md)：理解输入、Montage、Notify 和 Ability 的关系。
-4. [04-敌人Boss与AI桥接.md](04-敌人Boss与AI桥接.md)：把敌人、BossAttack、Blackboard 和 BT 节点串起来。
-5. [05-特殊状态与处决.md](05-特殊状态与处决.md)：最后看 PowerAttack、Parry 和 Execution 这些状态较多的能力。
-6. [06-调试测试与常见误区.md](06-调试测试与常见误区.md)：用测试和调试入口检查自己是否真的理解了。
-
-## 当前代码的五个核心对象
+## 当前代码的七个核心对象
 
 | 对象 | 你可以把它理解成 | 当前项目中的主要文件 |
 | --- | --- | --- |
-| `UEscapeAbilitySystemComponent` | GAS 的项目级交通枢纽 | `Combat/GAS/EscapeAbilitySystemComponent.*` |
-| `UEscapeAttributeSet` | Health、Stamina、Posture 的账本 | `Combat/GAS/EscapeAttributeSet.*` |
-| `UEscapeGameplayAbility` | 项目 Ability 的公共基类 | `Combat/GAS/EscapeGameplayAbility.*` |
-| `UEscapeCombatInstantEffect` | 统一的负向战斗数值 Effect | `Combat/GAS/EscapeGameplayEffectTypes.*` |
-| `UANS_CombatWindow` / `UAN_CombatTrace` | 动画发出的时间点通知 | `Combat/Animation/ANS_CombatWindow.*`、`AN_CombatTrace.*` |
+| `UCombatActionArbiterComponent` | 战斗主态与优先级总仲裁（`Level 1 被动 > Level 2 主动`） | `Combat/FSM/CombatActionArbiterComponent.*` |
+| `UEscapeAbilitySystemComponent` | GAS 交通枢纽 + 被动反应统一路由器 | `Combat/GAS/EscapeAbilitySystemComponent.*` |
+| `UEscapeAttributeSet` | 10 维战斗属性的唯一账本与不变量中心 | `Combat/GAS/EscapeAttributeSet.*` |
+| `UEscapeGameplayAbility` | 主动战斗 Ability 基类（ScopeLock、预加载、原子切招） | `Combat/GAS/EscapeGameplayAbility.*` |
+| `UCombatReactionProfileDataAsset` + `Ability.Reaction.*` | 数据驱动的被动受击/破势/弹反/倒地/死亡/受处决体系 | `Combat/CombatReactionProfileDataAsset.*`、`Combat/GAS/Abilities/Escape{HitReact,Stun,KnockDown,Death}Ability.*` |
+| `UEscapeCombatInstantEffect` + 其余 8 项 GE | 攻防暴击、架势、回血、耗耐、装备、眩晕、死亡、精英/任务加成 | `Combat/GAS/EscapeGameplayEffectTypes.*` |
+| `UEscapeAttackRuntimeComponent` + `ANS_MeleeWeaponDetection` | 实例隔离的攻击身份、多部位轨迹检测与去重管线 | `Combat/Attack/EscapeAttackRuntimeComponent.*`、`Combat/Animation/ANS_MeleeWeaponDetection.*` |
 
-## 三条必须分清的边界
+## 四条必须分清的边界
 
-### 1. 属性不是普通成员变量
+1. **属性是唯一真相，不设镜像**：历史 `UAttributeComponent` 已于 `2026-11-13` 删除，历史 `UStateMachineComponent` / `UEscapeCombatComponent` 已于 `2026-12-08` 物理删除。生命、耐力、架势、攻防双暴全部由 `UEscapeAttributeSet` 维护，HUD、冲刺、装备与道具统一订阅/经 GAS 读写。
+2. **动画 Notify 只发脉冲，不算伤害**：`UANS_MeleeWeaponDetection`、`UANS_ComboWindow`、`UANS_CombatWindow`、`UAN_ExecutionHit`、`UAN_UsePotion`、`UAN_ApplyBuff` 只携带 `MontageInstanceId` 与来源信息向上转发；命中判定、去重、消耗品扣减和伤害结算均由对应 Ability 与 AttackRuntime 负责。
+3. **主动与被动 Ability 双轨隔离**：主动战斗能力继承 `UEscapeGameplayAbility` 并受硬控/死亡 `ActivationBlockedTags` 门禁约束；4 项被动反应能力直接继承 `UGameplayAbility` 并归属 `Ability.Reaction.*`，既不会被主动能力门禁反锁，也不会被 `CancelAbilitiesWithTag(Ability.Combat)` 误杀。
+4. **AI 只做战术决策，不越权扣血**：Boss 的 `UBossTacticalBrainComponent` + 薄行为树只决定选哪招、何时逼近/绕行，实际动作执行、霸体、受击打断与伤害完全走 4 层 FSM + GAS 管线。
 
-`Health`、`Stamina`、`Posture` 存在于 `UEscapeAttributeSet`，通过 GAS 的 `FGameplayAttribute` 修改。Ability 不应该直接写：
-
-```cpp
-TargetCharacter->Health = 0.f;
-```
-
-而是创建 GameplayEffect，让 GAS 把修改送进 AttributeSet 的回调链。
-
-### 2. 动画 Notify 不负责伤害
-
-`UANS_CombatWindow` 只报告窗口开始/结束，`UAN_CombatTrace` 只报告某一帧需要检测。真正的目标筛选、Parry、伤害和去重由 Ability 处理。
-
-### 3. 行为树不负责直接扣血
-
-`BTService_UpdateCombatTarget` 只维护 `TargetActor` 和 `TargetDistance`，`BTTask_ActivateCombatAbility` 只按标签请求激活 Ability。Boss 的攻击选择规则属于行为树装配和 E02 决策表，不藏在这两个 C++ 节点里。
-
-## 用一次 Boss 攻击串起代码
+## 用一次 Boss 攻击串起现行代码
 
 ```text
-BTTask_ActivateCombatAbility
-  ↓ TryActivateAbilitiesByTag(Ability.Combat.BossAttack)
+BTService_BossTacticalEval (10Hz) → UBossTacticalBrainComponent（选招/读指令）
+  ↓ BTTask_BossSelectMove → BTTask_BossApproachAndFace（22°对准，无胶囊半径死区）
+BTTask_ActivateCombatAbility → TryActivateAbilitiesByTag(Ability.Combat.BossAttack)
+  ↓
 UEscapeBossAttackAbility::ActivateAbility
-  ↓ 播放 AttackMontage
-UANS_CombatWindow::NotifyBegin
-  ↓ ASC->BeginCombatWindow(Window.Combat.AttackTrace)
-UAN_CombatTrace::Notify
-  ↓ ASC->NotifyAttackTrace(SocketName)
-UEscapeBossAttackAbility::HandleCombatTraceRequested
-  ↓ 读 Blackboard.TargetActor，先检查 Parry，再做 Sweep
-UEscapeAbilitySystemComponent::ApplyCombatEffectToTarget
-  ↓ SetByCaller.Damage / PostureDamage
-UEscapeCombatExecutionCalculation
-  ↓ AddOutputModifier(Health / Posture)
-UEscapeAttributeSet::PostGameplayEffectExecute
-  ↓ Clamp、死亡、Executable、恢复计时
+  ├─ 播放招式 Montage，60Hz 追踪 TargetYaw + AnimRootYawDeg（RootMotion 偏航补偿）
+  └─ 在 AttackRuntime 创建 FGuid 攻击实例
+  ↓
+UANS_MeleeWeaponDetection::NotifyBegin（携带 MontageInstanceId + HitboxChannelName）
+  ↓ CombatWindowComponent 心跳登记 → ASC::OnMeleeDetectionChannelWindowBegin
+UEscapeBossAttackAbility 挂载对应部位（Axe/LeftHand/DragonHead/Foot）检测器 + 锁死朝向
+  ↓
+UEscapeMeleeWeaponDetector 产生候选命中 → AttackRuntime 校验身份/阵营/去重
+  ↓
+FEscapeAttackHitResolver（先查目标 Parry，未拦截则调用 ASC::ApplyAttackEffectToTarget）
+  ↓
+UEscapeCombatInstantEffect → UEscapeCombatExecutionCalculation（攻防暴击 + 独立架势）
+  ↓
+UEscapeAttributeSet（Clamp、Executable、OnDeathRequested、bPostureDepleted）
+  ↓
+目标 ASC::DispatchDamageReaction → 路由至 HitReact / KnockDown / Death 被动能力
 ```
-
-玩家轻攻击也是同一条主线，只是 Ability 换成 `UEscapeLightComboAbility`，并额外维护四段连招、输入缓存和单动作命中去重。
 
 ## 当前验证边界
 
-这组文档描述的是当前源码事实和已经确认的设计边界。项目仍有部分冷编译、Automation、资产装配和 PIE 验证要由用户统一执行；文档不会把“代码存在”写成“运行通过”。
+截至 `2026-12-11`，这套 GAS + 4 层 FSM 架构已完成 `EscapeGameEditor` 冷编译（`0` 错 `0` 警）、`-NullRHI` 全域自动化 **`109/109` 通过**，以及在 `/Game/Maps/L_AltusPlateau` 中的多轮 PIE 实机单局验证（含普通小怪与葛孚亚 Boss 战、破势倒地恢复、三阶段与 `F` 键处决）；阶段 C 延后项（独立打包运行、跨会话存档写盘、商人商店）另见 [亚坛阶段 B 日志](../../DevelopmentLogs/2026-12-11-altus-plateau-phase-b-gameplay-loop.md)。

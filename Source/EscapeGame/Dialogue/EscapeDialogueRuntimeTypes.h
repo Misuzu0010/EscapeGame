@@ -101,6 +101,10 @@ struct ESCAPEGAME_API FConversationSession
 	UPROPERTY(Transient)
 	FGameplayTag CurrentNodeID;
 
+	// 当前节点内播放到第几句（0 起算，仅存于瞬态会话，切节点/重开自动归零，不污染静态 UDialogueDefinition 资产）。
+	UPROPERTY(Transient)
+	int32 CurrentLineIndex = 0;
+
 	// 玩家刚刚点过的选项 ID。可用于调试，也可用于后续分支判断。
 	UPROPERTY(Transient)
 	FGameplayTag LastSelectedOptionID;
@@ -210,6 +214,10 @@ struct ESCAPEGAME_API FObjectiveRuntimeState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已计入进度的来源标识"))
 	TSet<FGameplayTag> SourceIDs;
 
+	// 单局运行期内已计入进度的唯一事件实例 GUID（区分同实体重复回调与多个不同实体累计击杀，不写入存档）。
+	UPROPERTY(Transient)
+	TSet<FGuid> ProcessedEventInstanceIds;
+
 	// 最近一次进度变化的世界时间，主要用于调试和日志。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "上次进度变化时间（秒）"))
 	float LastProgressTimeSeconds = 0.0f;
@@ -236,6 +244,14 @@ struct ESCAPEGAME_API FQuestRuntimeState
 	// true：奖励已经发过，避免读档或重复交任务时再次发奖励。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "已领取奖励"))
 	bool bRewardClaimed = false;
+
+	// 单局运行期内已完成发放的 Rewards 下标集合，供失败重试时跳过已发放项（不写入存档）。
+	UPROPERTY(Transient)
+	TSet<int32> GrantedRewardIndices;
+
+	// 单局运行期内部分入包且溢出落地失败的物品奖励余量表（Key=Rewards 下标，Value=待补发数量），重试仅补发余量（不写入存档）。
+	UPROPERTY(Transient)
+	TMap<int32, int32> PartialRewardItemRemainingCounts;
 
 	// 当时从哪个 NPC 接到任务。可用于日志、回访或任务 UI 显示。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta = (DisplayName = "任务发放者标识"))

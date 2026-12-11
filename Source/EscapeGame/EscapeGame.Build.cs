@@ -27,6 +27,7 @@ public class EscapeGame : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"AnimGraphRuntime",
 			"ApplicationCore",
+			"NavigationSystem",
 			"Slate",
 			"Json",
 			"JsonUtilities"
@@ -42,6 +43,7 @@ public class EscapeGame : ModuleRules
 			"EscapeGame/Combat",
 			"EscapeGame/Core",
 			"EscapeGame/Dialogue",
+			"EscapeGame/Equipment",
 			"EscapeGame/Interaction",
 			"EscapeGame/Interfaces",
 			"EscapeGame/Inventory",

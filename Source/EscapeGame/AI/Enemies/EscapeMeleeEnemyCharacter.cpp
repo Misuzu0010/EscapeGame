@@ -26,9 +26,9 @@ void AEscapeMeleeEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	InitializeMeleeEquipment();
-	if (StateMachineComp)
+	if (CombatArbiterComp)
 	{
-		StateMachineComp->OnStateChanged.AddDynamic(this, &AEscapeMeleeEnemyCharacter::HandleCombatStateChanged);
+		CombatArbiterComp->OnPassivePreempted.AddUniqueDynamic(this, &AEscapeMeleeEnemyCharacter::HandlePassivePreempted);
 	}
 	if (AbilityAttributeSet)
 	{
@@ -38,9 +38,9 @@ void AEscapeMeleeEnemyCharacter::BeginPlay()
 
 void AEscapeMeleeEnemyCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	if (StateMachineComp)
+	if (CombatArbiterComp)
 	{
-		StateMachineComp->OnStateChanged.RemoveDynamic(this, &AEscapeMeleeEnemyCharacter::HandleCombatStateChanged);
+		CombatArbiterComp->OnPassivePreempted.RemoveDynamic(this, &AEscapeMeleeEnemyCharacter::HandlePassivePreempted);
 	}
 	if (AbilityAttributeSet)
 	{
@@ -80,7 +80,13 @@ bool AEscapeMeleeEnemyCharacter::CanRunCombatActions() const
 {
 	if (!AbilitySystemComponent || !AbilityAttributeSet || AbilityAttributeSet->GetHealth() <= 0.f ||
 		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
-		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable))
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact) ||
+		AbilitySystemComponent->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Blocking))
 	{
 		return false;
 	}
@@ -88,13 +94,7 @@ bool AEscapeMeleeEnemyCharacter::CanRunCombatActions() const
 	{
 		return false;
 	}
-	if (!StateMachineComp)
-	{
-		return true;
-	}
-	const ECharacterState State = StateMachineComp->GetCurrentState();
-	return State != ECharacterState::Dead && State != ECharacterState::HitReact &&
-		State != ECharacterState::Stunned && State != ECharacterState::KnockDown && State != ECharacterState::Block;
+	return true;
 }
 
 void AEscapeMeleeEnemyCharacter::StopMeleeCombat()
@@ -112,17 +112,13 @@ void AEscapeMeleeEnemyCharacter::StopMeleeCombat()
 	}
 }
 
-void AEscapeMeleeEnemyCharacter::HandleCombatStateChanged(ECharacterState NewState, ECharacterState OldState)
+void AEscapeMeleeEnemyCharacter::HandlePassivePreempted(EDamageReactionType ReactionType, const FGameplayTag& IncomingAttackTag)
 {
-	if (NewState == ECharacterState::Dead || NewState == ECharacterState::HitReact ||
-		NewState == ECharacterState::Stunned || NewState == ECharacterState::KnockDown || NewState == ECharacterState::Block)
+	if (AAIController* AIController = Cast<AAIController>(GetController()))
 	{
-		if (AAIController* AIController = Cast<AAIController>(GetController()))
-		{
-			AIController->StopMovement();
-		}
-		StopMeleeCombat();
+		AIController->StopMovement();
 	}
+	StopMeleeCombat();
 }
 
 void AEscapeMeleeEnemyCharacter::HandleMeleeDeathRequested()

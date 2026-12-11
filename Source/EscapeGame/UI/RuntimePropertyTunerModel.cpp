@@ -14,12 +14,13 @@
 #include "Camera/EscapeCombatCameraShake.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Character/Components/SprintComponent.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Character/EscapeGamePlayerController.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/CombatPostureRecoveryComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/Targeting/CombatTargetingComponent.h"
 #include "Combat/WeaponDefinition.h"
@@ -714,9 +715,12 @@ TArray<FRuntimeTunerTargetEntry> FRuntimePropertyTunerModel::CollectTargets(APla
 		{
 			PlayerCombatPreset.Sources.Add({ActionReq, TEXT("ActionRequestComp · 预输入缓冲"), {}, nullptr});
 		}
-		if (UStateMachineComponent* StateMachine = Pawn->FindComponentByClass<UStateMachineComponent>())
+		if (UEscapeAbilitySystemComponent* PlayerEscapeASC = Pawn->FindComponentByClass<UEscapeAbilitySystemComponent>())
 		{
-			PlayerCombatPreset.Sources.Add({StateMachine, TEXT("StateMachineComp · 受击与硬直"), {}, nullptr});
+			if (UCombatReactionProfileDataAsset* Profile = PlayerEscapeASC->GetReactionProfile())
+			{
+				PlayerCombatPreset.Sources.Add({Profile, TEXT("ReactionProfile · 受击与硬直"), {}, nullptr});
+			}
 		}
 		if (UCombatPostureRecoveryComponent* PostureRec = Pawn->FindComponentByClass<UCombatPostureRecoveryComponent>())
 		{
@@ -760,9 +764,9 @@ TArray<FRuntimeTunerTargetEntry> FRuntimePropertyTunerModel::CollectTargets(APla
 		{
 			EnemyPreset.Sources.Add({Brain, TEXT("TacticalBrainComp · Boss 战术大脑"), {}, nullptr});
 		}
-		if (UStateMachineComponent* EnemySM = PrimaryEnemy->FindComponentByClass<UStateMachineComponent>())
+		if (UCombatReactionProfileDataAsset* EnemyProfile = PrimaryEnemy->ReactionProfile.Get())
 		{
-			EnemyPreset.Sources.Add({EnemySM, TEXT("StateMachineComp · 硬直与破势"), {}, nullptr});
+			EnemyPreset.Sources.Add({EnemyProfile, TEXT("ReactionProfile · 硬直与破势"), {}, nullptr});
 		}
 		if (UCombatPostureRecoveryComponent* EnemyPR = PrimaryEnemy->FindComponentByClass<UCombatPostureRecoveryComponent>())
 		{
@@ -823,9 +827,9 @@ TArray<FRuntimeTunerTargetEntry> FRuntimePropertyTunerModel::CollectTargets(APla
 			DiscoverLinkedAssetsFromObject(Brain, SeenAssets, DiscoveredAssets);
 		}
 		EnemyEntry.Sources.Add({Enemy, MakeObjectFriendlyName(Enemy) + TEXT(" · 本体配置"), {}, nullptr});
-		if (UStateMachineComponent* EnemySM = Enemy->FindComponentByClass<UStateMachineComponent>())
+		if (UCombatReactionProfileDataAsset* EnemyProfile = Enemy->ReactionProfile.Get())
 		{
-			EnemyEntry.Sources.Add({EnemySM, TEXT("StateMachineComp · 硬直与破势"), {}, nullptr});
+			EnemyEntry.Sources.Add({EnemyProfile, TEXT("ReactionProfile · 硬直与破势"), {}, nullptr});
 		}
 		if (UCombatPostureRecoveryComponent* EnemyPR = Enemy->FindComponentByClass<UCombatPostureRecoveryComponent>())
 		{

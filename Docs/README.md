@@ -1,6 +1,6 @@
 # EscapeGame 文档导航
 
-项目文档统一放在**项目根目录 `Docs/`**。整理日期：2026-11-13。
+项目文档统一放在**项目根目录 `Docs/`**。整理日期：2026-12-11。
 
 先按下面的主题找入口；查具体文件用[完整文档索引](INDEX.md)，查旧位置用[迁移记录](MIGRATION.md)。
 
@@ -8,11 +8,15 @@
 
 | 想看什么 | 建议入口 |
 | --- | --- |
-| 战斗 / GAS 的对象、属性和事件流 | [当前战斗运行时](Architecture/Combat/combat_runtime_overview.md)、[阶段性 GAS 导读](Architecture/GAS/README.md) |
-| 对话 / 任务系统的职责划分 | [Dialogue 架构](Architecture/Dialogue/dialogue_system_overview.md)、[任务 API](Reference/Api/dialogue_quest_api_quick_reference.md) |
-| 战斗方案和后续工作 | [设计索引](Designs/README.md#combat)、[计划索引](Plans/README.md#combat) |
-| 任务日志、任务栏、背包和属性面板 | [UI 设计](Designs/README.md#ui)、[对话任务设计](Designs/README.md#dialogue)、[操作指南](Reference/README.md) |
-| 角色属性、调试 HUD、动画工具 | [参考资料](Reference/README.md) |
+| 战斗 / 4 层 FSM / GAS 现行架构 | [当前战斗运行时](Architecture/Combat/combat_runtime_overview.md)、[GAS 现行代码导读](Architecture/GAS/README.md) |
+| Boss 战术大脑、敌人 AI 与葛孚亚架构 | [Boss AI 与敌人体系](Architecture/AI/boss_and_enemy_ai_overview.md) |
+| 第三人称摄像机防穿墙、锁定与镜头反馈 | [摄像机系统全景](Architecture/Camera/camera_system_overview.md)、[战斗摄像机反馈](Architecture/Combat/combat_camera_feedback.md) |
+| 背包异步预留、11 槽装备与世界交互/掉落 | [背包、11 槽装备与世界交互](Architecture/Inventory/inventory_equipment_interaction_overview.md) |
+| 对话多句播放、任务系统与世界事件桥接 | [Dialogue 架构](Architecture/Dialogue/dialogue_system_overview.md)、[任务 API](Reference/Api/dialogue_quest_api_quick_reference.md) |
+| UI v2《星月断章》、编辑器 Builder 与 `F6` 实时调优台 | [UI v2 与实时调优台架构](Architecture/UI/ui_v2_and_tuner_overview.md)、[UI v2 美术规范](Designs/UI/2026-11-30-astral-elden-ui-style-guide.md) |
+| 亚坛高原关卡（`L_AltusPlateau`）、PCG 性能与阶段 B 玩法闭环 | [亚坛高原关卡与玩法闭环](Architecture/World/altus_plateau_level_and_gameplay_loop.md) |
+| 战斗历史方案和设计约束 | [设计索引](Designs/README.md#combat)、[计划索引](Plans/README.md#combat) |
+| 角色属性、调试 HUD、动画工具与参考手册 | [参考资料](Reference/README.md) |
 | 资源导入器、武器导入器 | [工具设计](Designs/README.md#tools)、[工具计划](Plans/README.md#tools)、[使用指南](Reference/README.md#guides) |
 | 最近改动、问题修复和实际验证范围 | [开发日志](DevelopmentLogs/README.md) |
 | 自己的设计草稿、逐段代码理解 | [学习笔记](Notes/README.md) |

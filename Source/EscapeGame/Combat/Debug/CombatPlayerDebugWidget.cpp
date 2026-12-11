@@ -2,9 +2,11 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Animation/AnimInstance.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
+#include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -85,29 +87,29 @@ void UCombatPlayerDebugWidget::NativeDestruct()
 
 void UCombatPlayerDebugWidget::UnbindPlayer()
 {
-	if (UStateMachineComponent* StateMachine = ObservedStateMachine.Get())
+	if (UEscapeAbilitySystemComponent* EscapeASC = ObservedASC.Get())
 	{
-		StateMachine->OnDamageReactionSelected.RemoveDynamic(this, &UCombatPlayerDebugWidget::HandleReactionSelected);
+		EscapeASC->OnDamageReactionSelected.RemoveDynamic(this, &UCombatPlayerDebugWidget::HandleReactionSelected);
 	}
 	ObservedPawn.Reset();
-	ObservedStateMachine.Reset();
+	ObservedASC.Reset();
 }
 
 void UCombatPlayerDebugWidget::RefreshDisplay()
 {
 	const APlayerController* PlayerController = GetOwningPlayer();
 	APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
-	UStateMachineComponent* StateMachine = Pawn ? Pawn->FindComponentByClass<UStateMachineComponent>() : nullptr;
-	if (ObservedPawn.Get() != Pawn || ObservedStateMachine.Get() != StateMachine)
+	UEscapeAbilitySystemComponent* EscapeASC = Pawn ? Pawn->FindComponentByClass<UEscapeAbilitySystemComponent>() : nullptr;
+	if (ObservedPawn.Get() != Pawn || ObservedASC.Get() != EscapeASC)
 	{
 		UnbindPlayer();
 		ObservedPawn = Pawn;
-		ObservedStateMachine = StateMachine;
+		ObservedASC = EscapeASC;
 		RecentReactions.Reset();
 		ReactionCount = HitBreakCount = KnockDownCount = 0;
-		if (StateMachine)
+		if (EscapeASC)
 		{
-			StateMachine->OnDamageReactionSelected.AddUniqueDynamic(this, &UCombatPlayerDebugWidget::HandleReactionSelected);
+			EscapeASC->OnDamageReactionSelected.AddUniqueDynamic(this, &UCombatPlayerDebugWidget::HandleReactionSelected);
 		}
 	}
 	if (!DebugText.IsValid() || GetVisibility() == ESlateVisibility::Collapsed)
@@ -116,7 +118,8 @@ void UCombatPlayerDebugWidget::RefreshDisplay()
 	}
 
 	FString Display = FString::Printf(TEXT("战斗调试 HUD  |  控制台 ToggleCombatDebugHUD 开关\n玩家：%s\n"), *GetNameSafe(Pawn));
-	const UAbilitySystemComponent* ASC = Pawn ? UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn) : nullptr;
+	const UAbilitySystemComponent* ASC = EscapeASC ? static_cast<const UAbilitySystemComponent*>(EscapeASC)
+		: (Pawn ? UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn) : nullptr);
 	const UEscapeAttributeSet* Attributes = ASC ? ASC->GetSet<UEscapeAttributeSet>() : nullptr;
 	if (Attributes)
 	{
@@ -129,21 +132,21 @@ void UCombatPlayerDebugWidget::RefreshDisplay()
 	{
 		Display += TEXT("属性：未找到 GAS / EscapeAttributeSet\n");
 	}
-	if (StateMachine)
+	if (const UCombatReactionProfileDataAsset* Profile = EscapeASC ? EscapeASC->GetReactionProfile() : nullptr)
 	{
-		Display += FString::Printf(TEXT("镜像状态：%s\n架势反应：%s    破势阈值：%.1f\n破势蒙太奇：%s\n普通受击配置  %s\n大型受击配置  %s\n倒地配置  整合:%s  旧回退(起始:%s 循环:%s 结束:%s)\n"),
-			*StaticEnum<ECharacterState>()->GetDisplayNameTextByValue(static_cast<int64>(StateMachine->GetCurrentState())).ToString(),
-			StateMachine->bPostureReactionEnabled ? TEXT("启用") : TEXT("关闭"), StateMachine->HitBreakThreshold,
-			*GetNameSafe(StateMachine->HitBreakMontage.Get()), *DescribeHitMontages(StateMachine->NormalHitMontages),
-			*DescribeHitMontages(StateMachine->LargeHitMontages),
-			StateMachine->HasValidUnifiedKnockDownMontage() ? *GetNameSafe(StateMachine->KnockDownMontage.Get()) : TEXT("缺"),
-			StateMachine->KnockDownStartMontage ? TEXT("有") : TEXT("缺"),
-			StateMachine->KnockDownLoopMontage ? TEXT("有") : TEXT("缺"),
-			StateMachine->KnockDownEndMontage ? TEXT("有") : TEXT("缺"));
+		Display += FString::Printf(TEXT("反应配置：%s\n架势反应：%s    破势阈值：%.1f\n破势蒙太奇：%s\n普通受击配置  %s\n大型受击配置  %s\n倒地配置  整合:%s  旧回退(起始:%s 循环:%s 结束:%s)\n"),
+			*GetNameSafe(Profile),
+			Profile->bPostureReactionEnabled ? TEXT("启用") : TEXT("关闭"), Profile->HitBreakThreshold,
+			*GetNameSafe(Profile->HitBreakMontage.Get()), *DescribeHitMontages(Profile->NormalHitMontages),
+			*DescribeHitMontages(Profile->LargeHitMontages),
+			Profile->HasValidUnifiedKnockDownMontage() ? *GetNameSafe(Profile->KnockDownMontage.Get()) : TEXT("缺"),
+			Profile->KnockDownStartMontage ? TEXT("有") : TEXT("缺"),
+			Profile->KnockDownLoopMontage ? TEXT("有") : TEXT("缺"),
+			Profile->KnockDownEndMontage ? TEXT("有") : TEXT("缺"));
 	}
 	else
 	{
-		Display += TEXT("状态机：未找到\n");
+		Display += TEXT("反应配置：未绑定 ReactionProfile\n");
 	}
 
 	if (const UCombatActionArbiterComponent* Arbiter = Pawn ? Pawn->FindComponentByClass<UCombatActionArbiterComponent>() : nullptr)

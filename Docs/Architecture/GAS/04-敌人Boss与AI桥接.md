@@ -1,164 +1,81 @@
-# 04 敌人、Boss 与 Behavior Tree 到 GAS
+# 04 敌人、Boss 与 AI 到 GAS 的桥接
 
-这一章把“普通敌人能受击”和“Boss 能按行为树发动 Ability”放在一起看。
+这一章把**普通近战敌人**、**数据驱动 Boss 战术大脑**与**关卡遭遇编排**如何接入 GAS 串起来。更完整的 Boss 战术状态机、葛孚亚资产与刷怪架构另见 [Boss AI 与敌人体系架构](../AI/boss_and_enemy_ai_overview.md)。
 
-## 一、普通敌人的 GAS 装配
+## 一、敌人继承层次与 GAS 装配
 
-文件：[AICharacter_1.h](../../../Source/EscapeGame/AI/AICharacter_1.h)、[AICharacter_1.cpp](../../../Source/EscapeGame/AI/AICharacter_1.cpp)
-
-普通敌人构造时创建：
+文件：[AICharacter_1.h](../../../Source/EscapeGame/AI/AICharacter_1.h)、[EscapeMeleeEnemyCharacter.h](../../../Source/EscapeGame/AI/Enemies/EscapeMeleeEnemyCharacter.h)、[EscapeBossCharacter.h](../../../Source/EscapeGame/AI/Boss/EscapeBossCharacter.h)
 
 ```text
-AAICharacter_1
-  ├─ UEscapeAbilitySystemComponent
-  ├─ UEscapeAttributeSet
-  ├─ UCombatPostureRecoveryComponent
-  └─ UAttributeComponent（旧组件，保留兼容）
+AAICharacter_1（实现 IAbilitySystemInterface / IEscapeCombatDamageable / IEscapeCombatTargetable）
+  ├─ UEscapeAbilitySystemComponent + UEscapeAttributeSet（蓝图类默认值直接配置 10 维属性）
+  ├─ UCombatPostureRecoveryComponent + UCombatReactionProfileDataAsset* ReactionProfile
+  ├─ 4 层 FSM（ActionRequestComp / CombatWindowComp / CombatArbiterComp）+ AttackRuntimeComp
+  ├─ 胶囊体与骨骼网格忽略 ECC_Camera（防近身顶偏第三人称镜头）
+  ├─ AEscapeMeleeEnemyCharacter（普通持械小怪：武器/剑鞘挂载与中断清窗）
+  └─ AEscapeBossCharacter（挂载 UBossTacticalBrainComponent，默认开启常驻基础韧性）
 ```
 
-敌人实现 `IAbilitySystemInterface`，因此 Targeting、Director、Behavior Tree 和测试都可以通过标准 GAS 接口获取 ASC，而不用依赖具体敌人类型。
+历史 `UAttributeComponent` 已物理删除。敌人生命、架势、攻防双暴全部以 `UEscapeAttributeSet` 为唯一事实来源，初始数值在蓝图类默认值（或“敌人初始属性”详情定制面板）直接编辑；自由区精英敌人由 `AFreeRoamEnemySpawner` 在 `SpawnActorDeferred` 期经 `UEscapeEnemyStatScaleEffect` 单次施加 `MaxHealth`/`AttackPower` 倍率。
 
-## 二、敌人的 Health 来源
-
-当前已经确认的边界是：
+## 二、敌人受击与死亡：严格区分“真实击杀”与“非致死销毁”
 
 ```text
-GAS Health = 运行时唯一事实来源
-旧 AttributeComponent = 兼容镜像和初始配置来源
+攻击方 FEscapeAttackHitResolver → ASC::ApplyAttackEffectToTarget(敌人 ASC)
+  ↓
+UEscapeAttributeSet（Clamp、Executable、Health 归零单次广播 OnDeathRequested）
+  ↓
+ASC::DispatchDamageReaction
+  ├─ Boss 普通 Hit（bRouteNormalHitToAdditiveReaction=true）
+  │    → OnAdditiveHitReactionRequested（AdditiveSlot 晃动，不进入 HitReact 僵直，不清空战术计划）
+  └─ 破势 / 弹反后摇 / 倒地 / 眩晕 / 死亡
+       → 路由至 Ability.Reaction.*，并广播 Arbiter::OnPassivePreempted（清空 AI 待发计划、打断近战检测）
+  ↓（致死时）
+UEscapeDeathAbility（施加 UEscapeDeadEffect + 播放站立/倒地死亡蒙太奇）
+  + AAICharacter_1::HandleDeath（停止移动与 AI、关碰撞、广播 OnEnemyDefeated）
 ```
 
-生成时，旧组件的 `MaxHealth` 只被读取一次，用来初始化 GAS：
+> **重要工程契约**：`UEnemyLootDropComponent`、`AFreeRoamEnemySpawner` 与任务击杀统计**只监听 `AAICharacter_1::OnEnemyDefeated`**，绝不监听 `OnDestroyed`。这样在 Boss 遭遇重置或关卡卸载销毁敌人时，绝不会误刷战利品、误记击杀或误算刷怪冷却。
+
+## 三、普通近战小怪如何桥接 GAS
+
+- **攻击能力**：[EscapeEnemyMeleeAbility.h](../../../Source/EscapeGame/Combat/GAS/Abilities/EscapeEnemyMeleeAbility.h) 复用 `UEscapeGameplayAbility` + `AttackRuntime` + `ANS_MeleeWeaponDetection` 管线；内置 `WindupTurnRateDegPerSec = 240°/s` 的 60Hz 前摇追踪（带 `ExtractRootMotionFromTrackRange(0, Position)` 偏航补偿），并在 `HandleDetectionBegin` 触发瞬间锁死朝向，兼顾瞄准精度与玩家闪避/弹反公平性。
+- **亚坛自由区无感知控制器**：[AltusEnemyAIController.h](../../../Source/EscapeGame/AI/Spawning/AltusEnemyAIController.h) 直接继承 `AAIController` 且**不挂载 `UAIPerceptionComponent`**，保证黑板 `TargetActor`、`bIsReturningHome`、`HomeLocation` 唯一由 `BTService_UpdateCombatTarget` 与受门禁保护的受击仇恨维护，彻底杜绝感知事件打断软脱战 `ReturnHome`。
+
+## 四、Boss 战术大脑 + 薄行为树 + 数据驱动攻击能力
+
+旧版“把 E02 权重表硬塞进行为树节点、用 `UAN_CombatTrace` 扫目标”已被法环式数据驱动架构取代：
 
 ```text
-AttributeComp.MaxHealth
-  ↓ BeginPlay
-AbilityAttributeSet.InitMaxHealth
-AbilityAttributeSet.InitHealth
+BTService_UpdateCombatTarget + BTService_BossTacticalEval (10Hz)
+  → UBossTacticalBrainComponent（读取 UBossCombatProfile DataAsset）
+     · 阶段过滤 + 距离/夹角筛选 + SetCoolTime 冷却降权 + 防连续复读
+     · 公开状态公平“读指令”（拟人反应延迟 + 概率 + 独立规则冷却）
+     · afterActOdds 招后对峙 + 监听 Arbiter::OnPassivePreempted 触发 Replan
+  → 薄行为树（BT_Boss_Godefroy）
+     · BTTask_BossSelectMove → BTTask_BossApproachAndFace → BTTask_ActivateCombatAbility
+     · BTTask_BossCombatStrafe（切线绕行维持中距）
+  → UEscapeBossAttackAbility（单一数据驱动能力）
+     · 多部位 FBossHitboxChannel（双骨胶囊 / 单骨球形）并发挂入 AttackRuntime 共享去重
+     · AreaSphere 全向冲击波 + 60Hz 贴身内圈协同扫掠
+     · 60Hz TurnSpeedSegments 前摇追踪（对准 TargetYaw + AnimRootYawDeg 防法环旋身倒冲）+ 判定窗锁向
+     · 局部/整招 Window.Combat.SuperArmor + Window.AI.ComboBranch 招中无缝派生
 ```
 
-运行时受到伤害时：
+- **大体型 Boss 朝向与停步关键契约（2026-12-07 根治）**：
+  1. `BTTask_BossApproachAndFace` 将选招宽扇区 `MaxHalfAngle` 与起手对准容差解耦（`ApproachFaceToleranceDeg = 22°`），仅全周 AOE 或显式身后招免转正；
+  2. 寻路使用 `FAIMoveRequest` 显式关闭 `ReachTestIncludesAgentRadius` 与 `ReachTestIncludesGoalRadius`，消除大胶囊体（`R=72cm`）叠加产生的贴边罚站死区；
+  3. 招中追踪必须补偿动画 `[0, Position]` 累计 RootMotion 偏航角，只旋第 0 帧瞄准轴，绝不抹平动作自带蓄力旋身。
 
-```text
-AAICharacter_1::ApplyDamage
-  ↓
-AbilitySystemComponent->ApplyCombatEffectToTarget(自身 ASC)
-  ↓
-GAS Health 变化
-  ↓
-OnHealthChanged 同步旧组件镜像
-  ↓
-OnDeathRequested 调用 HandleDeath
-```
+## 五、遭遇编排与三阶段转场桥接
 
-`HandleDeath` 负责表现和生命周期：
-
-- 添加 `Action.State.Dead`。
-- 停止移动。
-- 关闭 Capsule 碰撞。
-- 停止 AI。
-- 清空 Blackboard 的 `TargetActor`。
-- 设置 3 秒生命周期。
-
-这说明死亡的“数值触发”在 AttributeSet，死亡的“场景清理”在敌人 Actor。
-
-## 三、BossAttack 读取谁作为目标
-
-BossAttack 不自己搜索最近玩家。它在 Trace 回调中通过 Boss 的 AIController 读取：
-
-```cpp
-AIController->GetBlackboardComponent()->GetValueAsObject(TEXT("TargetActor"));
-```
-
-所以 BossAttack 能否命中，前提是：
-
-1. AI Controller 有 Blackboard。
-2. Service 已经写入 `TargetActor`。
-3. 目标仍然有效、可受击、拥有 ASC。
-4. 动画确实处于 `Window.Combat.AttackTrace`。
-
-## 四、E03 的两个 C++ 节点
-
-### `BTService_UpdateCombatTarget`
-
-文件：[BTService_UpdateCombatTarget.cpp](../../../Source/EscapeGame/AI/Services/BTService_UpdateCombatTarget.cpp)
-
-它每 0.25 秒搜索一次有效的玩家 Pawn，筛选条件包括：
-
-- 不是 Boss 自己。
-- 是玩家控制的 Pawn。
-- 实现 `IEscapeCombatDamageable`。
-- 有项目 ASC。
-- 没有 `Action.State.Dead`。
-- 在 `MaxTargetDistance` 内。
-
-最后统一写入：
-
-```text
-TargetActor
-TargetDistance
-```
-
-它不选择攻击、不计算动作权重、不激活 Ability。
-
-### `BTTask_ActivateCombatAbility`
-
-文件：[BTTask_ActivateCombatAbility.cpp](../../../Source/EscapeGame/AI/Tasks/BTTask_ActivateCombatAbility.cpp)
-
-它只做四件事：
-
-1. 获取行为树的受控 Pawn。
-2. 通过 `IAbilitySystemInterface` 获取项目 ASC。
-3. 把配置的 `AbilityTag` 放进 `FGameplayTagContainer`。
-4. 调用 `TryActivateAbilitiesByTag`。
-
-激活成功返回 `Succeeded`，失败返回 `Failed`，并记录调试事件。
-
-它不直接做伤害，也不在 C++ 中实现 E02 的权重抽选。
-
-## 五、E02 决策表应该如何落到行为树
-
-当前已确认的初始参数是：
-
-| 动作 | 可用距离 | 冷却 | 权重 | 连续限制 |
-| --- | --- | ---: | ---: | --- |
-| 近战连击 | `0~350 UU` | 3 秒 | 60 | 不连续两次 |
-| 重击 | `0~900 UU` | 5 秒 | 10 | 冷却期间不可重复 |
-| 突进 | `350~2000 UU` | 5 秒 | 30 | 近距离不可用 |
-
-决策顺序是：
-
-```text
-先过滤距离、冷却和连续限制
-  ↓
-只保留当前可用动作
-  ↓
-在可用动作中按权重选择
-  ↓
-BTTask_ActivateCombatAbility
-  ↓
-GAS Ability 自己做最终激活校验
-```
-
-这里要区分两层：
-
-- 行为树决定“现在想使用哪种动作”。
-- GAS 决定“这次 Ability 是否真的允许激活”。
-
-## 六、当前仍属于装配/验证的部分
-
-源码桥接已经存在，但以下内容不能仅凭 C++ 文件宣称完成：
-
-- Blackboard 是否真的包含 `TargetActor`、`TargetDistance`、`bBossPhase3`。
-- Behavior Tree 是否正确挂载 Service 和 Task。
-- Montage 是否放置正确的 Window/Trace Notify。
-- Boss Blueprint 是否授予并配置了 `EscapeBossAttackAbility`。
-- E02 权重选择节点是否按设计表装配。
-
-这些属于 UE Editor 装配和后续 PIE 验证，不是 E03 C++ 节点自己能证明的事情。
+- **`UCombatEncounterDirector`**（测试沙盒 `BattleScene`）与 **`ABossArenaController`**（正式关卡 `L_AltusPlateau`）负责 Boss 延迟生成、阶段管理与玩家战败重置。
+- **三阶段与硬控/处决协同**：`EnterBossPhase3()` 检查 `State.Lock.PhaseTransition` 并主动避让 Boss 倒地/硬控态；处决与转阶段共享 `State.Lock.PhaseTransition` 与 `State.Lock.DeathDeferred` 协同锁，防止处决中途被转阶段打断或触发重复移除锁警告。
 
 ## 这一章读完后应该能回答
 
-1. 普通敌人的 Health 为什么说只有 GAS 一份？
-2. BossAttack 为什么依赖 Blackboard 的 `TargetActor`？
-3. Service 和 Task 哪个负责找目标，哪个负责激活？
-4. E02 的权重应该放在哪里，而不是写进哪个 C++ 类？
+1. 为什么敌人掉落与刷怪冷却只能绑定 `OnEnemyDefeated`，而不能绑定 `OnDestroyed`？
+2. 为什么 Boss 战术大脑能完全独立于 `EMasterCombatState`，不破坏 4 层 FSM？
+3. 为什么法环系大体型 Boss 的招中转向必须追踪 `TargetYaw + AnimRootYawDeg`？
+4. Boss 常驻基础韧性（`bRouteNormalHitToAdditiveReaction`）如何防止玩家轻击无限打断起手，同时保留破势/弹反/倒地打断权？
+5. `AAltusEnemyAIController` 为什么刻意不挂载 `UAIPerceptionComponent`？

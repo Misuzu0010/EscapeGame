@@ -1,9 +1,11 @@
 #include "Combat/GAS/CombatPostureRecoveryComponent.h"
 
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
 #include "Engine/World.h"
+#include "GameplayEffectTypes.h"
 #include "TimerManager.h"
 
 UCombatPostureRecoveryComponent::UCombatPostureRecoveryComponent()
@@ -179,8 +181,104 @@ void UCombatPostureRecoveryComponent::RecoverPosture()
 	}
 }
 
+void UCombatPostureRecoveryComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC())
+	{
+		if (const UCombatReactionProfileDataAsset* Profile = ASC->GetReactionProfile())
+		{
+			EnsurePostureThresholdDelegateBound(Profile);
+		}
+	}
+}
+
+void UCombatPostureRecoveryComponent::EnsurePostureThresholdDelegateBound(
+	const UCombatReactionProfileDataAsset* Profile,
+	float InitialPostureOverride)
+{
+	if (!Profile || !Profile->bPostureReactionEnabled)
+	{
+		return;
+	}
+
+	UEscapeAbilitySystemComponent* ASC = ResolveOwnerASC();
+	if (!ASC || !ASC->GetSet<UEscapeAttributeSet>())
+	{
+		return;
+	}
+
+	if (BoundThresholdASC.Get() == ASC && PostureThresholdDelegateHandle.IsValid())
+	{
+		return;
+	}
+
+	UnbindPostureThresholdDelegate();
+
+	BoundThresholdASC = ASC;
+	PostureThresholdDelegateHandle = ASC->GetGameplayAttributeValueChangeDelegate(
+		UEscapeAttributeSet::GetPostureAttribute()).AddUObject(
+			this, &UCombatPostureRecoveryComponent::HandlePostureAttributeChanged);
+
+	if (const UEscapeAttributeSet* Attributes = ASC->GetSet<UEscapeAttributeSet>())
+	{
+		// 使用受击前架势覆盖值初始化，防止懒绑定读到扣架势后的数值导致首轮误判已破势/已解臂。
+		const float BaselinePosture = (InitialPostureOverride >= 0.f) ? InitialPostureOverride : Attributes->GetPosture();
+		if (Profile->HitBreakThreshold > 0.f)
+		{
+			bHitBreakTriggered = BaselinePosture < Profile->HitBreakThreshold;
+		}
+		bKnockDownArmed = BaselinePosture > Profile->KnockDownRearmThreshold;
+	}
+}
+
+void UCombatPostureRecoveryComponent::HandlePostureAttributeChanged(const FOnAttributeChangeData& ChangeData)
+{
+	UEscapeAbilitySystemComponent* ASC = BoundThresholdASC.Get();
+	const UCombatReactionProfileDataAsset* Profile = ASC ? ASC->GetReactionProfile() : nullptr;
+	if (!Profile || !Profile->bPostureReactionEnabled)
+	{
+		return;
+	}
+
+	// 严格 > 阈值才允许重臂：恢复至恰好等于阈值不得提前重臂。
+	if (Profile->HitBreakThreshold > 0.f && ChangeData.NewValue > Profile->HitBreakThreshold)
+	{
+		bHitBreakTriggered = false;
+	}
+	if (ChangeData.NewValue > Profile->KnockDownRearmThreshold)
+	{
+		bKnockDownArmed = true;
+	}
+}
+
+void UCombatPostureRecoveryComponent::UnbindPostureThresholdDelegate()
+{
+	if (UEscapeAbilitySystemComponent* PreviousASC = BoundThresholdASC.Get())
+	{
+		if (PostureThresholdDelegateHandle.IsValid())
+		{
+			PreviousASC->GetGameplayAttributeValueChangeDelegate(UEscapeAttributeSet::GetPostureAttribute())
+				.Remove(PostureThresholdDelegateHandle);
+		}
+	}
+	PostureThresholdDelegateHandle.Reset();
+	BoundThresholdASC.Reset();
+}
+
+void UCombatPostureRecoveryComponent::ResetReactionThresholds()
+{
+	ClearRecoveryTimers();
+	bRecoveryPaused = false;
+	PauseReasons.Reset();
+	bHitBreakTriggered = false;
+	bKnockDownArmed = true;
+}
+
 void UCombatPostureRecoveryComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UnbindPostureThresholdDelegate();
 	ClearRecoveryTimers();
 	PauseReasons.Reset();
 	CachedASC.Reset();

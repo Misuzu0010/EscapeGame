@@ -2,11 +2,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Character/Components/StateMachineComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Combat/WeaponDefinition.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "Equipment/EquipmentComponent.h"
 #include "Equipment/EquipmentDefinition.h"
 #include "Equipment/EscapeEquipmentSaveGame.h"
@@ -20,30 +21,102 @@ namespace
 {
 	struct FEquipmentTestRig
 	{
+		UWorld* World = nullptr;
+		bool bBegunPlay = false;
 		AActor* Owner = nullptr;
 		UEscapeAbilitySystemComponent* ASC = nullptr;
 		UEscapeAttributeSet* Attributes = nullptr;
 		UInventoryComponent* Inventory = nullptr;
 		UEquipmentComponent* Equipment = nullptr;
-		UStateMachineComponent* StateMachine = nullptr;
+
+		FEquipmentTestRig() = default;
+		FEquipmentTestRig(const FEquipmentTestRig&) = delete;
+		FEquipmentTestRig& operator=(const FEquipmentTestRig&) = delete;
+
+		FEquipmentTestRig(FEquipmentTestRig&& Other) noexcept
+			: World(Other.World)
+			, bBegunPlay(Other.bBegunPlay)
+			, Owner(Other.Owner)
+			, ASC(Other.ASC)
+			, Attributes(Other.Attributes)
+			, Inventory(Other.Inventory)
+			, Equipment(Other.Equipment)
+		{
+			Other.World = nullptr;
+			Other.bBegunPlay = false;
+			Other.Owner = nullptr;
+			Other.ASC = nullptr;
+			Other.Attributes = nullptr;
+			Other.Inventory = nullptr;
+			Other.Equipment = nullptr;
+		}
+
+		~FEquipmentTestRig()
+		{
+			if (IsValid(Owner))
+			{
+				Owner->Destroy();
+				Owner = nullptr;
+			}
+			if (World)
+			{
+				if (bBegunPlay)
+				{
+					World->EndPlay(EEndPlayReason::Quit);
+				}
+				if (GEngine)
+				{
+					GEngine->DestroyWorldContext(World);
+				}
+				World->DestroyWorld(false);
+				World = nullptr;
+			}
+		}
 
 		static FEquipmentTestRig Create(int32 InventoryCapacity = 20)
 		{
 			FEquipmentTestRig Rig;
-			Rig.Owner = NewObject<AActor>(GetTransientPackage());
-			Rig.ASC = NewObject<UEscapeAbilitySystemComponent>(Rig.Owner, TEXT("TestASC"));
-			Rig.Attributes = NewObject<UEscapeAttributeSet>(Rig.Owner, TEXT("TestAttributes"));
-			Rig.Inventory = NewObject<UInventoryComponent>(Rig.Owner, TEXT("TestInventory"));
-			Rig.Equipment = NewObject<UEquipmentComponent>(Rig.Owner, TEXT("TestEquipment"));
-			Rig.StateMachine = NewObject<UStateMachineComponent>(Rig.Owner, TEXT("TestStateMachine"));
+			if (GEngine)
+			{
+				Rig.World = UWorld::CreateWorld(EWorldType::Game, false);
+				if (Rig.World)
+				{
+					FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+					WorldContext.SetCurrentWorld(Rig.World);
+					const FURL Url;
+					Rig.World->InitializeActorsForPlay(Url);
+					Rig.World->BeginPlay();
+					Rig.bBegunPlay = true;
+
+					FActorSpawnParameters SpawnParams;
+					SpawnParams.ObjectFlags = RF_Transient;
+					Rig.Owner = Rig.World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
+				}
+			}
+
+			if (!Rig.Owner)
+			{
+				Rig.Owner = NewObject<AActor>(GetTransientPackage(), NAME_None, RF_Transient);
+			}
+
+			Rig.ASC = NewObject<UEscapeAbilitySystemComponent>(Rig.Owner, TEXT("TestASC"), RF_Transient);
+			Rig.Attributes = NewObject<UEscapeAttributeSet>(Rig.Owner, TEXT("TestAttributes"), RF_Transient);
+			Rig.Inventory = NewObject<UInventoryComponent>(Rig.Owner, TEXT("TestInventory"), RF_Transient);
+			Rig.Equipment = NewObject<UEquipmentComponent>(Rig.Owner, TEXT("TestEquipment"), RF_Transient);
 
 			Rig.Owner->AddOwnedComponent(Rig.ASC);
 			Rig.Owner->AddOwnedComponent(Rig.Inventory);
 			Rig.Owner->AddOwnedComponent(Rig.Equipment);
-			Rig.Owner->AddOwnedComponent(Rig.StateMachine);
+
+			if (Rig.World)
+			{
+				Rig.ASC->RegisterComponent();
+				Rig.Inventory->RegisterComponent();
+				Rig.Equipment->RegisterComponent();
+			}
 
 			Rig.ASC->AddAttributeSetSubobject(Rig.Attributes);
-			Rig.ASC->InitAbilityActorInfo(Rig.Owner, Rig.Owner);
+			Rig.ASC->InitializeAbilityActorInfo(Rig.Owner, Rig.Owner);
 
 			Rig.Attributes->InitHealth(100.f);
 			Rig.Attributes->InitMaxHealth(100.f);
@@ -314,8 +387,8 @@ bool FEscapeEquipmentSaveLoadAndCombatGateTest::RunTest(const FString& Parameter
 	TestFalse(TEXT("Corrupted item was not placed into Boots slot"), Rig.Equipment->IsSlotOccupied(EEquipmentSlot::Boots));
 	TestTrue(TEXT("Valid Chest record still loaded"), Rig.Equipment->IsSlotOccupied(EEquipmentSlot::Chest));
 
-	// 3. 死亡态禁止修改装备
-	Rig.StateMachine->SetState(ECharacterState::Dead);
+	// 3. 死亡态禁止修改装备（以 GAS Action.State.Dead 为唯一死亡态真相）
+	Rig.ASC->AddLooseGameplayTag(EscapeGameplayTags::Action_State_Dead);
 	TestFalse(TEXT("CanModifyEquipment false when Dead"), Rig.Equipment->CanModifyEquipment());
 	TestFalse(TEXT("Unequip blocked when Dead"), Rig.Equipment->UnequipSlotToInventory(EEquipmentSlot::Chest));
 

@@ -137,3 +137,18 @@ struct ESCAPEGAME_API FItemStack
 		return !IsEmpty();
 	}
 };
+
+/** 批量预检或发放物品的单个请求条目（供背包容量模拟、宝箱与任务发奖复用）。 */
+USTRUCT(BlueprintType)
+struct ESCAPEGAME_API FItemGrantRequest
+{
+	GENERATED_BODY()
+
+	/** 待存入物品静态数据。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (DisplayName = "物品数据"))
+	FItemData ItemData;
+
+	/** 待存入数量（需大于 0）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "1", DisplayName = "存入数量"))
+	int32 Count = 1;
+};

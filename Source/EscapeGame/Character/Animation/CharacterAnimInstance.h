@@ -14,7 +14,7 @@ class UCharacterMovementComponent;
 class UWindSimulationComponent;
 class UClothLODControllerComponent;
 class USprintComponent;
-class UStateMachineComponent;
+class UEscapeAbilitySystemComponent;
 class UCombatActionArbiterComponent;
 struct FAnimNode_StateMachine;
 
@@ -213,8 +213,8 @@ protected:
 	TWeakObjectPtr<UWindSimulationComponent>WindComponent;
 	TWeakObjectPtr<UClothLODControllerComponent> ClothLODComponent; // 【新增】缓存LOD组件
 	TWeakObjectPtr<USprintComponent>SprintComp;
-	/** 缓存角色状态机，供 AnimBP 状态变量同步读取。 */
-	TWeakObjectPtr<UStateMachineComponent> StateMachineComp;
+	/** 缓存角色 GAS ASC，直接以 State.Debuff.Stun 驱动 AnimBP::bIsStunned。 */
+	TWeakObjectPtr<UEscapeAbilitySystemComponent> CachedASC;
 	TWeakObjectPtr<UCombatActionArbiterComponent> CombatArbiterComp;
 
 private:

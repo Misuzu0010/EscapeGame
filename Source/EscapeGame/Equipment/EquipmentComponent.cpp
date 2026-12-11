@@ -2,7 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeGameplayEffectTypes.h"
@@ -69,9 +68,14 @@ bool UEquipmentComponent::CanModifyEquipment() const
 		return false;
 	}
 
-	if (const UStateMachineComponent* StateMachine = OwnerActor->FindComponentByClass<UStateMachineComponent>())
+	if (const UAbilitySystemComponent* ASC = ResolveOwnerASC())
 	{
-		if (StateMachine->GetCurrentState() == ECharacterState::Dead)
+		if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact))
 		{
 			return false;
 		}

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionTypes.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "Dialogue/EscapeDialogueTypes.h"
 #include "GameFramework/PlayerController.h"

@@ -111,11 +111,6 @@ void UEscapeAirAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	bSavedOrientToMovement = Character->GetCharacterMovement()->bOrientRotationToMovement;
 	Character->GetCharacterMovement()->bOrientRotationToMovement = false;
 	bHasRotationOverride = true;
-	BoundStateMachine = Character->FindComponentByClass<UStateMachineComponent>();
-	if (BoundStateMachine.IsValid())
-	{
-		BoundStateMachine->OnStateChanged.AddDynamic(this, &UEscapeAirAttackAbility::HandleStateChanged);
-	}
 	ASC->OnMeleeDetectionWindowBegin.AddDynamic(this, &UEscapeAirAttackAbility::HandleDetectionBegin);
 	ASC->OnMeleeDetectionWindowEnd.AddDynamic(this, &UEscapeAirAttackAbility::HandleDetectionEnd);
 	MontageTask->OnCompleted.AddDynamic(this, &UEscapeAirAttackAbility::HandleCompleted);
@@ -229,15 +224,6 @@ void UEscapeAirAttackAbility::HandleDetectionEnd(USkeletalMeshComponent* SourceM
 	}
 }
 
-void UEscapeAirAttackAbility::HandleStateChanged(ECharacterState NewState, ECharacterState)
-{
-	if (NewState == ECharacterState::HitReact || NewState == ECharacterState::Stunned ||
-		NewState == ECharacterState::KnockDown || NewState == ECharacterState::Dead)
-	{
-		FinishAttack(true);
-	}
-}
-
 void UEscapeAirAttackAbility::FinishAttack(bool bCancelled)
 {
 	if (IsActive() && !IsEndingEscapeAbility() && CurrentActorInfo)
@@ -267,11 +253,6 @@ void UEscapeAirAttackAbility::OnEscapeAbilityEnd(const FGameplayAbilitySpecHandl
 	{
 		GetWorld()->GetTimerManager().ClearTimer(LandingTimer);
 	}
-	if (BoundStateMachine.IsValid())
-	{
-		BoundStateMachine->OnStateChanged.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleStateChanged);
-	}
-	BoundStateMachine.Reset();
 	if (UEscapeAbilitySystemComponent* ASC = GetEscapeAbilitySystemComponent())
 	{
 		ASC->OnMeleeDetectionWindowBegin.RemoveDynamic(this, &UEscapeAirAttackAbility::HandleDetectionBegin);

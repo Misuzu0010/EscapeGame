@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Combat/Encounter/CombatWaveData.h"
+#include "GameplayTagContainer.h"
 #include "CombatEncounterDirector.generated.h"
 
 UENUM(BlueprintType)
@@ -21,6 +22,8 @@ enum class ECombatEncounterPhase : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEncounterPhaseChanged, ECombatEncounterPhase, NewPhase);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEncounterWaveChanged, int32, WaveIndex);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBossPhaseTransition, AActor*, BossActor);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnEncounterBossDefeated, AActor*, DefeatedBoss);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnEncounterReset);
 
 /**
  * 三阶段战斗遭遇导演。
@@ -45,6 +48,14 @@ public:
 	/** Boss 出生变换。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (DisplayName = "首领出生变换"))
 	FTransform BossSpawnTransform;
+
+	/** 生成 Boss 时在 FinishSpawning 前注入的敌人类型标签（用于任务击杀与统计）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (DisplayName = "首领类型标签"))
+	FGameplayTag BossEnemyTypeTag;
+
+	/** 生成 Boss 时在 FinishSpawning 前注入的索敌半径覆盖（cm，默认 5500 覆盖整座竞技场盆地）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (ClampMin = "0.0", DisplayName = "首领索敌半径覆盖"))
+	float BossAggroRadiusOverride = 5500.0f;
 
 	/** Boss 低于该生命百分比时进入阶段三。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Encounter|Boss", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "首领第三阶段生命比例阈值"))
@@ -74,13 +85,32 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events", meta = (DisplayName = "首领阶段切换事件"))
 	FOnBossPhaseTransition OnBossPhaseTransition;
 
-	/** 开始一次固定三阶段遭遇。 */
+	/** Boss 确认真实击杀（血量归零或持有 Action.State.Dead）时单次广播，与 ResetEncounter 严格隔离。 */
+	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events", meta = (DisplayName = "首领被击败事件"))
+	FOnEncounterBossDefeated OnBossDefeated;
+
+	/** 遭遇因玩家战败或 Boss 异常非致死销毁而重置时单次广播（幂等防重入）。 */
+	UPROPERTY(BlueprintAssignable, Category = "Encounter|Events", meta = (DisplayName = "遭遇战重置事件"))
+	FOnEncounterReset OnEncounterReset;
+
+	/** 开始一次固定三阶段遭遇（WaveDefinitions 为空时直接进入 Boss 战，不闪播 Phase1_Waves）。 */
 	UFUNCTION(BlueprintCallable, Category = "Encounter")
 	void StartEncounter();
 
-	/** 重置遭遇并销毁导演生成的敌人。 */
+	/** 重置遭遇并销毁导演生成的敌人；已处于干净 Completed 态时幂等空操作，不重复广播 OnEncounterReset。 */
 	UFUNCTION(BlueprintCallable, Category = "Encounter")
 	void ResetEncounter();
+
+	/** 立即执行一次遭遇进度评估（供低频计时器与无头自动化测试确定性驱动）。 */
+	UFUNCTION(BlueprintCallable, Category = "Encounter")
+	void CheckEncounterProgress();
+
+	/** 立即结束三阶段转场过渡（移除转阶段锁/无敌、恢复 Boss AI 并复位大脑意图；供计时器与无头测试调用）。 */
+	void FinishBossPhase3Transition();
+
+	/** 查询 Boss 当前是否处于三阶段无敌/暂停大脑的过渡计时期内。 */
+	UFUNCTION(BlueprintPure, Category = "Encounter")
+	bool IsBossPhase3TransitionActive() const;
 
 	/** 获取当前阶段。 */
 	UFUNCTION(BlueprintPure, Category = "Encounter")
@@ -111,14 +141,16 @@ private:
 	void SpawnCurrentWave();
 	/** 生成当前波次的下一个敌人，并在波次完成后停止生成计时器。 */
 	void SpawnNextWaveActor();
-	/** 低频检查清场、Boss 死亡和阶段三生命阈值。 */
-	void CheckEncounterProgress();
-	/** 生成 Boss、设置阶段标签并进入阶段二。 */
+	/** 内部重置实现：通过 bBroadcastReset 区分 StartEncounter 前置清场与外部/异常重置广播。 */
+	void ResetEncounterInternal(bool bBroadcastReset);
+	/** 判断 Boss 是否满足真实致死条件（血量归零、持有 Action.State.Dead 或已完成 HandleDeath）。 */
+	bool IsBossTrulyDefeated(AActor* InBoss) const;
+	/** 完成 Boss 真实击杀结算：先清转阶段计时器与监控，再广播 OnBossDefeated 并切至 Completed。 */
+	void CompleteBossDefeat();
+	/** 使用 SpawnActorDeferred 生成 Boss、在 FinishSpawning 前注入标签与阶段控制权并进入阶段二。 */
 	void SpawnBoss();
 	/** 暂停 Boss AI、添加过渡状态并授予阶段三技能。 */
 	void EnterBossPhase3();
-	/** 移除过渡无敌并恢复 Boss AI。 */
-	void FinishBossPhase3Transition();
 	/** 更新当前阶段，广播事件并同步调试快照。 */
 	void SetPhase(ECombatEncounterPhase NewPhase);
 	/** 判断当前波次数组中是否仍有存活敌人。 */
@@ -168,4 +200,7 @@ private:
 
 	/** 转阶段无敌结束计时器。 */
 	FTimerHandle BossPhase3TransitionTimerHandle;
+
+	/** 重入保护标志：防止 ResetEncounter 回调链（OnPhaseChanged / OnEncounterReset）二次重入破坏状态。 */
+	bool bIsResettingEncounter = false;
 };

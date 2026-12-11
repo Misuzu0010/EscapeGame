@@ -12,6 +12,7 @@
 #include "Character/EscapeGameCharacter.h"
 #include "Character/Components/SprintComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
+#include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
 #include "Core/EscapeGameplayTags.h"
@@ -195,6 +196,14 @@ void UEscapeDodgeAbility::ActivateAbility(
 		AttackAbilityTags.AddTag(EscapeGameplayTags::Ability_Combat_Dodge);
 	}
 	ASC->CancelAbilities(&AttackAbilityTags, nullptr, this);
+	if (bReplaceActiveDodge)
+	{
+		// 升级为翻滚并取消旧闪避后立即关闭旧 DodgeIFrame 残留窗口，防止新翻滚的 DodgeIFrame 被聚合边缘吞掉。
+		if (UCombatWindowComponent* WindowComp = Character->FindComponentByClass<UCombatWindowComponent>())
+		{
+			WindowComp->EndWindowExplicit(EscapeGameplayTags::Window_Combat_DodgeIFrame, INDEX_NONE);
+		}
+	}
 	if (!IsActive() || IsEndingEscapeAbility() || !MontageTask)
 	{
 		return;

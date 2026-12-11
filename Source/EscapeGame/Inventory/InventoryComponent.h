@@ -8,6 +8,7 @@
 #include "InventoryComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInventoryUpdated);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnInventoryItemAdded, const FItemData&, ItemData, int32, AddedCount);
 
 /**
  * 角色背包容器与物品事务组件。
@@ -36,6 +37,17 @@ public:
 	/** 背包内容或标记发生变化时广播，驱动菜单与快捷栏增量刷新。 */
 	UPROPERTY(BlueprintAssignable, Category = "Inventory", meta = (DisplayName = "背包更新事件"))
 	FOnInventoryUpdated OnInventoryUpdated;
+
+	/** 物品实际成功入包（AddedCount > 0）且完成 OnInventoryUpdated 后广播，供任务系统桥接监听。 */
+	UPROPERTY(BlueprintAssignable, Category = "Inventory", meta = (DisplayName = "物品入包事件"))
+	FOnInventoryItemAdded OnItemAdded;
+
+	/**
+	 * 基于当前槽位只读副本模拟全部堆叠合并与空槽分配，判断能否完整容纳整批物品请求。
+	 * 若任意请求 ItemID 无效或数量 <= 0 返回 false；不修改背包任何状态。
+	 */
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool CanFitItems(const TArray<FItemGrantRequest>& Requests) const;
 
 	/**
 	 * 添加物品到背包。

@@ -50,8 +50,20 @@ public:
 
 	/**
 	 * 一键创建/更新尤诺整合倒地蒙太奇 `/Game/ThirdPerson/AnimationAsset/Montages/Knock_Down/AM_KnockDown`，
-	 * 并自动装配至 `/Game/ThirdPerson/Blueprints/BP_Yuno` 的 `StateMachineComp->KnockDownMontage`、编译并落盘保存。
+	 * 并自动装配至 `/Game/ThirdPerson/Blueprints/BP_Yuno` 绑定的 `ReactionProfile`（`DA_Reaction_Yuno->KnockDownMontage`）并落盘保存。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "EscapeGame|Animation|Editor")
 	static bool BuildAndWireYunoKnockDownMontage(bool bSaveAssets = true);
+
+	/**
+	 * 按时间升序重排目标 AnimMontage 的 CompositeSections（修复逆序 Section 导致 UE 区间错判死循环），并刷新缓存与落盘保存。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "EscapeGame|Animation|Editor")
+	static bool SortMontageSectionsAndSave(UAnimMontage* Montage, bool bSaveAsset = true);
+
+	/**
+	 * 设置目标 AnimMontage 的 bEnableAutoBlendOut 标志并可选落盘保存（如关闭倒地死亡蒙太奇自动融回站姿）。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "EscapeGame|Animation|Editor")
+	static bool SetMontageAutoBlendOutAndSave(UAnimMontage* Montage, bool bAutoBlendOut, bool bSaveAsset = true);
 };

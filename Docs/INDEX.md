@@ -11,8 +11,17 @@
 - [collaboration_rules](AI_Memory/collaboration_rules.md)：UE5 项目协作约定
 - [README](AI_Memory/README.md)：项目记忆入口
 
+## Architecture/AI
+
+- [boss_and_enemy_ai_overview](Architecture/AI/boss_and_enemy_ai_overview.md)：Boss AI 与敌人体系架构
+
+## Architecture/Camera
+
+- [camera_system_overview](Architecture/Camera/camera_system_overview.md)：第三人称摄像机系统全景架构
+
 ## Architecture/Combat
 
+- [combat_camera_feedback](Architecture/Combat/combat_camera_feedback.md)：战斗摄像机反馈
 - [combat_runtime_overview](Architecture/Combat/combat_runtime_overview.md)：战斗运行时职责与当前证据
 
 ## Architecture/Dialogue
@@ -24,10 +33,22 @@
 - [01-角色与ASC](Architecture/GAS/01-角色与ASC.md)：01 角色、ActorInfo 与 ASC
 - [02-属性与GameplayEffect](Architecture/GAS/02-属性与GameplayEffect.md)：02 属性、GameplayEffect 与 Execution
 - [03-Ability与动画事件](Architecture/GAS/03-Ability与动画事件.md)：03 GameplayAbility、Montage 与动画事件
-- [04-敌人Boss与AI桥接](Architecture/GAS/04-敌人Boss与AI桥接.md)：04 敌人、Boss 与 Behavior Tree 到 GAS
-- [05-特殊状态与处决](Architecture/GAS/05-特殊状态与处决.md)：05 PowerAttack、Parry 与 Execution
+- [04-敌人Boss与AI桥接](Architecture/GAS/04-敌人Boss与AI桥接.md)：04 敌人、Boss 与 AI 到 GAS 的桥接
+- [05-特殊状态与处决](Architecture/GAS/05-特殊状态与处决.md)：05 特殊状态、被动反应与处决
 - [06-调试测试与常见误区](Architecture/GAS/06-调试测试与常见误区.md)：06 调试、测试与常见误区
 - [README](Architecture/GAS/README.md)：EscapeGame GAS 代码导读
+
+## Architecture/Inventory
+
+- [inventory_equipment_interaction_overview](Architecture/Inventory/inventory_equipment_interaction_overview.md)：背包、11 槽装备与世界交互/掉落架构
+
+## Architecture/UI
+
+- [ui_v2_and_tuner_overview](Architecture/UI/ui_v2_and_tuner_overview.md)：UI v2《星月断章》、编辑器 Builder 与 `F6` 实时调优台架构
+
+## Architecture/World
+
+- [altus_plateau_level_and_gameplay_loop](Architecture/World/altus_plateau_level_and_gameplay_loop.md)：亚坛高原正式关卡（`L_AltusPlateau`）与阶段 B 玩法闭环架构
 
 ## Architecture
 
@@ -150,6 +171,10 @@
 - [2026-12-07-ui-v2-astral-elden-assembly](DevelopmentLogs/2026-12-07-ui-v2-astral-elden-assembly.md)：2026-12-07：《星月断章》UI v2 素材套件、5 套界面 14 个蓝图全量拼装与平面排版精修
 - [2026-12-08-boss-multi-hitbox-posture-recovery-and-moveset](DevelopmentLogs/2026-12-08-boss-multi-hitbox-posture-recovery-and-moveset.md)：2026-12-08：Boss 多部位近战判定、破势/倒地恢复状态机闭环与葛孚亚（c4750）招式扩充
 - [2026-12-08-knockdown-unified-montage-and-hitbreak-fix](DevelopmentLogs/2026-12-08-knockdown-unified-montage-and-hitbreak-fix.md)：2026-12-08：倒地（BreakDown / KnockDown）三段整合蒙太奇重构与破势（HitBreak）状态机边界修复
+- [2026-12-08-retire-statemachine-to-gas](DevelopmentLogs/2026-12-08-retire-statemachine-to-gas.md)：2026-12-08：退役旧 `UStateMachineComponent` / `UEscapeCombatComponent` 并将被动战斗反应全量迁移至 GAS（2026-12-10 回填）
+- [2026-12-10-altus-plateau-level-and-pcg-biome](DevelopmentLogs/2026-12-10-altus-plateau-level-and-pcg-biome.md)：2026-12-10：亚坛高原正式关卡 `/Game/Maps/L_AltusPlateau` 搭建、生态聚簇 PCG 与渲染性能闭环
+- [2026-12-10-boss-godefroy-materials-textures-and-winding-fix](DevelopmentLogs/2026-12-10-boss-godefroy-materials-textures-and-winding-fix.md)：2026-12-10：「接肢」葛孚亚（c4750）贴图材质重构与全网格翻面绕序根治（2026-12-11 回填）
+- [2026-12-11-altus-plateau-phase-b-gameplay-loop](DevelopmentLogs/2026-12-11-altus-plateau-phase-b-gameplay-loop.md)：2026-12-11：亚坛高原阶段 B 完整玩法闭环、Boss 倒地/处决根治与多句对话系统重构
 - [README](DevelopmentLogs/README.md)：开发日志
 
 ## 根目录
@@ -257,7 +282,9 @@
 
 - [batch_anim_root_motion_tool](Reference/Guides/batch_anim_root_motion_tool.md)：批量启用动画 Root Motion 工具
 - [character_attribute_defaults](Reference/Guides/character_attribute_defaults.md)：角色战斗属性默认值
+- [combat_attribute_damage](Reference/Guides/combat_attribute_damage.md)：战斗属性与三类结算规则
 - [combat_player_debug_hud](Reference/Guides/combat_player_debug_hud.md)：玩家战斗调试 HUD
+- [enemy_attribute_editing](Reference/Guides/enemy_attribute_editing.md)：敌人属性与每次命中架势伤害的编辑
 - [inventory_ui_interactions](Reference/Guides/inventory_ui_interactions.md)：背包 UI 交互接线
 - [lyra_project_guide](Reference/Guides/lyra_project_guide.md)：Lyra 项目导读指南
 - [resource_importer_euw_setup](Reference/Guides/resource_importer_euw_setup.md)：ResourceImporter EUW 使用与重建指南

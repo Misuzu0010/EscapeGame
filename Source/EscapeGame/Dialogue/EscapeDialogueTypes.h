@@ -188,13 +188,43 @@ struct ESCAPEGAME_API FDialogueNode
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "说话者标识"))
 	FGameplayTag SpeakerID;
 
-	// 当前节点显示的正文台词。
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "对白正文"))
+	// 同节点内的多句连续对白（非空时优先于 SpeakerText，由左键/确认键逐句推进；播至末句才展示选项，再继续则沿 NextNodeID 跳转或结束）。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "多句对白列表"))
+	TArray<FText> Lines;
+
+	// 当前节点单句正文台词（兼容旧资产与简单单句节点；当 Lines 非空时优先读取 Lines）。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "对白正文（单句兜底）"))
 	FText SpeakerText;
+
+	// 返回本节点有效句数（优先使用 Lines；未填 Lines 时若 SpeakerText 非空则为 1 句，否则 0 句）。
+	int32 GetLineCount() const
+	{
+		return !Lines.IsEmpty() ? Lines.Num() : (SpeakerText.IsEmpty() ? 0 : 1);
+	}
+
+	// 无状态按句下标解析当前应渲染的句子文本（严格只读，不修改静态资产）。
+	FText GetLineText(const int32 LineIndex) const
+	{
+		if (!Lines.IsEmpty())
+		{
+			return Lines.IsValidIndex(LineIndex) ? Lines[LineIndex] : FText::GetEmpty();
+		}
+		return LineIndex == 0 ? SpeakerText : FText::GetEmpty();
+	}
+
+	// 判断给定句下标之后是否还有未播完的后续句子。
+	bool HasNextLine(const int32 LineIndex) const
+	{
+		return LineIndex >= 0 && (LineIndex + 1) < GetLineCount();
+	}
 
 	// 节点用途。普通对白用 Line；只有选项可选时用 Choice；结束对话用 Exit。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "节点类型"))
 	EDialogueNodeType NodeType = EDialogueNodeType::Line;
+
+	// 线性台词节点（无可用选项且非 Exit）点击或按继续键后自动跳转的下一节点 ID；为空时直接结束对话。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "下一节点标识"))
+	FGameplayTag NextNodeID;
 
 	// 进入这个节点前要满足的条件。条件不满足时，Subsystem 应跳过、走备用分支或结束。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="对话|节点", meta = (DisplayName = "进入条件"))

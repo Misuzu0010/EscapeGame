@@ -4,7 +4,6 @@
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
 #include "Combat/FSM/ActionRequestComponent.h"
@@ -25,6 +24,14 @@ UEscapeGameplayAbility::UEscapeGameplayAbility()
 {
 	// 每个 Avatar 保留独立 Ability 实例，允许安全保存连招段、窗口和 Montage Task 状态。
 	InstancingPolicy = EGameplayAbilityInstancingPolicy::InstancedPerActor;
+
+	// 在基类统一收敛所有主动战斗能力的硬控与死亡阻断标签，消除各子类漏配差异。
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::Action_State_Dead);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Stun);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Knockdown);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_HitBreak);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Debuff_Parried);
+	ActivationBlockedTags.AddTag(EscapeGameplayTags::State_Status_Blocking);
 }
 
 void UEscapeGameplayAbility::InitializeEscapeAbilityTags(const FGameplayTag& InAbilityTag)
@@ -280,17 +287,20 @@ bool UEscapeGameplayAbility::CanActivateAbility(
 		return bHitEscapeReady;
 	}
 
-	const UStateMachineComponent* StateMachine = AvatarActor
-		? AvatarActor->FindComponentByClass<UStateMachineComponent>()
-		: nullptr;
-	if (!StateMachine)
+	if (const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr)
 	{
-		return true;
+		if (ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Parried) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact) ||
+			ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Blocking))
+		{
+			return false;
+		}
 	}
-
-	const ECharacterState State = StateMachine->GetCurrentState();
-	return State != ECharacterState::Dead && State != ECharacterState::Stunned &&
-		State != ECharacterState::HitReact && State != ECharacterState::KnockDown && State != ECharacterState::Block;
+	return true;
 }
 
 UEscapeAbilitySystemComponent* UEscapeGameplayAbility::GetEscapeAbilitySystemComponent() const

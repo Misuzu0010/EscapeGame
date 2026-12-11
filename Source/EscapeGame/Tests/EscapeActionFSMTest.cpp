@@ -6,12 +6,13 @@
 #include "Character/Animation/CharacterAnimData.h"
 #include "Character/EscapeGameCharacter.h"
 #include "Character/Components/SprintComponent.h"
-#include "Character/Components/StateMachineComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/ActionRequestComponent.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatFSMTypes.h"
 #include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/Abilities/EscapeBossAttackAbility.h"
+#include "Combat/GAS/Abilities/EscapeBuffAbility.h"
 #include "Combat/GAS/Abilities/EscapeDodgeAbility.h"
 #include "Combat/GAS/Abilities/EscapeLightComboAbility.h"
 #include "Combat/GAS/Abilities/EscapePowerAttackAbility.h"
@@ -436,6 +437,11 @@ bool FEscapeCombatFSMNonCombatClosureTest::RunTest(const FString& Parameters)
 	Participant->RegisterComponent();
 	Dialogue->DialogueID = EscapeGameplayTags::Dialogue_Gatekeeper_Intro;
 	Dialogue->StartNodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	FDialogueNode RootNode;
+	RootNode.NodeID = EscapeGameplayTags::Dialogue_Node_Gatekeeper_Root;
+	RootNode.NodeType = EDialogueNodeType::Line;
+	RootNode.SpeakerText = FText::FromString(TEXT("止步。"));
+	Dialogue->Nodes.Add(RootNode);
 	Participant->bCanTalk = true;
 	Participant->DialogueDefinition = Dialogue;
 
@@ -458,7 +464,7 @@ bool FEscapeCombatFSMNonCombatClosureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("进入死亡终态后主态应为 Dead。"), Arbiter->GetMasterState(), EMasterCombatState::Dead);
 	Arbiter->ResetForRespawn();
 	TestEqual(TEXT("ResetForRespawn 后主态必须回归 Idle。"), Arbiter->GetMasterState(), EMasterCombatState::Idle);
-	TestEqual(TEXT("ResetForRespawn 后 StateMachineComp 必须回归 Idle。"), TestChar->StateMachineComp->GetCurrentState(), ECharacterState::Idle);
+	TestFalse(TEXT("ResetForRespawn 后 GAS ASC 必须清除 IsDeathApplied()。"), ASC->IsDeathApplied());
 	TestFalse(TEXT("ResetForRespawn 后必须移除 Action.State.Dead。"), ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead));
 	TestFalse(TEXT("ResetForRespawn 后应脱离交战态。"), Arbiter->IsInCombat());
 
@@ -497,7 +503,6 @@ bool FEscapeCombatFSMExplorationCombatModeTest::RunTest(const FString& Parameter
 	Sprint->RegisterComponent();
 	Sprint->AbilitySystemComponent = TestChar->GetEscapeAbilitySystemComponent();
 	Sprint->AbilityAttributeSet = TestChar->GetAbilityAttributeSet();
-	Sprint->StateMachine = TestChar->StateMachineComp;
 	Sprint->CombatArbiterComp = TestChar->CombatArbiterComp;
 	Sprint->OwnerCharacter = TestChar;
 	Sprint->MovementComp = TestChar->GetCharacterMovement();
@@ -757,11 +762,9 @@ bool FEscapeCombatFSMPassivePriorityAndDeathTest::RunTest(const FString& Paramet
 
 	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
 	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
-	UStateMachineComponent* StateMachine = TestChar->StateMachineComp;
 	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
 	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
 		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
-		!TestNotNull(TEXT("StateMachine 有效"), StateMachine) ||
 		!TestNotNull(TEXT("Movement 有效"), Movement))
 	{
 		return false;
@@ -773,7 +776,7 @@ bool FEscapeCombatFSMPassivePriorityAndDeathTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("应成功进入 Stunned 硬控态。"),
 		Arbiter->EnterPassiveReactionState(EDamageReactionType::Stun, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 0.5f));
 	TestEqual(TEXT("主态应为 Stunned。"), Arbiter->GetMasterState(), EMasterCombatState::Stunned);
-	TestTrue(TEXT("应持有 State.Debuff.Stun 标签。"), ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+	TestTrue(TEXT("应持有 State.Debuff.Stun 标签（由 GAS UEscapeStunEffect 授予）。"), ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
 
 	TestFalse(TEXT("Stunned 期间普通 Hit 必须被单调优先级表拒绝，不得降级。"),
 		Arbiter->EnterPassiveReactionState(EDamageReactionType::Hit, EscapeGameplayTags::Ability_Combat_EnemyMelee, nullptr, 0.2f));
@@ -785,8 +788,10 @@ bool FEscapeCombatFSMPassivePriorityAndDeathTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("KnockDown 优先级高于 Stunned，应允许单调升级。"),
 		Arbiter->EnterPassiveReactionState(EDamageReactionType::KnockDown, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 0.8f));
 	TestEqual(TEXT("升级后主态应为 KnockDown。"), Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
-	TestTrue(TEXT("应持有 State.Debuff.Knockdown 标签。"),
+	TestTrue(TEXT("应持有 State.Debuff.Knockdown 标签（由 GAS UEscapeKnockDownAbility 授予）。"),
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
+	TestFalse(TEXT("升级至 KnockDown 后应由 GAS 自动取消 Stun 并移除 State.Debuff.Stun。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
 
 	TestFalse(TEXT("KnockDown 期间普通 Hit 不得降级。"),
 		Arbiter->EnterPassiveReactionState(EDamageReactionType::Hit, EscapeGameplayTags::Ability_Combat_EnemyMelee, nullptr, 0.2f));
@@ -796,20 +801,25 @@ bool FEscapeCombatFSMPassivePriorityAndDeathTest::RunTest(const FString& Paramet
 	TestTrue(TEXT("State.Debuff.Knockdown 标签必须完整保留。"),
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
 
-	// 4. 死亡结算不得被镜像 Dead 状态短路，StateMachine->ApplyDeath() 必须真实停用移动并置位 bDeathApplied。
-	TestFalse(TEXT("进入死亡前 StateMachine 不应标记 bDeathApplied。"), StateMachine->IsDeathApplied());
+	// 4. 死亡结算经 GAS UEscapeDeathAbility 施加 Infinite UEscapeDeadEffect 并真实停用移动、置位 IsDeathApplied()。
+	TestFalse(TEXT("进入死亡前 ASC 不应标记 IsDeathApplied。"), ASC->IsDeathApplied());
 	TestTrue(TEXT("死亡必须抢占 KnockDown 进入 Dead 终态。"),
 		Arbiter->EnterPassiveReactionState(EDamageReactionType::Death, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 1.0f));
 	TestEqual(TEXT("主态必须切换至 Dead。"), Arbiter->GetMasterState(), EMasterCombatState::Dead);
-	TestEqual(TEXT("镜像状态必须同步为 Dead。"), StateMachine->GetCurrentState(), ECharacterState::Dead);
-	TestTrue(TEXT("即使镜像已先写入 Dead，ApplyDeath() 也绝不能短路，必须置位 IsDeathApplied()。"),
-		StateMachine->IsDeathApplied());
-	TestEqual(TEXT("ApplyDeath() 必须实际禁用角色移动组件（MOVE_None）。"),
+	TestTrue(TEXT("进入死亡后 GAS 必须授予 Action.State.Dead 标签。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead));
+	TestTrue(TEXT("UEscapeDeathAbility 必须置位 IsDeathApplied()。"),
+		ASC->IsDeathApplied());
+	TestEqual(TEXT("UEscapeDeathAbility 必须实际禁用角色移动组件（MOVE_None）。"),
 		Movement->MovementMode.GetValue(), MOVE_None);
 	TestFalse(TEXT("进入 Dead 终态后 Arbiter 应关闭无意义 Tick。"), Arbiter->IsComponentTickEnabled());
 
 	Arbiter->ResetForRespawn();
-	TestFalse(TEXT("ResetForRespawn 后必须复位 IsDeathApplied()。"), StateMachine->IsDeathApplied());
+	TestFalse(TEXT("ResetForRespawn 后必须复位 IsDeathApplied()。"), ASC->IsDeathApplied());
+	TestFalse(TEXT("ResetForRespawn 后必须移除 Action.State.Dead。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::Action_State_Dead));
+	TestEqual(TEXT("ResetForRespawn 后必须恢复 MOVE_Walking。"),
+		Movement->MovementMode.GetValue(), MOVE_Walking);
 	TestTrue(TEXT("ResetForRespawn 后应重新恢复 Arbiter Tick。"), Arbiter->IsComponentTickEnabled());
 
 	return true;
@@ -1126,17 +1136,18 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
 	UEscapeAttributeSet* Attributes = TestChar->GetAbilityAttributeSet();
 	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
-	UStateMachineComponent* StateMachine = TestChar->StateMachineComp;
 	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
 	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
 		!TestNotNull(TEXT("Attributes 有效"), Attributes) ||
 		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
-		!TestNotNull(TEXT("StateMachine 有效"), StateMachine) ||
 		!TestNotNull(TEXT("Movement 有效"), Movement))
 	{
 		return false;
 	}
 
+	UCombatReactionProfileDataAsset* Profile = NewObject<UCombatReactionProfileDataAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestChar->ReactionProfile = Profile;
+	ASC->SetReactionProfile(Profile);
 	Movement->SetMovementMode(MOVE_Walking);
 
 	// 1. 整合倒地蒙太奇三段 Section 校验：缺 Section 返回 false，补齐 Start/Loop/End 后返回 true。
@@ -1149,26 +1160,26 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 		Sec.SetTime(Time);
 		UnifiedMontage->CompositeSections.Add(Sec);
 	};
-	StateMachine->KnockDownMontage = UnifiedMontage;
-	TestFalse(TEXT("空 Section 蒙太奇不得通过整合倒地校验。"), StateMachine->HasValidUnifiedKnockDownMontage());
+	Profile->KnockDownMontage = UnifiedMontage;
+	TestFalse(TEXT("空 Section 蒙太奇不得通过整合倒地校验。"), Profile->HasValidUnifiedKnockDownMontage());
 
 	AddSection(TEXT("Start"), TEXT("Loop"), 0.f);
 	AddSection(TEXT("Loop"), TEXT("Loop"), 1.f);
-	TestFalse(TEXT("缺少 End Section 时不得通过整合倒地校验。"), StateMachine->HasValidUnifiedKnockDownMontage());
+	TestFalse(TEXT("缺少 End Section 时不得通过整合倒地校验。"), Profile->HasValidUnifiedKnockDownMontage());
 
 	AddSection(TEXT("End"), NAME_None, 2.26f);
-	TestTrue(TEXT("含 Start/Loop/End 三个 Section 的整合蒙太奇必须通过校验。"), StateMachine->HasValidUnifiedKnockDownMontage());
+	TestTrue(TEXT("含 Start/Loop/End 三个 Section 的整合蒙太奇必须通过校验。"), Profile->HasValidUnifiedKnockDownMontage());
 
 	// 2. HitBreak 破势边界：架势从 100 恰好打到阈值 30 不触发破势；再从 30 打到 10 必须触发破势（不能因 PreviousPosture==Threshold 漏触发）。
-	StateMachine->bPostureReactionEnabled = true;
-	StateMachine->HitBreakThreshold = 30.f;
-	StateMachine->KnockDownRearmThreshold = 30.f;
+	Profile->bPostureReactionEnabled = true;
+	Profile->HitBreakThreshold = 30.f;
+	Profile->KnockDownRearmThreshold = 30.f;
 	Attributes->SetMaxPosture(100.f);
 	Attributes->SetPosture(100.f);
 	Attributes->SetMaxHealth(200.f);
 	Attributes->SetHealth(200.f);
 
-	auto SendPostureHit = [StateMachine, Attributes](float NewPosture, float PostureDelta)
+	auto SendPostureHit = [ASC, Attributes](float NewPosture, float PostureDelta)
 	{
 		Attributes->SetPosture(NewPosture);
 		FCombatDamageContext Ctx;
@@ -1179,31 +1190,31 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 		Res.ActualDamage = 5.f;
 		Res.bPostureDamageApplied = PostureDelta > 0.f;
 		Res.ActualPostureDamage = PostureDelta;
-		StateMachine->RequestDamageReaction(Ctx, Res);
+		ASC->DispatchDamageReaction(Ctx, Res);
 	};
 
 	// 第 1 击：100 -> 30（恰好等于阈值，不触发 HitBreak，进入普通 HitReact）
 	SendPostureHit(30.f, 70.f);
 	TestEqual(TEXT("架势恰好打到阈值 30 时 Arbiter 不应升级为 Stunned(HitBreak)，应停在 HitReact。"),
 		Arbiter->GetMasterState(), EMasterCombatState::HitReact);
-	TestEqual(TEXT("镜像状态应为 HitReact，绝不触发 MainLocomotion::Stunned。"),
-		StateMachine->GetCurrentState(), ECharacterState::HitReact);
+	TestTrue(TEXT("普通受击应持有 State.Control.HitReact。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Control_HitReact));
+	TestFalse(TEXT("普通受击绝不得授予 State.Debuff.Stun（避免触发 ABP MainLocomotion::Stunned）。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
 
 	// 清理普通受击，回到 Idle
-	StateMachine->ClearHitReaction();
-	StateMachine->SetState(ECharacterState::Idle);
 	Arbiter->ExitPassiveReactionState(EMasterCombatState::HitReact);
 
 	// 第 2 击：30 -> 10（从等于阈值跌破至严格小于阈值，必须触发 HitBreak）
 	SendPostureHit(10.f, 20.f);
 	TestEqual(TEXT("从阈值 30 跌破至 10 时必须触发 HitBreak（Arbiter 切入 Stunned）。"),
 		Arbiter->GetMasterState(), EMasterCombatState::Stunned);
-	TestEqual(TEXT("HitBreak 期间 StateMachine 镜像仍保持 HitReact，不触发 MainLocomotion::Stunned。"),
-		StateMachine->GetCurrentState(), ECharacterState::HitReact);
+	TestTrue(TEXT("HitBreak 期间应持有规范标签 State.Debuff.HitBreak。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak));
+	TestFalse(TEXT("HitBreak 期间不得授予 State.Debuff.Stun，确保不误触发 ABP MainLocomotion::Stunned。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
 
 	// 清理 HitBreak，仅恢复至 30（未严格超过阈值），再次从 30 -> 10 不得重复触发 HitBreak
-	StateMachine->ClearHitReaction();
-	StateMachine->SetState(ECharacterState::Idle);
 	Arbiter->ExitPassiveReactionState(EMasterCombatState::Stunned);
 	Attributes->SetPosture(30.f);
 	SendPostureHit(10.f, 20.f);
@@ -1214,8 +1225,6 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 	SendPostureHit(0.f, 10.f);
 	TestEqual(TEXT("架势归零后 Arbiter 主态必须切换为 KnockDown。"),
 		Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
-	TestEqual(TEXT("架势归零后 StateMachine 状态必须切换为 KnockDown。"),
-		StateMachine->GetCurrentState(), ECharacterState::KnockDown);
 	TestTrue(TEXT("倒地期间必须持有 State.Debuff.Knockdown 标签。"),
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
 	TestTrue(TEXT("架势归零期间必须持有 State.Status.Executable 标签。"),
@@ -1235,8 +1244,8 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 
 	// 4. 倒地流程正常结束起身回待机后：必须自动解冻恢复、回满架势、清除 Executable 并重臂下一轮 HitBreak/KnockDown。
 	AdvanceWorldTimers(2.1f);
-	TestEqual(TEXT("倒地起身结束后 StateMachine 应回归 Idle。"),
-		StateMachine->GetCurrentState(), ECharacterState::Idle);
+	TestFalse(TEXT("倒地起身结束后 GAS 必须移除 State.Debuff.Knockdown。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Knockdown));
 	TestEqual(TEXT("倒地起身结束后 Arbiter 应回归 Idle。"),
 		Arbiter->GetMasterState(), EMasterCombatState::Idle);
 	TestEqual(TEXT("倒地起身结束后应自动恢复满架势，避免卡死在 0 架势罚站。"),
@@ -1255,9 +1264,8 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 		Arbiter->GetMasterState(), EMasterCombatState::KnockDown);
 
 	// 5. 未启用架势反应的普通敌人架势打空后，持续受击不得无限重置恢复延迟导致永久卡死在 Executable。
-	StateMachine->CancelActivePassiveReactions();
 	Arbiter->ResetForRespawn();
-	StateMachine->bPostureReactionEnabled = false;
+	Profile->bPostureReactionEnabled = false;
 	Attributes->SetMaxPosture(100.f);
 	Attributes->SetPosture(100.f);
 	TestChar->PostureRecoveryComp->RecoveryDelay = 1.0f;
@@ -1275,6 +1283,105 @@ bool FEscapeCombatFSMUnifiedKnockDownAndHitBreakTest::RunTest(const FString& Par
 		Attributes->GetPosture() > 0.f);
 	TestFalse(TEXT("架势开始回复后必须立即清除 State.Status.Executable。"),
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEscapeCombatFSMGASPassiveReactionsAndBugFixesTest,
+	"EscapeGame.Combat.FSM.GASPassiveReactionsAndBugFixes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEscapeCombatFSMGASPassiveReactionsAndBugFixesTest::RunTest(const FString& Parameters)
+{
+	FFSMTestWorldFixture Fixture;
+	if (!TestTrue(TEXT("应成功初始化 GAS 被动反应回归测试 World。"), Fixture.Init()))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	AAICharacter_1* TestChar = Fixture.World->SpawnActor<AAICharacter_1>(
+		AAICharacter_1::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!TestNotNull(TEXT("测试角色有效"), TestChar))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		if (IsValid(TestChar))
+		{
+			TestChar->Destroy();
+		}
+	};
+
+	UEscapeAbilitySystemComponent* ASC = TestChar->GetEscapeAbilitySystemComponent();
+	UCombatActionArbiterComponent* Arbiter = TestChar->CombatArbiterComp;
+	UCombatWindowComponent* WindowComp = TestChar->CombatWindowComp;
+	UCharacterMovementComponent* Movement = TestChar->GetCharacterMovement();
+	if (!TestNotNull(TEXT("ASC 有效"), ASC) ||
+		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
+		!TestNotNull(TEXT("WindowComp 有效"), WindowComp) ||
+		!TestNotNull(TEXT("Movement 有效"), Movement))
+	{
+		return false;
+	}
+	Movement->SetMovementMode(MOVE_Walking);
+
+	auto AdvanceWorldTimers = [&Fixture](float DeltaSeconds)
+	{
+		++GFrameCounter;
+		Fixture.World->GetTimerManager().Tick(0.016f);
+		++GFrameCounter;
+		Fixture.World->GetTimerManager().Tick(DeltaSeconds);
+	};
+
+	// 1. 非法 Duration <= 0 眩晕申请必须被拒绝且不得残留 State.Debuff.Stun 或锁定主态。
+	TestFalse(TEXT("Duration=0 的眩晕申请必须被拒绝。"), ASC->ApplyStunReaction(0.f));
+	TestFalse(TEXT("Duration<0 的眩晕申请必须被拒绝。"), ASC->ApplyStunReaction(-0.5f));
+	TestFalse(TEXT("拒绝非法眩晕后不得持有 State.Debuff.Stun。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+	TestEqual(TEXT("拒绝非法眩晕后 Arbiter 必须保持 Idle。"), Arbiter->GetMasterState(), EMasterCombatState::Idle);
+
+	// 2. HitBreak 与独立 Stun 语义分离：HitBreak 授予 State.Debuff.HitBreak 且绝不污染 State.Debuff.Stun（保护 ABP_Final_Samurai::bIsStunned）。
+	TestTrue(TEXT("进入 HitBreak 破势应成功。"),
+		Arbiter->EnterPassiveReactionState(EDamageReactionType::HitBreak, EscapeGameplayTags::Ability_Combat_BossAttack, nullptr, 0.5f));
+	TestTrue(TEXT("HitBreak 期间应持有 State.Debuff.HitBreak。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak));
+	TestFalse(TEXT("HitBreak 期间绝不能授予 State.Debuff.Stun（避免误触 AnimBP 眩晕态）。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+	Arbiter->ExitPassiveReactionState(EMasterCombatState::Stunned);
+	TestFalse(TEXT("退出 HitBreak 后 State.Debuff.HitBreak 必须对称清理。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_HitBreak));
+	TestEqual(TEXT("退出 HitBreak 后 Arbiter 必须回归 Idle。"), Arbiter->GetMasterState(), EMasterCombatState::Idle);
+
+	// 3. 合法独立眩晕必须授予 State.Debuff.Stun 并在到期后自动对称释放。
+	TestTrue(TEXT("合法正数眩晕应成功激活 UEscapeStunAbility。"), ASC->ApplyStunReaction(0.5f));
+	TestTrue(TEXT("独立眩晕期间必须持有 State.Debuff.Stun。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+	TestEqual(TEXT("独立眩晕期间 Arbiter 主态应为 Stunned。"), Arbiter->GetMasterState(), EMasterCombatState::Stunned);
+	AdvanceWorldTimers(0.6f);
+	TestFalse(TEXT("独立眩晕到期后必须自动移除 State.Debuff.Stun。"),
+		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Debuff_Stun));
+	TestEqual(TEXT("独立眩晕到期后 Arbiter 必须自动回归 Idle。"), Arbiter->GetMasterState(), EMasterCombatState::Idle);
+
+	// 4. UEscapeBuffAbility 在无待执行载荷时 CanActivateAbility 必须返回 false（避免误打断当前动作）。
+	const FGameplayAbilitySpecHandle BuffHandle = ASC->GiveAbility(FGameplayAbilitySpec(UEscapeBuffAbility::StaticClass(), 1, INDEX_NONE, TestChar));
+	TestTrue(TEXT("Buff Ability 句柄应有效。"), BuffHandle.IsValid());
+	TestFalse(TEXT("无 PendingBuffDefinition 时 Arbiter 预检必须拒绝 Buff 能力。"),
+		Arbiter->CanActivateCombatAbilityByTag(EscapeGameplayTags::Ability_Combat_Buff));
+
+	// 5. Dodge -> Roll 跨蒙太奇重叠 DodgeIFrame 窗口：关闭旧实例 101 时，新实例 102 必须保持窗口打开。
+	WindowComp->PulseWindow(EscapeGameplayTags::Window_Combat_DodgeIFrame, 101, nullptr, nullptr, true, NAME_None);
+	TestTrue(TEXT("实例 101 应打开 DodgeIFrame 窗口。"), WindowComp->IsWindowOpen(EscapeGameplayTags::Window_Combat_DodgeIFrame));
+	WindowComp->PulseWindow(EscapeGameplayTags::Window_Combat_DodgeIFrame, 102, nullptr, nullptr, true, NAME_None);
+	WindowComp->EndWindowExplicit(EscapeGameplayTags::Window_Combat_DodgeIFrame, 101);
+	TestTrue(TEXT("关闭旧实例 101 后，新实例 102 的 DodgeIFrame 窗口必须继续保持开启。"),
+		WindowComp->IsWindowOpen(EscapeGameplayTags::Window_Combat_DodgeIFrame));
+	WindowComp->EndWindowExplicit(EscapeGameplayTags::Window_Combat_DodgeIFrame, 102);
+	TestFalse(TEXT("关闭实例 102 后 DodgeIFrame 窗口应彻底关闭。"),
+		WindowComp->IsWindowOpen(EscapeGameplayTags::Window_Combat_DodgeIFrame));
 
 	return true;
 }

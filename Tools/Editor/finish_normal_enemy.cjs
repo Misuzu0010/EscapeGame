@@ -81,11 +81,7 @@ if(phase==='character'){
  await component(a,'MeleeSheathMesh','StaticMesh',object(F+'/SM_Enemy_Sheath'));
  await component(a,'MeleeSheathMesh','AttachSocketName','katana_sheath_01');
  await prop(a,'StartupAbilities',[cls(F+'/BP_GA_EnemyMelee')]);
- for(const [set,suffix] of [['NormalHitMontages','Hit'],['LargeHitMontages','Hit_Large']])
-  for(const [dir,letter] of [['Front','F'],['Back','B'],['Left','L'],['Right','R']])
-   await component(a,'StateMachineComp',set+'.'+dir,object(F+'/Animations/AM_Enemy_'+suffix+'_'+letter));
- await component(a,'StateMachineComp','NormalHitDeathMontage',object(F+'/Animations/AM_Enemy_Hit_Death'));
- await component(a,'StateMachineComp','LargeHitDeathMontage',object(F+'/Animations/AM_Enemy_Hit_Large_Death'));
+ await prop(a,'ReactionProfile',object('/Game/Combat/Reactions/DA_Reaction_Enemy_Katana'));
  await compile(a);
 }
 if(phase==='behavior'){

@@ -5,13 +5,17 @@
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/Skeleton.h"
 #include "BrainComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/CombatPostureRecoveryComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/EscapeGameplayTags.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -60,21 +64,45 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 	UEscapeAbilitySystemComponent* SelfASC = GetEscapeAbilitySystemComponent();
 	UEscapeAbilitySystemComponent* TargetASC = GetExecutionASC(Target);
 	if (!ActorInfo || !Player || !Target || !IsExecutionParticipantAlive(SelfASC) ||
-		!IsExecutionTargetValid(Target, true) || SelfASC->IsExecutionLocked() || TargetASC->IsExecutionLocked())
+		!IsExecutionTargetValid(Player, Target, true) || SelfASC->IsExecutionLocked() || TargetASC->IsExecutionLocked())
 	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("Execution 失败：基础条件或空间门禁未通过（Player=%s, Target=%s, SelfLocked=%d, TargetLocked=%d）。"),
+			*GetNameSafe(Player),
+			*GetNameSafe(Target),
+			SelfASC ? static_cast<int32>(SelfASC->IsExecutionLocked()) : -1,
+			TargetASC ? static_cast<int32>(TargetASC->IsExecutionLocked()) : -1);
 		CancelExecution();
 		return;
 	}
 
 	PlayerMontage = ResolvePreloadedMontage(ExecutionMontage);
-	TargetMontage = ResolvePreloadedMontage(TargetExecutionMontage);
-	UAnimInstance* PlayerAnim = Player->GetMesh()->GetAnimInstance();
-	UAnimInstance* TargetAnim = Target->GetMesh()->GetAnimInstance();
+	TargetMontage = ResolveTargetExecutionMontage(Target);
+	UAnimInstance* PlayerAnim = Player->GetMesh() ? Player->GetMesh()->GetAnimInstance() : nullptr;
+	UAnimInstance* TargetAnim = Target->GetMesh() ? Target->GetMesh()->GetAnimInstance() : nullptr;
+	const USkeleton* PlayerSkeleton = (Player->GetMesh() && Player->GetMesh()->GetSkeletalMeshAsset())
+		? Player->GetMesh()->GetSkeletalMeshAsset()->GetSkeleton()
+		: nullptr;
+	const USkeleton* TargetSkeleton = (Target->GetMesh() && Target->GetMesh()->GetSkeletalMeshAsset())
+		? Target->GetMesh()->GetSkeletalMeshAsset()->GetSkeleton()
+		: nullptr;
+	const bool bPlayerSkeletonCompatible = !PlayerMontage || !PlayerMontage->GetSkeleton() || !PlayerSkeleton ||
+		PlayerMontage->GetSkeleton() == PlayerSkeleton;
+	const bool bTargetSkeletonCompatible = !TargetMontage || !TargetMontage->GetSkeleton() || !TargetSkeleton ||
+		TargetMontage->GetSkeleton() == TargetSkeleton;
 	if (!PlayerMontage || !TargetMontage || PlayerMontage->GetPlayLength() <= 0.f ||
 		TargetMontage->GetPlayLength() <= 0.f || !PlayerAnim || !TargetAnim || ActorInfo->GetAnimInstance() != PlayerAnim ||
-		!IsExecutionTargetValid(Target, true))
+		!bPlayerSkeletonCompatible || !bTargetSkeletonCompatible ||
+		!IsExecutionTargetValid(Player, Target, true) || !CanAlignParticipants(Player, Target))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Execution 失败：双方处决 Montage、AnimInstance 或目标无效。"));
+		UE_LOG(LogTemp, Warning,
+			TEXT("Execution 失败：PlayerMontage=%s(SkelOk=%d), TargetMontage=%s(SkelOk=%d), CanAlign=%d, Target=%s。"),
+			*GetNameSafe(PlayerMontage),
+			static_cast<int32>(bPlayerSkeletonCompatible),
+			*GetNameSafe(TargetMontage),
+			static_cast<int32>(bTargetSkeletonCompatible),
+			static_cast<int32>(CanAlignParticipants(Player, Target)),
+			*GetNameSafe(Target));
 		CancelExecution();
 		return;
 	}
@@ -129,7 +157,7 @@ void UEscapeExecutionAbility::ActivateAbility(const FGameplayAbilitySpecHandle H
 			}
 		}
 	}
-	if (!IsExecutionTargetValid(Target, true) || !AlignParticipants(Player, Target))
+	if (!IsExecutionTargetValid(Player, Target, true) || !AlignParticipants(Player, Target))
 	{
 		CancelExecution();
 		return;
@@ -206,7 +234,7 @@ void UEscapeExecutionAbility::HandleExecutionHit(USkeletalMeshComponent* SourceM
 	UEscapeAbilitySystemComponent* SelfASC = PlayerState.ASC.Get();
 	UEscapeAbilitySystemComponent* TargetASC = TargetState.ASC.Get();
 	UAnimInstance* TargetAnim = TargetState.AnimInstance.Get();
-	if (!IsExecutionParticipantAlive(SelfASC) || !IsExecutionTargetValid(ExecutionTarget, false) ||
+	if (!IsExecutionParticipantAlive(SelfASC) || !IsExecutionTargetValid(Player, ExecutionTarget, false) ||
 		!TargetAnim || !TargetAnim->Montage_IsPlaying(TargetMontage))
 	{
 		CancelExecution();
@@ -215,7 +243,8 @@ void UEscapeExecutionAbility::HandleExecutionHit(USkeletalMeshComponent* SourceM
 	const UEscapeAttributeSet* Attributes = TargetASC->GetSet<UEscapeAttributeSet>();
 	const bool bBoss = TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::Boss_Phase_2) ||
 		TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::Boss_Phase_3) ||
-		TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::Enemy_Boss_Gatekeeper);
+		TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::Enemy_Boss_Gatekeeper) ||
+		TargetASC->HasMatchingGameplayTag(EscapeGameplayTags::Enemy_Boss_AltusGodefroy);
 	const float Damage = bBoss ? Attributes->GetMaxHealth() * BossExecutionHealthFraction : ExecutionDamage;
 	if (!FMath::IsFinite(Damage) || Damage <= 0.f ||
 		(bBoss && (BossExecutionHealthFraction <= 0.f || BossExecutionHealthFraction > 1.f)))
@@ -250,14 +279,59 @@ void UEscapeExecutionAbility::HandleExecutionHit(USkeletalMeshComponent* SourceM
 
 bool UEscapeExecutionAbility::CanExecuteTarget(AActor* TargetActor) const
 {
-	return IsExecutionTargetValid(TargetActor, true);
+	return IsExecutionTargetValid(GetEscapeAvatarActor(), TargetActor, true);
 }
 
-bool UEscapeExecutionAbility::IsExecutionTargetValid(AActor* TargetActor, bool bCheckGeometry) const
+bool UEscapeExecutionAbility::CanExecuteTargetFromActor(const AActor* AvatarActor, AActor* TargetActor) const
 {
-	AActor* Avatar = GetEscapeAvatarActor();
+	return IsExecutionTargetValid(AvatarActor, TargetActor, true);
+}
+
+UAnimMontage* UEscapeExecutionAbility::ResolveTargetExecutionMontage(const AActor* TargetActor) const
+{
+	if (const UEscapeAbilitySystemComponent* TargetASC = GetExecutionASC(const_cast<AActor*>(TargetActor)))
+	{
+		if (const UCombatReactionProfileDataAsset* TargetProfile = TargetASC->GetReactionProfile())
+		{
+			if (IsValid(TargetProfile->ExecutionVictimMontage))
+			{
+				return TargetProfile->ExecutionVictimMontage;
+			}
+		}
+	}
+	return ResolvePreloadedMontage(TargetExecutionMontage);
+}
+
+float UEscapeExecutionAbility::ResolveEffectiveAlignmentDistance(const ACharacter* Player, const ACharacter* Target) const
+{
+	if (const UEscapeAbilitySystemComponent* TargetASC = GetExecutionASC(const_cast<ACharacter*>(Target)))
+	{
+		if (const UCombatReactionProfileDataAsset* TargetProfile = TargetASC->GetReactionProfile())
+		{
+			if (TargetProfile->ExecutionAlignmentDistanceOverride > 0.f &&
+				FMath::IsFinite(TargetProfile->ExecutionAlignmentDistanceOverride))
+			{
+				return TargetProfile->ExecutionAlignmentDistanceOverride;
+			}
+		}
+	}
+
+	const float PlayerRadius = (Player && Player->GetCapsuleComponent())
+		? Player->GetCapsuleComponent()->GetScaledCapsuleRadius()
+		: 0.f;
+	const float TargetRadius = (Target && Target->GetCapsuleComponent())
+		? Target->GetCapsuleComponent()->GetScaledCapsuleRadius()
+		: 0.f;
+	const float MinNonOverlapDistance = (PlayerRadius > 0.f && TargetRadius > 0.f)
+		? (PlayerRadius + TargetRadius + 15.f)
+		: 0.f;
+	return FMath::Max(AlignmentDistance, MinNonOverlapDistance);
+}
+
+bool UEscapeExecutionAbility::IsExecutionTargetValid(const AActor* Avatar, AActor* TargetActor, bool bCheckGeometry) const
+{
 	UEscapeAbilitySystemComponent* ASC = GetExecutionASC(TargetActor);
-	if (!Avatar || !IsValid(TargetActor) || TargetActor == Avatar || !IsExecutionParticipantAlive(ASC) ||
+	if (!IsValid(Avatar) || !IsValid(TargetActor) || TargetActor == Avatar || !IsExecutionParticipantAlive(ASC) ||
 		!ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Executable) ||
 		ASC->HasMatchingGameplayTag(EscapeGameplayTags::State_Status_Invincible))
 	{
@@ -267,9 +341,50 @@ bool UEscapeExecutionAbility::IsExecutionTargetValid(AActor* TargetActor, bool b
 	{
 		return true;
 	}
+
+	const ACharacter* AvatarChar = Cast<ACharacter>(Avatar);
+	const ACharacter* TargetChar = Cast<ACharacter>(TargetActor);
+	const float AvatarRadius = (AvatarChar && AvatarChar->GetCapsuleComponent())
+		? AvatarChar->GetCapsuleComponent()->GetScaledCapsuleRadius()
+		: 0.f;
+	const float TargetRadius = (TargetChar && TargetChar->GetCapsuleComponent())
+		? TargetChar->GetCapsuleComponent()->GetScaledCapsuleRadius()
+		: 0.f;
+	const float AvatarHalfHeight = (AvatarChar && AvatarChar->GetCapsuleComponent())
+		? AvatarChar->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
+		: 88.f;
+	const float TargetHalfHeight = (TargetChar && TargetChar->GetCapsuleComponent())
+		? TargetChar->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()
+		: 88.f;
+
+	// 采用 2D 表面净距 + 独立竖直容差 + 2D 水平前方夹角，兼顾普通小怪与大体型/高大 Boss 及坡地场景。
 	const FVector ToTarget = TargetActor->GetActorLocation() - Avatar->GetActorLocation();
-	return ToTarget.SizeSquared() <= FMath::Square(FMath::Max(0.f, MaxExecutionDistance)) &&
-		FVector::DotProduct(Avatar->GetActorForwardVector(), ToTarget.GetSafeNormal()) >=
+	const float MaxVerticalDelta = FMath::Max(160.f, AvatarHalfHeight + TargetHalfHeight);
+	if (FMath::Abs(ToTarget.Z) > MaxVerticalDelta)
+	{
+		return false;
+	}
+
+	const FVector ToTarget2D(ToTarget.X, ToTarget.Y, 0.f);
+	const float CenterDistance2D = ToTarget2D.Size();
+	const float SurfaceDistance = FMath::Max(0.f, CenterDistance2D - AvatarRadius - TargetRadius);
+	if (SurfaceDistance > FMath::Max(0.f, MaxExecutionDistance))
+	{
+		return false;
+	}
+
+	if (CenterDistance2D <= KINDA_SMALL_NUMBER)
+	{
+		return true;
+	}
+
+	const FVector Forward2D = Avatar->GetActorForwardVector().GetSafeNormal2D();
+	if (Forward2D.IsNearlyZero())
+	{
+		return true;
+	}
+
+	return FVector::DotProduct(Forward2D, ToTarget2D / CenterDistance2D) >=
 		FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MaxExecutionAngle, 0.f, 180.f)));
 }
 
@@ -371,25 +486,131 @@ void UEscapeExecutionAbility::ReleaseParticipant(FEscapeExecutionParticipantStat
 	State = FEscapeExecutionParticipantState{};
 }
 
-bool UEscapeExecutionAbility::AlignParticipants(ACharacter* Player, ACharacter* Target)
+bool UEscapeExecutionAbility::TryComputeClearAlignmentForDirection(
+	const ACharacter* Player,
+	const ACharacter* Target,
+	const FVector& CandidateFacing,
+	const float EffectiveDistance,
+	FVector& OutDestination) const
 {
-	if (!FMath::IsFinite(AlignmentDistance) || AlignmentDistance <= 0.f)
+	if (!Player || !Target || CandidateFacing.IsNearlyZero() || !FMath::IsFinite(EffectiveDistance) || EffectiveDistance <= 0.f)
 	{
 		return false;
 	}
-	const FVector Facing = Target->GetActorForwardVector().GetSafeNormal2D();
-	FVector Destination = Target->GetActorLocation() + Facing * AlignmentDistance;
-	Destination.Z = Player->GetActorLocation().Z;
+
+	OutDestination = Target->GetActorLocation() + CandidateFacing * EffectiveDistance;
+	OutDestination.Z = Player->GetActorLocation().Z;
+
+	const UWorld* World = Player->GetWorld();
+	const UCapsuleComponent* PlayerCapsule = Player->GetCapsuleComponent();
+	if (!World || !PlayerCapsule)
+	{
+		return true;
+	}
+
+	// 在斜坡/高低差地形（如亚坛竞技场）上沿竖直方向贴地微调高度，避免斜坡误判阻挡。
+	const float HalfHeight = PlayerCapsule->GetScaledCapsuleHalfHeight();
+	const FVector TraceStart(OutDestination.X, OutDestination.Y, FMath::Max(Player->GetActorLocation().Z, Target->GetActorLocation().Z) + 120.f);
+	const FVector TraceEnd(OutDestination.X, OutDestination.Y, FMath::Min(Player->GetActorLocation().Z, Target->GetActorLocation().Z) - 160.f);
+	FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(ExecutionAlignGround), false);
+	GroundParams.AddIgnoredActor(Player);
+	GroundParams.AddIgnoredActor(Target);
+	FHitResult GroundHit;
+	if (World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, GroundParams) && GroundHit.bBlockingHit)
+	{
+		const float GroundAlignedZ = GroundHit.ImpactPoint.Z + HalfHeight + 2.f;
+		if (FMath::Abs(GroundAlignedZ - Player->GetActorLocation().Z) <= 140.f)
+		{
+			OutDestination.Z = GroundAlignedZ;
+		}
+	}
+
+	// 1. 终点胶囊体静态环境重叠预检（忽略双方角色，避免大体型目标自身胶囊阻挡）。
+	const FCollisionShape ProbeShape = FCollisionShape::MakeCapsule(
+		FMath::Max(1.f, PlayerCapsule->GetScaledCapsuleRadius() * 0.9f),
+		FMath::Max(1.f, HalfHeight * 0.9f));
+	FCollisionQueryParams StaticParams(SCENE_QUERY_STAT(ExecutionAlignPrecheck), false);
+	StaticParams.AddIgnoredActor(Player);
+	StaticParams.AddIgnoredActor(Target);
+	if (World->OverlapBlockingTestByChannel(OutDestination, FQuat::Identity, ECC_WorldStatic, ProbeShape, StaticParams))
+	{
+		return false;
+	}
+
+	// 2. 目标到终点之间做静态环境视线检测，防止穿墙对位到柱子/墙体另一侧。
+	const FVector TargetCheckPoint(Target->GetActorLocation().X, Target->GetActorLocation().Y, OutDestination.Z);
+	FHitResult WallHit;
+	if (World->LineTraceSingleByChannel(WallHit, TargetCheckPoint, OutDestination, ECC_WorldStatic, StaticParams) && WallHit.bBlockingHit)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool UEscapeExecutionAbility::ComputeAlignmentTransform(
+	const ACharacter* Player,
+	const ACharacter* Target,
+	FVector& OutDestination,
+	FVector& OutFacing) const
+{
+	if (!Player || !Target)
+	{
+		return false;
+	}
+
+	const float EffectiveDistance = ResolveEffectiveAlignmentDistance(Player, Target);
+	if (!FMath::IsFinite(EffectiveDistance) || EffectiveDistance <= 0.f)
+	{
+		return false;
+	}
+
+	// 优先对位到目标当前正前方；若目标贴墙/贴柱面朝墙体，则回退到玩家当前接近方向并旋转目标朝向玩家。
+	const FVector TargetForward = Target->GetActorForwardVector().GetSafeNormal2D();
+	if (!TargetForward.IsNearlyZero() &&
+		TryComputeClearAlignmentForDirection(Player, Target, TargetForward, EffectiveDistance, OutDestination))
+	{
+		OutFacing = TargetForward;
+		return true;
+	}
+
+	const FVector ApproachDir = (Player->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+	if (!ApproachDir.IsNearlyZero() &&
+		!ApproachDir.Equals(TargetForward, 0.05f) &&
+		TryComputeClearAlignmentForDirection(Player, Target, ApproachDir, EffectiveDistance, OutDestination))
+	{
+		OutFacing = ApproachDir;
+		return true;
+	}
+
+	return false;
+}
+
+bool UEscapeExecutionAbility::CanAlignParticipants(const ACharacter* Player, const ACharacter* Target) const
+{
+	FVector Destination = FVector::ZeroVector;
+	FVector Facing = FVector::ZeroVector;
+	return ComputeAlignmentTransform(Player, Target, Destination, Facing);
+}
+
+bool UEscapeExecutionAbility::AlignParticipants(ACharacter* Player, ACharacter* Target)
+{
+	FVector Destination = FVector::ZeroVector;
+	FVector Facing = FVector::ZeroVector;
+	if (!ComputeAlignmentTransform(Player, Target, Destination, Facing))
+	{
+		return false;
+	}
+
 	const FVector OriginalLocation = Player->GetActorLocation();
-	FHitResult Hit;
-	Player->SetActorLocation(Destination, true, &Hit, ETeleportType::TeleportPhysics);
+	// 静态环境已在 ComputeAlignmentTransform 内完成胶囊重叠与穿墙预检，此处用无扫掠瞬移避免从侧/背面触发时撞上目标自身胶囊体。
+	Player->SetActorLocation(Destination, false, nullptr, ETeleportType::TeleportPhysics);
 	if (!IsActive() || IsEndingEscapeAbility() || !IsValid(Target))
 	{
 		return false;
 	}
-	if (Hit.bBlockingHit || !Player->GetActorLocation().Equals(Destination, 1.f))
+	if (!Player->GetActorLocation().Equals(Destination, 5.f))
 	{
-		// 同步移动若只走了一部分，恢复起点，避免失败造成穿墙或滑步。
 		Player->SetActorLocation(OriginalLocation, false, nullptr, ETeleportType::TeleportPhysics);
 		return false;
 	}

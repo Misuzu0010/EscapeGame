@@ -11,6 +11,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -105,7 +106,7 @@ FReply UDialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, cons
 		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 	}
 
-	if (PressedKey == EKeys::SpaceBar || PressedKey == EKeys::Enter || PressedKey == EKeys::Escape)
+	if (PressedKey == EKeys::SpaceBar || PressedKey == EKeys::Enter)
 	{
 		if (UDialogueQuestSubsystem* Subsystem = DialogueSubsystem.Get();
 			IsValid(Subsystem) && Subsystem->IsConversationActive())
@@ -114,8 +115,14 @@ FReply UDialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, cons
 			{
 				return FReply::Handled();
 			}
-
-			if (PressedKey == EKeys::Escape && Subsystem->SkipConversation())
+		}
+	}
+	else if (PressedKey == EKeys::Escape)
+	{
+		if (UDialogueQuestSubsystem* Subsystem = DialogueSubsystem.Get();
+			IsValid(Subsystem) && Subsystem->IsConversationActive())
+		{
+			if (Subsystem->SkipConversation() || Subsystem->AdvanceOrCloseConversation())
 			{
 				return FReply::Handled();
 			}
@@ -135,12 +142,15 @@ FReply UDialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, con
 	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		if (UDialogueQuestSubsystem* Subsystem = DialogueSubsystem.Get();
-			IsValid(Subsystem) && Subsystem->IsConversationActive() && Subsystem->GetAvailableOptions().IsEmpty())
+			IsValid(Subsystem) && Subsystem->IsConversationActive())
 		{
-			if (Subsystem->AdvanceOrCloseConversation())
+			if (Subsystem->HasMoreLinesInCurrentNode() || Subsystem->GetAvailableOptions().IsEmpty())
 			{
-				return FReply::Handled();
+				Subsystem->AdvanceOrCloseConversation();
 			}
+			// 对话活跃期间吞掉空白区左键，防止玩家点下一句或犹豫选项时误触挥刀进入战斗。
+			SetKeyboardFocus();
+			return FReply::Handled();
 		}
 	}
 
@@ -199,6 +209,7 @@ void UDialogueWidget::RefreshFromDialogue()
 		SpeakerNameTextBlock->SetText(Subsystem->ResolveSpeakerDisplayName(CurrentNode.SpeakerID));
 	}
 
+	bool bHasPortraitVisible = false;
 	if (Image_SpeakerPortrait)
 	{
 		// 仅当当前节点说话者与当前对话参与方一致时显示该 NPC 立绘，避免玩家/旁白台词错配 NPC 头像。
@@ -209,6 +220,7 @@ void UDialogueWidget::RefreshFromDialogue()
 			: nullptr;
 		if (IsValid(PortraitTexture))
 		{
+			bHasPortraitVisible = true;
 			Image_SpeakerPortrait->SetBrushFromTexture(PortraitTexture, false);
 			Image_SpeakerPortrait->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
@@ -218,9 +230,39 @@ void UDialogueWidget::RefreshFromDialogue()
 		}
 	}
 
+	// 无有效头像时自动隐藏左侧八角外框，并将铭牌与正文区域向左平衡展开，避免留白或错位空框。
+	if (Overlay_Portrait)
+	{
+		Overlay_Portrait->SetVisibility(bHasPortraitVisible
+			? ESlateVisibility::HitTestInvisible
+			: ESlateVisibility::Collapsed);
+	}
+	if (Overlay_Nameplate)
+	{
+		if (UCanvasPanelSlot* NameplateSlot = Cast<UCanvasPanelSlot>(Overlay_Nameplate->Slot))
+		{
+			NameplateSlot->SetPosition(FVector2D(bHasPortraitVisible ? 454.0f : 244.0f, 730.0f));
+		}
+	}
+	UWidget* ContextLayoutTarget = ScrollBox_SpeakerContext
+		? static_cast<UWidget*>(ScrollBox_SpeakerContext.Get())
+		: static_cast<UWidget*>(SpeakerContextTextBlock.Get());
+	if (ContextLayoutTarget)
+	{
+		if (UCanvasPanelSlot* ContextSlot = Cast<UCanvasPanelSlot>(ContextLayoutTarget->Slot))
+		{
+			ContextSlot->SetPosition(FVector2D(bHasPortraitVisible ? 468.0f : 260.0f, 814.0f));
+			ContextSlot->SetSize(FVector2D(bHasPortraitVisible ? 1210.0f : 1418.0f, 184.0f));
+		}
+	}
+
 	if (SpeakerContextTextBlock)
 	{
-		SpeakerContextTextBlock->SetText(CurrentNode.SpeakerText);
+		SpeakerContextTextBlock->SetText(Subsystem->GetCurrentSpeakerText());
+	}
+	if (ScrollBox_SpeakerContext)
+	{
+		ScrollBox_SpeakerContext->ScrollToStart();
 	}
 
 	const TArray<FDialogueOptionDisplayData> DisplayOptions = Subsystem->GetDisplayOptions();
@@ -545,13 +587,10 @@ void UDialogueWidget::HandleSkipButtonClicked()
 		return;
 	}
 
-	if (Subsystem->GetAvailableOptions().IsEmpty())
+	// 「跳过」按钮优先按跳过策略直接结束整段对白；若当前节点不可跳过且无选项则退回逐句推进。
+	if (!Subsystem->SkipConversation() && Subsystem->GetAvailableOptions().IsEmpty())
 	{
 		Subsystem->AdvanceOrCloseConversation();
-	}
-	else
-	{
-		Subsystem->SkipConversation();
 	}
 }
 

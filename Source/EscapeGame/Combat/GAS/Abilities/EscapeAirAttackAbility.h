@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 #include "Combat/GAS/EscapeGameplayAbility.h"
 #include "Combat/Attack/EscapeAttackTypes.h"
-#include "Character/Components/StateMachineComponent.h"
 #include "EscapeAirAttackAbility.generated.h"
 
 class UAbilityTask_PlayMontageAndWait;
@@ -57,8 +56,6 @@ private:
 	UFUNCTION()
 	void HandleBlendOut();
 	UFUNCTION()
-	void HandleStateChanged(ECharacterState NewState, ECharacterState OldState);
-	UFUNCTION()
 	void HandleDetectionBegin(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
 	UFUNCTION()
 	void HandleDetectionEnd(USkeletalMeshComponent* SourceMesh, UAnimSequenceBase* Animation, int32 MontageInstanceId);
@@ -68,8 +65,6 @@ private:
 	/** 当前加载的跳劈动作，拒绝其他 Montage 的通知。 */
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveMontage;
-	/** 当前监听的状态组件，结束时从同一对象解绑。 */
-	TWeakObjectPtr<UStateMachineComponent> BoundStateMachine;
 	/** 整次落地劈砍共用的攻击身份，多个检测窗口也不会重复伤害。 */
 	FEscapeAttackHandle AttackHandle;
 	/** 当前 Montage 实例编号，旧通知不能启停新一轮检测。 */

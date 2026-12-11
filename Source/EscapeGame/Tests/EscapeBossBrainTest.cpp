@@ -8,6 +8,7 @@
 #include "Character/Animation/CharacterAnimData.h"
 #include "Combat/Animation/ANS_MeleeWeaponDetection.h"
 #include "Combat/Attack/EscapeAttackRuntimeComponent.h"
+#include "Combat/CombatReactionProfileDataAsset.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/FSM/CombatWindowComponent.h"
 #include "Combat/GAS/Abilities/EscapeBossAttackAbility.h"
@@ -723,12 +724,10 @@ bool FEscapeBossPoiseAndPostureRecoveryTest::RunTest(const FString& Parameters)
 
 	UBossTacticalBrainComponent* Brain = Boss->GetTacticalBrainComponent();
 	UCombatActionArbiterComponent* Arbiter = Boss->CombatArbiterComp;
-	UStateMachineComponent* StateMachine = Boss->StateMachineComp;
 	UEscapeAbilitySystemComponent* ASC = Boss->GetEscapeAbilitySystemComponent();
 	UEscapeAttributeSet* Attributes = Boss->GetAbilityAttributeSet();
 	if (!TestNotNull(TEXT("Brain 有效"), Brain) ||
 		!TestNotNull(TEXT("Arbiter 有效"), Arbiter) ||
-		!TestNotNull(TEXT("StateMachine 有效"), StateMachine) ||
 		!TestNotNull(TEXT("ASC 有效"), ASC) ||
 		!TestNotNull(TEXT("Attributes 有效"), Attributes))
 	{
@@ -737,17 +736,21 @@ bool FEscapeBossPoiseAndPostureRecoveryTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("Boss 应默认开启常驻基础韧性（普通受击分流至叠加晃动）"), Arbiter->bRouteNormalHitToAdditiveReaction);
 
+	UCombatReactionProfileDataAsset* BossReactionProfile = NewObject<UCombatReactionProfileDataAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+	BossReactionProfile->bPostureReactionEnabled = true;
+	BossReactionProfile->HitBreakThreshold = 35.f;
+	BossReactionProfile->KnockDownRearmThreshold = 40.f;
+	Boss->ReactionProfile = BossReactionProfile;
+	ASC->SetReactionProfile(BossReactionProfile);
+
 	Brain->CombatProfile = CreateSampleBossProfile(Boss);
 	Brain->SetRandomSeed(19);
-	StateMachine->bPostureReactionEnabled = true;
-	StateMachine->HitBreakThreshold = 35.f;
-	StateMachine->KnockDownRearmThreshold = 40.f;
 	Attributes->InitMaxHealth(500.f);
 	Attributes->InitHealth(500.f);
 	Attributes->InitMaxPosture(100.f);
 	Attributes->InitPosture(100.f);
 
-	auto ApplyBossReactionHit = [StateMachine, Attributes, Target](float NewPosture, float PostureDelta)
+	auto ApplyBossReactionHit = [ASC, Attributes, Target](float NewPosture, float PostureDelta)
 	{
 		Attributes->SetPosture(NewPosture);
 		FCombatDamageContext Ctx;
@@ -759,7 +762,7 @@ bool FEscapeBossPoiseAndPostureRecoveryTest::RunTest(const FString& Parameters)
 		Res.ActualDamage = 12.f;
 		Res.bPostureDamageApplied = PostureDelta > 0.f;
 		Res.ActualPostureDamage = PostureDelta;
-		StateMachine->RequestDamageReaction(Ctx, Res);
+		ASC->DispatchDamageReaction(Ctx, Res);
 	};
 
 	// 1. 待机/计划出招期间承受普通轻击：仅分流叠加晃动，不进入 HitReact 硬直也不清空已选招式。

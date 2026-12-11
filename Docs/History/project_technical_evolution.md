@@ -1,6 +1,6 @@
 # EscapeGame 项目技术迭代过程
 
-整理日期：2026-11-13；最近增量更新：2026-11-29。
+整理日期：2026-11-13；最近增量更新：2026-12-11。
 
 本篇统一保存旧架构、旧方案与多份计划中反复出现的阶段状态。阅读顺序是“当时遇到了什么问题 → 为什么选择该方案 → 后来如何修正 → 证据支持到哪一步”。当前职责见[架构记忆](../AI_Memory/architecture.md)和[战斗运行时](../Architecture/Combat/combat_runtime_overview.md)，配置操作见对应指南。
 
@@ -28,6 +28,11 @@
 | 2026-11-13 | 文档归类、旧内容合并与重复状态集中维护 | 防止历史方案继续充当当前事实或执行清单 |
 | 2026-11-27 | 参照法环重构四层状态机、魂系独立输入架势、探索/交战闭环并废弃第一人称 | 收束六层平行状态冲突，落地双窗口预输入、心跳窗口、唯一主态仲裁与脱战收刀免耗耐冲刺 |
 | 2026-11-29 | 双 Worktree 两波全域架构重构、PIE 战斗手感调优、5 组攻击蒙太奇校准与基线封版 | 解耦 Runtime/Editor 模块与 UMG Builder，硬化战斗原子过渡、对话任务生命周期、背包预留事务，修复轻重击/滞空跳/Boss BT 告警刷屏 |
+| 2026-11-30 | 仓库清理合入 `main`、11 槽装备后端全链路与 Boss 战术大脑/葛孚亚初版闭环 | 打通 10 防具/饰品槽 + 主武器联动、常驻 GAS 7 维属性聚合与满包原位换装；落地数据驱动 Boss 战术大脑与 `c4750` 资产装配 |
+| 2026-12-07 | 《星月断章》UI v2 14 份 WBP 全量拼装、防穿墙弹簧臂与 `F6` 实时调优台、敌人 RootMotion 追踪根治 | 确立 2× 超采样 1× 护角 UMG 管线；根治贴身镜头穿墙/近身锁定抖动与法环旋身 RootMotion 倒冲/停步死区 |
+| 2026-12-08 | 倒地三段整合蒙太奇、Boss 多部位判定/破势起身恢复/17 招扩充，以及彻底退役 `UStateMachineComponent`/`UEscapeCombatComponent` 迁入 GAS | 消除倒地 `Idle` 尖峰与 0 架势呆坐死锁；物理删除旧状态机与旧战斗组件，将 29 项配置迁入 `DA_Reaction_*` DataAsset 实现被动反应全 GAS 化 |
+| 2026-12-10 | 亚坛高原正式关卡 `/Game/Maps/L_AltusPlateau`（生态 PCG 与 VSM/风场闭环）与葛孚亚 53/53 绕序/材质根治 | 拆离零 WPO 静态树材质 + HISM 剔除将主线程耗时由 `256ms` 降至 `13.8ms`，修复草根实例空间风场；根治葛孚亚 100% 翻面绕序与 6 套母材质 |
+| 2026-12-11 | 亚坛阶段 B 完整玩法闭环、Boss 倒地 Section 升序/`F` 键独占处决根治与多句对话重构 | 落地安全区/检查点复活/自由刷怪/宝箱掉落/防软锁 Boss 门全链路，修复处决 4 层断链与多句台词排版，达成 `109/109` 自动化与 PIE 单局通关 |
 
 以下按技术主题保留演进链；各章节中的日期仍按发生先后组织。
 
@@ -41,7 +46,7 @@
 
 本次源码核对发现，旧 `UEscapeCombatComponent` 中仍有输入枚举、活动窗口、消费和兼容入口，说明方案有落地痕迹，也说明旧组件尚未整体移除。当前 LightCombo 则只缓存窗口内输入，前三段在匹配窗口自然 End 时推进，强制结束只清理；通知还核对 Mesh、Montage 和播放实例。两代实现不能用同一套“开窗立即推进”的文字描述。后续修正见[近战生命周期](#melee-lifecycle)。
 
-来源：[五月战斗路线](../Plans/Combat/combat_system_plan.md)、[旧输入重构入口](../Plans/Combat/combat_input_window_refactor_guide.md)。原草案里的窗口位置和测试条目只是建议，没有资产读数或实测记录；当前职责及源码入口见[战斗运行时](../Architecture/Combat/combat_runtime_overview.md)。
+来源：[五月战斗路线](../Plans/Combat/combat_system_plan.md)、[旧输入重构入口](../Plans/Combat/combat_input_window_refactor_guide.md)。原草案里的窗口位置和测试条目只是建议，没有资产读数或实测记录；注：文中提及的旧 `UEscapeCombatComponent` 已于 `2026-12-08` 彻底物理删除（见[第 14 节](#elden-ring-fsm-overhaul)与[第 18 节](#retire-statemachine)），当前职责及源码入口见[战斗运行时](../Architecture/Combat/combat_runtime_overview.md)。
 
 <a id="dialogue"></a>
 
@@ -59,7 +64,7 @@
 
 仍需保留边界：StartQuest 直接设置追踪且只广播 RuntimeChanged，尚未复用 SetTrackedQuest 的校验和追踪事件路径；SelectOption 不二次验证条件；不支持条件先得到 false，最后仍应用 bInvert。SaveGame 和 SaveRecord 的存在只证明容器建模，不证明写盘、读取恢复或运行时映射完成。奖励、交付与 Encounter 等预留领域也不能视为已实现。
 
-来源：[六月历史入口](../Archive/Architecture/Dialogue/2026-06-24-dialogue-folder-architecture-overview.md)、[当前 Dialogue 架构](../Architecture/Dialogue/dialogue_system_overview.md)、[早期路线](../Archive/Plans/Dialogue/mission_and_dialogue.md)。本轮只核对文档与 C++，未验证蓝图配置或运行行为；界面演进见[任务界面](#quest-journal)。
+来源：[六月历史入口](../Archive/Architecture/Dialogue/2026-06-24-dialogue-folder-architecture-overview.md)、[当前 Dialogue 架构](../Architecture/Dialogue/dialogue_system_overview.md)、[早期路线](../Archive/Plans/Dialogue/mission_and_dialogue.md)。注：上述 2026-11-13 核对时的“条件/效果/存档尚待实现”已在 2026-11-29 Wave 2 与 2026-12-11 阶段 B 中补齐（6/7 条件、11/11 效果、纯 Branch 链、节点内多句线性播放、倒序回溯、事务发奖与 SaveGame API，见[第 19 节](#altus-plateau-loop)及现行[Dialogue 架构](../Architecture/Dialogue/dialogue_system_overview.md)）；界面演进见[任务界面](#quest-journal)。
 
 <a id="resource-importer"></a>
 
@@ -141,7 +146,7 @@
 
 2026-10-22 的计划把工作拆为 A01 动画清册、A02 战斗窗口、B01—B04 受击结果与状态、C01/C02 道具、A03 道具通知、A04 配置和 D01 证据。目标是让动画只报告时间点，由明确的接收者处理效果与生命周期；这些任务 ID 和独特契约现保留在[任务导航](../Plans/Combat/2026-10-22-animation-notify-and-reaction-state-atomic-plan.md)，不在多处复制进度快照。
 
-早期近战仍采用角色前向 Sweep 或单次 Trace，无法表达完整武器挥动；旧组件和 GAS 又各自维护去重与结算。2026-10-23 的修正因此分开 Ability 编排、攻击身份、Detector 几何、候选准入与 HitResolver 结算。十一月当前源码已有这条运行时链，但旧 CombatComponent 兼容代码仍存在，不能把迁移写成旧实现已全部删除。
+早期近战仍采用角色前向 Sweep 或单次 Trace，无法表达完整武器挥动；旧组件和 GAS 又各自维护去重与结算。2026-10-23 的修正因此分开 Ability 编排、攻击身份、Detector 几何、候选准入与 HitResolver 结算。十一月阶段旧 `CombatComponent` 兼容代码曾暂时保留，现已于 `2026-12-08` 随旧状态机一并物理删除（见[第 18 节](#retire-statemachine)）。
 
 受击方案同时解决“命中一次却重复反应”和“持续低架势反复破势”：完整数值结算后只提交一次反应请求，优先级为 Death → 实际正架势归零的 Knock Down → 有效 Stun → 首次严格跨阈值 Hit Break → 普通方向 Hit。破势资格只在架势实际恢复到严格高于阈值时重获；已经为零的后续生命伤害不重新启动倒地。阈值 30 的历史边界是 `50→20` 破势、`20→10` 不重复、`10→0` 倒地，恢复到 30 不重置，恢复至 40 后 `40→20` 可再次破势。
 
@@ -268,3 +273,43 @@ Katana 初装也保留了一个重要经验：从旧 DA 复制只换 Mesh，不�
 同日进一步完成战斗边缘闭环（浮空大受击链由 `FloorEnd` 驱动结束、处决失锁自愈、双端 `ResetForRespawn`）与非战斗 ↔ 战斗全态闭环：主态纳入 `Crouching` 与 `Interacting`，并引入 `EExplorationCombatMode`（`OutOfCombat` / `InCombat`，脱离动作与遭遇威胁后 6 秒回落），联动脱战免耗耐冲刺、脱战自动收刀/进战自动拔刀以及交互、对话、UI 菜单和遭遇战威胁锁；同时彻底废弃第一人称相机功能并清理对应蓝图与 `IMC_Default` 按键。
 
 该批次已完成冷编译（退出码 `0`）、`42/42` 无头自动化测试通过（`-NullRHI`，含 6 项 `EscapeGame.Combat.FSM.*` 专项用例）以及 `ue-mcp` 对 9 个核心蓝图/动画蓝图与输入资产的零错误零警告落盘校验；`ABP_Final_Samurai` 多 Slot 拆分（Phase 3）按兼容性策略延后，游戏内 PIE 实操手感、收拔刀挂点视觉表现与三阶段 Boss 实战流程仍保留为待验证边界。详细设计、当前职责与当次排障记录见[重构设计](../Designs/Combat/2026-11-27-elden-ring-fsm-overhaul-design.md)、[战斗运行时](../Architecture/Combat/combat_runtime_overview.md)与[11 月 27 日开发日志](../DevelopmentLogs/2026-11-27.md)。
+
+<a id="equipment-and-ui-v2"></a>
+
+## 15. 双 Worktree 重构、11 槽装备后端与《星月断章》UI v2 体系
+
+2026-11-29 通过双 Worktree 两波重构彻底拆离 Runtime 与 Editor 模块边界（`Source/EscapeGameEditor/` 接管全部 UMG Builder、武器与曲线导入工具；`DefaultEngine.ini` 配 `[CoreRedirects]`），完成战斗原子过渡、对话跨世界安全与存档 API、统一交互协议及消耗品/增益统一 `FGuid` 异步预留事务，并校准 5 组攻击蒙太奇与独立翻滚输入。
+
+2026-11-30 将角色属性菜单中长期占位的 10 个防具/饰品槽与主武器联动落地为 `UEquipmentComponent` 11 槽后端：支持满包原位原子换装、双戒择空、每槽独立常驻 `UEscapeEquipmentBonusEffect`（7 维属性聚合直接参与 `UEscapeCombatExecutionCalculation` 攻防暴击结算）、引用计数 `GrantedTags` 与 `UEscapeEquipmentSaveGame` 软路径序列化。
+
+2026-11-30 ~ 2026-12-07 确立《星月断章》UI v2 美术规范与 114 枚 2× 透明素材套件，由 `UGameHUDWidgetBuilderLibrary::BuildAllEscapeUIv2Widgets` 一键确定性拼装 5 套界面 14 份规范 WBP，并解决 UE 5.7 异步贴图 `GetSizeX()==32` 导致 9-Slice UV 倒置与 Slate 2× 九宫格护角翻倍两大引擎痛点（采用 `GetImportedSize()` + `MakeNineSlice2xBox` 超采样封装），经两轮 `BattleScene` PIE 截图审查达成 `5/5 PASS`。详见 [11 月 30 日日志](../DevelopmentLogs/2026-11-30.md)、[12 月 7 日 UI v2 日志](../DevelopmentLogs/2026-12-07-ui-v2-astral-elden-assembly.md) 与 [UI v2 架构](../Architecture/UI/ui_v2_and_tuner_overview.md)。
+
+<a id="camera-and-tuner"></a>
+
+## 16. 第三人称防穿墙摄像机与通用实时参数调优台（F6）
+
+2026-12-07 针对原生 `USpringArmComponent` 贴身绕怪时把敌人胶囊体误判为实体墙导致镜头猛弹、以及近身锁定俯仰陡增/Yaw 180° 甩头问题，实查 UE 5.7 引擎源码后否决会无视 Ignore/Overlap 的 `SweepSingleByObjectType`，落地定制 `UEscapeSpringArmComponent`（`ECC_Camera` 通道扫掠 + ≤8 次迭代剔除全部 Pawn 与非静态体 + 撞墙快拉/离墙平滑恢复），并将玩家与全体敌人胶囊体/网格统一设为 `ECC_Camera = ECR_Ignore`；同步在 `CombatLockCamera.cpp` 增加近身俯仰钳制（`[-22°, +15°]`）、水平地板（`260 cm`）与偏航死区（`55 cm`）。
+
+2026-12-07 ~ 2026-12-08 从零构建纯原生 Slate 悬浮调参工作台（`F6` / `TogglePropertyTuner`），重构为「核心自研参数 → 战斗数值 GAS → 引擎基座白名单 → 可选进阶」四层稳定排序，经 `IsASCReadyForAttributeSet()` 守卫支持实时修改玩家/敌人/Boss 的 10 维 GAS 属性、5 项战斗快捷测试与 `#if WITH_EDITOR` 回写蓝图 CDO / DataAsset。详见 [12 月 7 日日志](../DevelopmentLogs/2026-12-07-camera-anticlip-and-runtime-property-tuner.md) 与 [摄像机架构](../Architecture/Camera/camera_system_overview.md)。
+
+<a id="boss-brain-and-godefroy"></a>
+
+## 17. Boss 战术大脑、多部位判定、RootMotion 追踪与葛孚亚绕序根治
+
+2026-11-30 参照法环落地数据驱动 `UBossTacticalBrainComponent` + `UBossCombatProfile` + 薄行为树，导入最终 Boss「接肢」葛孚亚（`c4750`）全套资产。2026-12-07 针对实战“出招不瞄准/反向倒冲/贴边罚站”根治 5 项系统缺陷：解耦 `ApproachFaceToleranceDeg = 22°`、关闭 `FAIMoveRequest` 胶囊半径叠加消除死区、在 `EscapeBossAttackAbility` 与 `EscapeEnemyMeleeAbility` 中以 `ExtractRootMotionFromTrackRange(0, Position)` 追踪 `TargetYaw + AnimRootYawDeg` 根治法环蓄力旋身倒冲、并在命中判定窗锁死朝向。
+
+2026-12-08 进一步引入多部位并行 `FBossHitboxChannel`、60Hz 贴身内圈协同扫掠、默认击退/挑飞冲量归零、Boss 常驻基础韧性（`bRouteNormalHitToAdditiveReaction`），并将葛孚亚招式由 12 招扩充至 17 招、读指令反制由 6 条扩至 8 条。2026-12-10 针对葛孚亚近景脸部畸形与躯干中空，定位出解包导出器导致全部 **53/53 子网格 100% 翻面绕序**，离线翻转绕序后改用 UE Legacy FBX 导入器重导（避开 UE 5.7 Interchange 死锁），实测法线一致率达 `99.96%`，同步重构 6 套母材质（含 `SkinSSS`/`Crystal`）、17 个 MI 与 45 张贴图并隐藏无布料物理的 `[41] Hiar_cloth`。详见 [Boss AI 架构](../Architecture/AI/boss_and_enemy_ai_overview.md) 与对应三篇日志。
+
+<a id="retire-statemachine"></a>
+
+## 18. 倒地整合蒙太奇、破势恢复闭环与旧状态机全量 GAS 化退役
+
+2026-12-08 针对 Animation Insights 暴露的倒地双 `AS_Idle_Seq` 尖峰与实战“破势后原地呆坐不还手”，先后完成三层根治：① 落地单 Montage 三段 Section 整合倒地方案（`AM_KnockDown` / `AM_Godefroy_KnockDown`）及 `HitBreak` 边界修复；② 新增 `CombatPostureRecoveryComponent` 命名暂停锁与 `UEscapeAttributeSet::bPostureDepleted` 守卫，实现倒地起身自动回满架势解除 `Executable` 死锁；③ 在隔离工作树中彻底物理删除 `StateMachineComponent.{h,cpp}`（含 `ECharacterState`）与 `EscapeCombatComponent.{h,cpp}`，将 6 份蓝图的 29 项受击配置无损迁入 `/Game/Combat/Reactions/DA_Reaction_*.uasset` 并清残重存，新增 4 项直接继承 `UGameplayAbility` 的 `Ability.Reaction.*` 被动能力与 `UEscapeStunEffect`/`UEscapeDeadEffect`，通过将 `State.Debuff.Stun` 与 `HitBreak`/`Parried` 语义分离实现 `ABP_Final_Samurai` 零修改兼容。双目标编译 `0` 错 `0` 警，`-NullRHI` 全域测试升至 `102/102`。详见 [12 月 8 日退役至 GAS 日志](../DevelopmentLogs/2026-12-08-retire-statemachine-to-gas.md)。
+
+<a id="altus-plateau-loop"></a>
+
+## 19. 亚坛高原正式关卡（`L_AltusPlateau`）、PCG 性能闭环与阶段 B 玩法闭环
+
+2026-12-10 在保持 `BattleScene.umap` 零改动前提下搭建正式关卡 `/Game/Maps/L_AltusPlateau`（`Content/AltusBossArena/` 1,031 份资产）：通过拆离零 WPO 静态树材质 `M_Altus_FoliageStatic` 命中 VSM 静态缓存、PCG 全切 HISM 分层剔除并关闭距离场（`6,982` 实例），将主线程帧耗时由 `256ms` 降至 `13.8ms`（提速 `18.5×`）；并将 `M_Altus_FoliageMaster` 根部高度计算由组件级 `LOCAL` 修正为单实例 `TRANSFORMPOSSOURCE_INSTANCE` 根治草花滑步。
+
+2026-12-11 完成阶段 B 端到端玩法闭环（21 个新 C++ 文件 + 22 个 `AltusGameplay` 场景 Actor）：落地安全区与多优先级检查点（`UEscapeWorldZoneSubsystem`/`ASafeZoneVolume`）、自由区刷怪与无感知控制器（`AFreeRoamEnemySpawner`/`AAltusEnemyAIController`）、事务宝箱与敌人掉落、防软锁 `ABossArenaGate` + `ABossArenaController`、GameMode 3 秒防重入复活与倒序探索任务回溯；并在两轮 PIE 实测中彻底根治三项隐蔽缺陷：① 通过 `.utrace` 解码定位 `AM_Godefroy_KnockDown` 逆序 `CompositeSections` 并写入强校验；② 重构节点内多句线性播放（静态 `FDialogueNode::Lines` + 瞬态 `FConversationSession::CurrentLineIndex`）与 `WBP_Dialogue` 排版裁切；③ 打通处决 4 层断链（目标侧 `ReactionProfile::ExecutionVictimMontage` + 2D 表面净距无扫掠对位 + 三套骨架匹配）并收口为 `F` 键独占。最终达成 `Build-Cold.ps1` `0` 错 `0` 警、`-NullRHI` **`109/109` 通过**与用户多轮 PIE 单局通关验收；跨会话持久化串联、商人商店与独立打包验证留待阶段 C。详见 [亚坛关卡与玩法闭环架构](../Architecture/World/altus_plateau_level_and_gameplay_loop.md) 与 [12 月 11 日日志](../DevelopmentLogs/2026-12-11-altus-plateau-phase-b-gameplay-loop.md)。

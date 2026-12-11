@@ -3,15 +3,21 @@
 #include "Dialogue/DialogueQuestSubsystem.h"
 
 #include "AbilitySystemInterface.h"
+#include "AI/Spawning/EscapeWorldZoneSubsystem.h"
 #include "Algo/StableSort.h"
 #include "Combat/FSM/CombatActionArbiterComponent.h"
 #include "Combat/GAS/EscapeAbilitySystemComponent.h"
 #include "Combat/GAS/EscapeAttributeSet.h"
+#include "Combat/GAS/EscapeGameplayEffectTypes.h"
+#include "Core/EscapeGameplayTags.h"
 #include "Dialogue/DialogueDefinition.h"
 #include "Dialogue/DialogueParticipantComponent.h"
 #include "Dialogue/EscapeDialogueSaveGame.h"
 #include "Dialogue/QuestDefinition.h"
+#include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Interaction/PickupData.h"
 #include "Inventory/InventoryComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -96,6 +102,11 @@ namespace
 	}
 }
 
+UDialogueQuestSubsystem::UDialogueQuestSubsystem()
+{
+	OverflowPickupClass = APickupData::StaticClass();
+}
+
 void UDialogueQuestSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -160,15 +171,29 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 		return false;
 	}
 
-	if (const UCombatActionArbiterComponent* Arbiter = Instigator->FindComponentByClass<UCombatActionArbiterComponent>())
+	if (UCombatActionArbiterComponent* Arbiter = Instigator->FindComponentByClass<UCombatActionArbiterComponent>())
 	{
 		const bool bForcedDialogue = Participant->bForceDialogueBeforeCombat
 			|| Participant->TriggerMode == EDialogueTriggerMode::ForcedBeforeCombat
 			|| Participant->TriggerMode == EDialogueTriggerMode::BossIntro
 			|| Participant->TriggerMode == EDialogueTriggerMode::ScriptedOnly;
+
+		// 安全营地内且无遭遇战外部敌意威胁时，允许清除残留的短时挥刀 InCombat 警戒态以正常与营地 NPC 对话。
+		bool bSafeZoneAllowClearLingeringCombat = false;
+		if (Arbiter->IsInCombat() && !bForcedDialogue && !Arbiter->HasExternalCombatThreat())
+		{
+			if (const UWorld* InstigatorWorld = Instigator->GetWorld())
+			{
+				if (const UEscapeWorldZoneSubsystem* ZoneSubsystem = InstigatorWorld->GetSubsystem<UEscapeWorldZoneSubsystem>())
+				{
+					bSafeZoneAllowClearLingeringCombat = ZoneSubsystem->IsActorInSafeZone(Instigator);
+				}
+			}
+		}
+
 		if (Arbiter->IsHardControlledOrDead()
 			|| Arbiter->IsInCombatActionState()
-			|| (Arbiter->IsInCombat() && !bForcedDialogue))
+			|| (Arbiter->IsInCombat() && !bForcedDialogue && !bSafeZoneAllowClearLingeringCombat))
 		{
 			UE_LOG(LogEscapeDialogue, Warning,
 				TEXT("StartConversation 被战斗仲裁拦截：MasterState=%d, InCombat=%s, Owner=%s"),
@@ -176,6 +201,11 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 				Arbiter->IsInCombat() ? TEXT("true") : TEXT("false"),
 				*GetNameSafe(Participant->GetOwner()));
 			return false;
+		}
+
+		if (bSafeZoneAllowClearLingeringCombat)
+		{
+			Arbiter->ExitCombatMode();
 		}
 	}
 
@@ -241,7 +271,7 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 	ActiveSession.SessionId = FGuid::NewGuid();
 	ActiveSession.NPC_ID = Participant->ParticipantID;
 	ActiveSession.DialogueID = DialogueAsset->DialogueID;
-	ActiveSession.CurrentNodeID = StartNodeID;
+	ActiveSession.CurrentNodeID = FGameplayTag();
 	ActiveSession.bIsActive = true;
 	ActiveSession.bLockPlayer = Participant->bLockPlayer;
 	ActiveSession.bCanSkip = Participant->bCanSkip;
@@ -258,11 +288,18 @@ bool UDialogueQuestSubsystem::StartConversation(AActor* Instigator, UDialoguePar
 	BindConversationLifecycleDelegates(Instigator, Participant);
 	StartConversationRangeTimer(Participant);
 
-	// 统一经由 EnterDialogueNode 进入起始节点（记录已看集合、执行 OnEnterEffects 并广播节点变化）。
-	EnterDialogueNode(StartNodeID);
+	// 先纯解析 Branch 链到真实展示节点再提交状态；解析失败（环路/无匹配/缺节点）时安全关闭会话。
+	if (!EnterDialogueNode(StartNodeID))
+	{
+		return false;
+	}
 
 	if (IsConversationActive())
 	{
+		if (Participant->ParticipantID.IsValid())
+		{
+			NotifyNPCTalked(Participant->ParticipantID);
+		}
 		OnConversationStarted.Broadcast(ActiveSession);
 	}
 
@@ -287,6 +324,16 @@ bool UDialogueQuestSubsystem::SelectOption(FGameplayTag OptionID)
 	if (!CurrentNode.NodeID.IsValid())
 	{
 		UE_LOG(LogEscapeDialogue, Warning, TEXT("SelectOption 失败：当前节点无效。"));
+		return false;
+	}
+
+	if (CurrentNode.HasNextLine(ActiveSession.CurrentLineIndex))
+	{
+		UE_LOG(LogEscapeDialogue, Warning,
+			TEXT("SelectOption 失败：当前节点尚未播放至最后一句（LineIndex=%d / Total=%d）。NodeID=%s。"),
+			ActiveSession.CurrentLineIndex,
+			CurrentNode.GetLineCount(),
+			*CurrentNode.NodeID.ToString());
 		return false;
 	}
 
@@ -495,10 +542,38 @@ bool UDialogueQuestSubsystem::AdvanceOrCloseConversation()
 		return false;
 	}
 
+	const FDialogueNode* CurrentNode = FindCurrentNode();
+	if (CurrentNode && CurrentNode->HasNextLine(ActiveSession.CurrentLineIndex))
+	{
+		++ActiveSession.CurrentLineIndex;
+
+		const FText NextLineText = CurrentNode->GetLineText(ActiveSession.CurrentLineIndex);
+		if (!NextLineText.IsEmpty())
+		{
+			FDialogueTranscriptEntry LineEntry;
+			LineEntry.SpeakerName = ResolveSpeakerDisplayName(CurrentNode->SpeakerID);
+			LineEntry.ContentText = NextLineText;
+			LineEntry.bIsPlayerChoice = false;
+			ActiveSessionTranscript.Add(MoveTemp(LineEntry));
+		}
+
+		if (IsConversationActive())
+		{
+			OnDialogueNodeChanged.Broadcast(ActiveSession.CurrentNodeID);
+		}
+		return true;
+	}
+
 	const TArray<FDialogueOption> AvailableOptions = GetAvailableOptions();
 	if (!AvailableOptions.IsEmpty())
 	{
 		return false;
+	}
+
+	// 末句无选项时，若配置了有效 NextNodeID 且非 Exit 节点，则沿节点链跳转下一节点（如播完线索返回主菜单）。
+	if (CurrentNode && CurrentNode->NodeType != EDialogueNodeType::Exit && CurrentNode->NextNodeID.IsValid())
+	{
+		return EnterDialogueNode(CurrentNode->NextNodeID);
 	}
 
 	return EndConversation(EInterruptReason::NormalEnd);
@@ -553,6 +628,39 @@ FDialogueNode UDialogueQuestSubsystem::GetCurrentNode() const
 	return *FoundNode;
 }
 
+FText UDialogueQuestSubsystem::GetCurrentSpeakerText() const
+{
+	if (!IsConversationActive())
+	{
+		return FText::GetEmpty();
+	}
+
+	const FDialogueNode* CurrentNode = FindCurrentNode();
+	return CurrentNode ? CurrentNode->GetLineText(ActiveSession.CurrentLineIndex) : FText::GetEmpty();
+}
+
+int32 UDialogueQuestSubsystem::GetCurrentNodeLineCount() const
+{
+	if (!IsConversationActive())
+	{
+		return 0;
+	}
+
+	const FDialogueNode* CurrentNode = FindCurrentNode();
+	return CurrentNode ? CurrentNode->GetLineCount() : 0;
+}
+
+bool UDialogueQuestSubsystem::HasMoreLinesInCurrentNode() const
+{
+	if (!IsConversationActive())
+	{
+		return false;
+	}
+
+	const FDialogueNode* CurrentNode = FindCurrentNode();
+	return CurrentNode && CurrentNode->HasNextLine(ActiveSession.CurrentLineIndex);
+}
+
 TArray<FDialogueOption> UDialogueQuestSubsystem::GetAvailableOptions() const
 {
 	if (!IsConversationActive())
@@ -565,6 +673,12 @@ TArray<FDialogueOption> UDialogueQuestSubsystem::GetAvailableOptions() const
 	if (!CurrentNode || !CurrentNode->NodeID.IsValid())
 	{
 		UE_LOG(LogEscapeDialogue, Warning, TEXT("GetAvailableOptions 失败：当前节点无效。"));
+		return TArray<FDialogueOption>();
+	}
+
+	// 多句节点尚未播到最后一句时暂不暴露选项，保证玩家先逐句读完再决策。
+	if (CurrentNode->HasNextLine(ActiveSession.CurrentLineIndex))
+	{
 		return TArray<FDialogueOption>();
 	}
 
@@ -607,6 +721,12 @@ TArray<FDialogueOptionDisplayData> UDialogueQuestSubsystem::GetDisplayOptions() 
 
 	const FDialogueNode* CurrentNode = FindCurrentNode();
 	if (!CurrentNode || !CurrentNode->NodeID.IsValid())
+	{
+		return TArray<FDialogueOptionDisplayData>();
+	}
+
+	// 多句节点尚未播到最后一句时隐藏选项区，仅显示继续指示标。
+	if (CurrentNode->HasNextLine(ActiveSession.CurrentLineIndex))
 	{
 		return TArray<FDialogueOptionDisplayData>();
 	}
@@ -847,7 +967,7 @@ bool UDialogueQuestSubsystem::EvaluateCondition(const FDialogueCondition& Condit
 				break;
 			}
 
-			AActor* Instigator = ActiveInstigatorActor.Get();
+			AActor* Instigator = ResolveDialoguePlayerActor();
 			UInventoryComponent* Inventory = IsValid(Instigator)
 				? Instigator->FindComponentByClass<UInventoryComponent>()
 				: nullptr;
@@ -870,10 +990,32 @@ bool UDialogueQuestSubsystem::EvaluateCondition(const FDialogueCondition& Condit
 			break;
 		}
 
-	case EDialogueConditionType::PuzzleSolved:
 	case EDialogueConditionType::BossStateIs:
+		{
+			const FGameplayTag LookupKey = Condition.EncounterID.IsValid() ? Condition.EncounterID : Condition.FlagID;
+			if (!LookupKey.IsValid())
+			{
+				bResult = false;
+				break;
+			}
+
+			const FGlobalFlagState* FlagState = GlobalFlagMap.Find(LookupKey);
+			if (Condition.ComparisonMode == EConditionCompareMode::Exists)
+			{
+				bResult = (FlagState != nullptr);
+			}
+			else
+			{
+				// 约定：0=未开战，1=战斗中，2=已击败。
+				const int32 ActualBossState = FlagState ? FlagState->NumericValue : 0;
+				bResult = CompareConditionIntValue(ActualBossState, Condition.ExpectedIntValue, Condition.ComparisonMode);
+			}
+			break;
+		}
+
+	case EDialogueConditionType::PuzzleSolved:
 		UE_LOG(LogEscapeDialogue, Warning,
-			TEXT("EvaluateCondition 跳过：条件类型 %d 尚未接入对应世界/首领运行时系统。"),
+			TEXT("EvaluateCondition 跳过：条件类型 %d 尚未接入对应世界解谜运行时系统。"),
 			static_cast<int32>(Condition.ConditionType));
 		bResult = false;
 		break;
@@ -977,6 +1119,8 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 						? ResolvedDefinition->QuestGiverNPC_ID
 						: ActiveSession.NPC_ID;
 					RuntimeState.TurnInNPC_ID = ResolvedDefinition->TurnInNPC_ID;
+					// 接任务瞬间根据玩家背包与单局内存历史回溯已完成目标（支持倒序探索防软锁）。
+					SyncQuestObjectivesFromWorldState(Effect.QuestID, false);
 				}
 				else if (ActiveSession.NPC_ID.IsValid())
 				{
@@ -1168,26 +1312,22 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 				return;
 			}
 
-			AActor* Instigator = ActiveInstigatorActor.Get();
-			UInventoryComponent* Inventory = IsValid(Instigator)
-				? Instigator->FindComponentByClass<UInventoryComponent>()
-				: nullptr;
-			if (!IsValid(Inventory))
+			AActor* TargetPlayer = ResolveDialoguePlayerActor();
+			if (!IsValid(TargetPlayer) || !IsValid(TargetPlayer->FindComponentByClass<UInventoryComponent>()))
 			{
 				UE_LOG(LogEscapeDialogue, Warning,
-					TEXT("ApplyEffect GiveItem 跳过：当前发起者缺少 UInventoryComponent。ItemID=%s。"),
+					TEXT("ApplyEffect GiveItem 跳过：目标玩家缺少 UInventoryComponent。ItemID=%s。"),
 					*Effect.ItemID.ToString());
 				return;
 			}
 
-			FItemData ItemData;
-			ItemData.ItemType = EItemType::QuestItem;
-			ItemData.ID = Effect.ItemID.GetTagName();
-			ItemData.ItemText.Name = Effect.TextValue.IsEmpty()
-				? FText::FromName(ItemData.ID)
-				: Effect.TextValue;
-			ItemData.DefaultCount = 1;
-			Inventory->AddItem(ItemData, Effect.Count);
+			int32 UndeliveredCount = 0;
+			GrantItemWithOverflowFallback(
+				TargetPlayer,
+				Effect.ItemID.GetTagName(),
+				Effect.Count,
+				Effect.TextValue,
+				UndeliveredCount);
 			break;
 		}
 
@@ -1202,14 +1342,14 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 				return;
 			}
 
-			AActor* Instigator = ActiveInstigatorActor.Get();
-			UInventoryComponent* Inventory = IsValid(Instigator)
-				? Instigator->FindComponentByClass<UInventoryComponent>()
+			AActor* TargetPlayer = ResolveDialoguePlayerActor();
+			UInventoryComponent* Inventory = IsValid(TargetPlayer)
+				? TargetPlayer->FindComponentByClass<UInventoryComponent>()
 				: nullptr;
 			if (!IsValid(Inventory))
 			{
 				UE_LOG(LogEscapeDialogue, Warning,
-					TEXT("ApplyEffect RemoveItem 跳过：当前发起者缺少 UInventoryComponent。ItemID=%s。"),
+					TEXT("ApplyEffect RemoveItem 跳过：目标玩家缺少 UInventoryComponent。ItemID=%s。"),
 					*Effect.ItemID.ToString());
 				return;
 			}
@@ -1234,23 +1374,38 @@ void UDialogueQuestSubsystem::ApplyEffect(const FDialogueEffect& Effect)
 		}
 
 	case EDialogueEffectType::GrantReward:
-		UE_LOG(LogEscapeDialogue, Warning,
-			TEXT("ApplyEffect GrantReward 跳过：奖励结算子系统尚未接入。QuestID=%s，ItemID=%s。"),
-			*Effect.QuestID.ToString(),
-			*Effect.ItemID.ToString());
-		return;
+		{
+			if (!ExecuteGrantQuestRewards(Effect))
+			{
+				return;
+			}
+			break;
+		}
 
 	case EDialogueEffectType::StartBossEncounter:
-		UE_LOG(LogEscapeDialogue, Warning,
-			TEXT("ApplyEffect StartBossEncounter 跳过：遭遇战导演桥接尚未接入。EncounterID=%s。"),
-			*Effect.EncounterID.ToString());
-		return;
+		{
+			if (!Effect.EncounterID.IsValid())
+			{
+				UE_LOG(LogEscapeDialogue, Warning, TEXT("ApplyEffect StartBossEncounter 跳过：EncounterID 无效。"));
+				return;
+			}
+
+			OnBossEncounterStartRequested.Broadcast(Effect.EncounterID);
+			break;
+		}
 
 	case EDialogueEffectType::BroadcastWorldEvent:
-		UE_LOG(LogEscapeDialogue, Warning,
-			TEXT("ApplyEffect BroadcastWorldEvent 跳过：世界事件总线尚未接入。FlagID=%s。"),
-			*Effect.FlagID.ToString());
-		return;
+		{
+			const FGameplayTag EventTag = Effect.FlagID.IsValid() ? Effect.FlagID : Effect.EncounterID;
+			if (!EventTag.IsValid())
+			{
+				UE_LOG(LogEscapeDialogue, Warning, TEXT("ApplyEffect BroadcastWorldEvent 跳过：FlagID 与 EncounterID 均无效。"));
+				return;
+			}
+
+			NotifyWorldEventTriggered(EventTag, EventTag);
+			break;
+		}
 
 	default:
 		UE_LOG(LogEscapeDialogue, Warning, TEXT("ApplyEffect 不支持的效果类型：EffectType=%d。"),
@@ -1786,14 +1941,170 @@ const FDialogueNode* UDialogueQuestSubsystem::FindCurrentNode() const
 		});
 }
 
-void UDialogueQuestSubsystem::EnterDialogueNode(const FGameplayTag& TargetNodeID)
+bool UDialogueQuestSubsystem::EnterDialogueNode(const FGameplayTag& TargetNodeID)
 {
 	if (!IsConversationActive() || !TargetNodeID.IsValid())
+	{
+		return false;
+	}
+
+	FGameplayTag DisplayNodeID;
+	if (!ResolveDisplayNodeFromBranchChain(TargetNodeID, DisplayNodeID))
+	{
+		return false;
+	}
+
+	CommitDisplayNode(DisplayNodeID);
+	return true;
+}
+
+bool UDialogueQuestSubsystem::ResolveDisplayNodeFromBranchChain(
+	const FGameplayTag& StartNodeID,
+	FGameplayTag& OutDisplayNodeID)
+{
+	OutDisplayNodeID = FGameplayTag();
+	if (!IsConversationActive() || !ActiveSession.DialogueID.IsValid() || !StartNodeID.IsValid())
+	{
+		return false;
+	}
+
+	const TObjectPtr<UDialogueDefinition>* DefinitionPtr = LoadedDialogueDefinitions.Find(ActiveSession.DialogueID);
+	const UDialogueDefinition* Definition = DefinitionPtr ? DefinitionPtr->Get() : nullptr;
+	if (!IsValid(Definition))
+	{
+		UE_LOG(LogEscapeDialogue, Error,
+			TEXT("ResolveDisplayNodeFromBranchChain 失败：未找到已加载对话资产 DialogueID=%s。"),
+			*ActiveSession.DialogueID.ToString());
+		EndConversation(EInterruptReason::ForcedBySystem);
+		return false;
+	}
+
+	auto FindNodeByID = [Definition](const FGameplayTag& NodeID) -> const FDialogueNode*
+	{
+		return Definition->Nodes.FindByPredicate([&NodeID](const FDialogueNode& Node)
+		{
+			return Node.NodeID == NodeID;
+		});
+	};
+
+	constexpr int32 MaxBranchHops = 16;
+	TSet<FGameplayTag> VisitedBranches;
+	FGameplayTag CandidateNodeID = StartNodeID;
+
+	for (int32 Hop = 0; Hop <= MaxBranchHops; ++Hop)
+	{
+		const FDialogueNode* Node = FindNodeByID(CandidateNodeID);
+		if (!Node)
+		{
+			UE_LOG(LogEscapeDialogue, Error,
+				TEXT("ResolveDisplayNodeFromBranchChain 失败：目标节点不存在。DialogueID=%s，NodeID=%s。"),
+				*ActiveSession.DialogueID.ToString(),
+				*CandidateNodeID.ToString());
+			EndConversation(EInterruptReason::ForcedBySystem);
+			return false;
+		}
+
+		if (Node->NodeType != EDialogueNodeType::Branch)
+		{
+			OutDisplayNodeID = Node->NodeID;
+			return true;
+		}
+
+		if (Hop >= MaxBranchHops || VisitedBranches.Contains(Node->NodeID))
+		{
+			UE_LOG(LogEscapeDialogue, Error,
+				TEXT("ResolveDisplayNodeFromBranchChain 失败：检测到 Branch 环路或超过最大跳数(%d)。DialogueID=%s，NodeID=%s。"),
+				MaxBranchHops,
+				*ActiveSession.DialogueID.ToString(),
+				*Node->NodeID.ToString());
+			EndConversation(EInterruptReason::ForcedBySystem);
+			return false;
+		}
+		VisitedBranches.Add(Node->NodeID);
+
+		// 纯路由阶段绝不写 ActiveSession.CurrentNodeID / SeenNodeIDs / ActiveSessionTranscript，也不广播节点变更。
+		TArray<FDialogueOption> SortedOptions = Node->Options;
+		Algo::StableSort(SortedOptions, [](const FDialogueOption& Left, const FDialogueOption& Right)
+		{
+			return Left.SortOrder < Right.SortOrder;
+		});
+
+		const FDialogueOption* MatchedOption = nullptr;
+		for (const FDialogueOption& Option : SortedOptions)
+		{
+			bool bAllPassed = true;
+			for (const FDialogueCondition& Condition : Option.Conditions)
+			{
+				if (!EvaluateCondition(Condition))
+				{
+					bAllPassed = false;
+					break;
+				}
+			}
+			if (bAllPassed)
+			{
+				MatchedOption = &Option;
+				break;
+			}
+		}
+
+		if (!MatchedOption)
+		{
+			UE_LOG(LogEscapeDialogue, Error,
+				TEXT("ResolveDisplayNodeFromBranchChain 失败：Branch 节点无任何条件匹配的路由选项。DialogueID=%s，NodeID=%s。"),
+				*ActiveSession.DialogueID.ToString(),
+				*Node->NodeID.ToString());
+			EndConversation(EInterruptReason::ForcedBySystem);
+			return false;
+		}
+
+		const FDialogueOption ChosenRoute = *MatchedOption;
+		for (const FDialogueEffect& RouteEffect : ChosenRoute.Effects)
+		{
+			ApplyEffect(RouteEffect);
+			if (!IsConversationActive())
+			{
+				return false;
+			}
+		}
+
+		if (ChosenRoute.bCloseDialogueAfterSelected)
+		{
+			EndConversation(EInterruptReason::NormalEnd);
+			return false;
+		}
+
+		if (!ChosenRoute.NextNodeID.IsValid())
+		{
+			UE_LOG(LogEscapeDialogue, Error,
+				TEXT("ResolveDisplayNodeFromBranchChain 失败：命中的 Branch 路由选项缺少有效 NextNodeID。DialogueID=%s，NodeID=%s，OptionID=%s。"),
+				*ActiveSession.DialogueID.ToString(),
+				*Node->NodeID.ToString(),
+				*ChosenRoute.OptionID.ToString());
+			EndConversation(EInterruptReason::ForcedBySystem);
+			return false;
+		}
+
+		CandidateNodeID = ChosenRoute.NextNodeID;
+	}
+
+	UE_LOG(LogEscapeDialogue, Error,
+		TEXT("ResolveDisplayNodeFromBranchChain 失败：超过最大分支跳数(%d)。DialogueID=%s。"),
+		MaxBranchHops,
+		*ActiveSession.DialogueID.ToString());
+	EndConversation(EInterruptReason::ForcedBySystem);
+	return false;
+}
+
+void UDialogueQuestSubsystem::CommitDisplayNode(const FGameplayTag& DisplayNodeID)
+{
+	if (!IsConversationActive() || !DisplayNodeID.IsValid())
 	{
 		return;
 	}
 
-	ActiveSession.CurrentNodeID = TargetNodeID;
+	ActiveSession.CurrentNodeID = DisplayNodeID;
+	ActiveSession.CurrentLineIndex = 0;
 	ActiveSession.InterruptPolicy = ResolveEffectiveInterruptPolicy();
 
 	if (ActiveSession.DialogueID.IsValid())
@@ -1801,18 +2112,19 @@ void UDialogueQuestSubsystem::EnterDialogueNode(const FGameplayTag& TargetNodeID
 		FDialogueRuntimeState& State = DialogueRuntimeMap.FindOrAdd(ActiveSession.DialogueID);
 		State.DialogueID = ActiveSession.DialogueID;
 		State.bHasSeenDialogue = true;
-		State.CurrentNodeID = TargetNodeID;
+		State.CurrentNodeID = DisplayNodeID;
 		State.LastTalkPartnerID = ActiveSession.NPC_ID;
-		State.SeenNodeIDs.Add(TargetNodeID);
+		State.SeenNodeIDs.Add(DisplayNodeID);
 	}
 
 	if (const FDialogueNode* EnteredNode = FindCurrentNode())
 	{
-		if (!EnteredNode->SpeakerText.IsEmpty())
+		const FText InitialLineText = EnteredNode->GetLineText(0);
+		if (!InitialLineText.IsEmpty())
 		{
 			FDialogueTranscriptEntry LineEntry;
 			LineEntry.SpeakerName = ResolveSpeakerDisplayName(EnteredNode->SpeakerID);
-			LineEntry.ContentText = EnteredNode->SpeakerText;
+			LineEntry.ContentText = InitialLineText;
 			LineEntry.bIsPlayerChoice = false;
 			ActiveSessionTranscript.Add(MoveTemp(LineEntry));
 		}
@@ -1828,9 +2140,9 @@ void UDialogueQuestSubsystem::EnterDialogueNode(const FGameplayTag& TargetNodeID
 		}
 	}
 
-	if (IsConversationActive() && ActiveSession.CurrentNodeID == TargetNodeID)
+	if (IsConversationActive() && ActiveSession.CurrentNodeID == DisplayNodeID)
 	{
-		OnDialogueNodeChanged.Broadcast(TargetNodeID);
+		OnDialogueNodeChanged.Broadcast(DisplayNodeID);
 	}
 }
 
@@ -1858,6 +2170,12 @@ void UDialogueQuestSubsystem::HandleWorldBeginTearDown(UWorld* InWorld)
 void UDialogueQuestSubsystem::HandleWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
 {
 	HandleConversationWorldInvalidated(InWorld);
+
+	// 严格限定仅归属本 GameInstance 的 PIE 会话彻底结束时清空单局内存态，避免误伤多 PIE、普通切图或无头测试世界。
+	if (bSessionEnded && IsValid(InWorld) && InWorld->IsPlayInEditor() && InWorld->GetGameInstance() == GetGameInstance())
+	{
+		ResetSessionRuntimeState();
+	}
 }
 
 void UDialogueQuestSubsystem::HandleConversationWorldInvalidated(UWorld* InWorld)
@@ -2088,4 +2406,874 @@ void UDialogueQuestSubsystem::HandleConversationActorDeath()
 
 	UE_LOG(LogEscapeDialogue, Log, TEXT("检测到对话参与方死亡，自动以 Death 结束对话。"));
 	EndConversation(EInterruptReason::Death);
+}
+
+bool UDialogueQuestSubsystem::AdvanceObjectivesByWorldEvent(
+	const EObjectiveType ObjectiveType,
+	const FGameplayTag TargetID,
+	const int32 Delta,
+	const FGameplayTag SourceID,
+	const FGuid InstanceEventId)
+{
+	if (!TargetID.IsValid() || Delta <= 0)
+	{
+		return false;
+	}
+
+	TArray<FGameplayTag> ChangedQuests;
+	const float CurrentWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+
+	for (TPair<FGameplayTag, FQuestRuntimeState>& QuestPair : QuestRuntimeMap)
+	{
+		const FGameplayTag& QuestID = QuestPair.Key;
+		FQuestRuntimeState& QuestState = QuestPair.Value;
+		if (QuestState.QuestState != EQuestState::Active)
+		{
+			continue;
+		}
+
+		const TObjectPtr<UQuestDefinition>* QuestDefPtr = LoadedQuestDefinitions.Find(QuestID);
+		const UQuestDefinition* QuestDef = QuestDefPtr ? QuestDefPtr->Get() : nullptr;
+		if (!IsValid(QuestDef))
+		{
+			continue;
+		}
+
+		bool bQuestMutated = false;
+		for (const FQuestObjectiveDefinition& ObjDef : QuestDef->Objectives)
+		{
+			if (ObjDef.ObjectiveType != ObjectiveType ||
+				!ObjDef.ObjectiveID.IsValid() ||
+				!ObjDef.TargetID.IsValid() ||
+				ObjDef.RequiredCount <= 0 ||
+				!TargetID.MatchesTag(ObjDef.TargetID))
+			{
+				continue;
+			}
+
+			bool bAllExtraConditionsPassed = true;
+			for (const FDialogueCondition& Condition : ObjDef.Conditions)
+			{
+				if (!EvaluateCondition(Condition))
+				{
+					bAllExtraConditionsPassed = false;
+					break;
+				}
+			}
+			if (!bAllExtraConditionsPassed)
+			{
+				continue;
+			}
+
+			FObjectiveRuntimeState& ObjState = QuestState.ObjectiveStates.FindOrAdd(ObjDef.ObjectiveID);
+			ObjState.ObjectiveID = ObjDef.ObjectiveID;
+			ObjState.TargetCount = ObjDef.RequiredCount;
+			if (ObjState.bCompleted || ObjState.CurrentCount >= ObjDef.RequiredCount)
+			{
+				continue;
+			}
+
+			if (SourceID.IsValid() && ObjState.SourceIDs.Contains(SourceID))
+			{
+				continue;
+			}
+			if (InstanceEventId.IsValid() && ObjState.ProcessedEventInstanceIds.Contains(InstanceEventId))
+			{
+				continue;
+			}
+
+			const int32 NewCount = FMath::Min(ObjState.CurrentCount + Delta, ObjDef.RequiredCount);
+			if (NewCount != ObjState.CurrentCount)
+			{
+				ObjState.CurrentCount = NewCount;
+				ObjState.bCompleted = (ObjState.CurrentCount >= ObjDef.RequiredCount);
+				ObjState.LastProgressTimeSeconds = CurrentWorldTime;
+				if (SourceID.IsValid())
+				{
+					ObjState.SourceIDs.Add(SourceID);
+				}
+				if (InstanceEventId.IsValid())
+				{
+					ObjState.ProcessedEventInstanceIds.Add(InstanceEventId);
+				}
+				bQuestMutated = true;
+			}
+		}
+
+		if (bQuestMutated)
+		{
+			bool bAllRequiredCompleted = true;
+			for (const FQuestObjectiveDefinition& ObjDef : QuestDef->Objectives)
+			{
+				if (ObjDef.bOptional)
+				{
+					continue;
+				}
+				const FObjectiveRuntimeState* ObjState = QuestState.ObjectiveStates.Find(ObjDef.ObjectiveID);
+				if (!ObjState || !ObjState->bCompleted)
+				{
+					bAllRequiredCompleted = false;
+					break;
+				}
+			}
+
+			if (bAllRequiredCompleted)
+			{
+				if (QuestDef->bAutoComplete)
+				{
+					QuestState.QuestState = EQuestState::Completed;
+					ClearTrackedQuestIfTerminal(QuestID, QuestState.QuestState);
+				}
+				else
+				{
+					// bAutoComplete == false 时严格停在 ReadyToTurnIn，绝不自动发放奖励。
+					QuestState.QuestState = EQuestState::ReadyToTurnIn;
+				}
+			}
+
+			ChangedQuests.Add(QuestID);
+		}
+	}
+
+	for (const FGameplayTag& ChangedQuestID : ChangedQuests)
+	{
+		if (OnQuestRuntimeChanged.IsBound())
+		{
+			OnQuestRuntimeChanged.Broadcast(ChangedQuestID);
+		}
+	}
+
+	return !ChangedQuests.IsEmpty();
+}
+
+bool UDialogueQuestSubsystem::NotifyNPCTalked(const FGameplayTag NPCID, const FGameplayTag SourceID)
+{
+	if (!NPCID.IsValid())
+	{
+		return false;
+	}
+
+	SessionTalkedNPCs.Add(NPCID);
+	return AdvanceObjectivesByWorldEvent(EObjectiveType::TalkToNPC, NPCID, 1, SourceID);
+}
+
+bool UDialogueQuestSubsystem::NotifyItemCollected(const FGameplayTag ItemID, const int32 Count, const FGameplayTag SourceID)
+{
+	if (!ItemID.IsValid() || Count <= 0)
+	{
+		return false;
+	}
+
+	SessionCollectedItemCounts.FindOrAdd(ItemID) += Count;
+	return AdvanceObjectivesByWorldEvent(EObjectiveType::CollectItem, ItemID, Count, SourceID);
+}
+
+bool UDialogueQuestSubsystem::NotifyEnemyKilled(
+	const FGameplayTag EnemyTypeTag,
+	const FGameplayTag SourceID,
+	const FGuid InstanceEventId)
+{
+	if (!EnemyTypeTag.IsValid())
+	{
+		return false;
+	}
+
+	if (!InstanceEventId.IsValid() || !SessionCountedKillGuids.Contains(InstanceEventId))
+	{
+		if (InstanceEventId.IsValid())
+		{
+			SessionCountedKillGuids.Add(InstanceEventId);
+		}
+		SessionEnemyKillCounts.FindOrAdd(EnemyTypeTag) += 1;
+	}
+
+	return AdvanceObjectivesByWorldEvent(EObjectiveType::KillEnemy, EnemyTypeTag, 1, SourceID, InstanceEventId);
+}
+
+bool UDialogueQuestSubsystem::NotifyLocationReached(const FGameplayTag LocationTag, const FGameplayTag SourceID)
+{
+	if (!LocationTag.IsValid())
+	{
+		return false;
+	}
+
+	SessionReachedLocations.Add(LocationTag);
+	return AdvanceObjectivesByWorldEvent(EObjectiveType::ReachLocation, LocationTag, 1, SourceID);
+}
+
+bool UDialogueQuestSubsystem::NotifyWorldEventTriggered(const FGameplayTag EventID, const FGameplayTag SourceID)
+{
+	if (!EventID.IsValid())
+	{
+		return false;
+	}
+
+	SessionTriggeredWorldEvents.Add(EventID);
+	if (OnWorldEventTriggered.IsBound())
+	{
+		OnWorldEventTriggered.Broadcast(EventID);
+	}
+	return AdvanceObjectivesByWorldEvent(EObjectiveType::TriggerWorldEvent, EventID, 1, SourceID);
+}
+
+void UDialogueQuestSubsystem::SetGlobalFlagBool(const FGameplayTag FlagID, const bool bValue, const int32 NumericValue)
+{
+	if (!FlagID.IsValid())
+	{
+		return;
+	}
+
+	FGlobalFlagState& FlagState = GlobalFlagMap.FindOrAdd(FlagID);
+	FlagState.FlagID = FlagID;
+	FlagState.bValue = bValue;
+	FlagState.NumericValue = NumericValue;
+	FlagState.LastChangedTimeSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+}
+
+bool UDialogueQuestSubsystem::GetGlobalFlagBool(const FGameplayTag FlagID) const
+{
+	if (!FlagID.IsValid())
+	{
+		return false;
+	}
+
+	const FGlobalFlagState* FlagState = GlobalFlagMap.Find(FlagID);
+	return FlagState ? FlagState->bValue : false;
+}
+
+int32 UDialogueQuestSubsystem::GetGlobalFlagNumeric(const FGameplayTag FlagID) const
+{
+	if (!FlagID.IsValid())
+	{
+		return 0;
+	}
+
+	const FGlobalFlagState* FlagState = GlobalFlagMap.Find(FlagID);
+	return FlagState ? FlagState->NumericValue : 0;
+}
+
+void UDialogueQuestSubsystem::SetItemDataTable(UDataTable* InItemDataTable)
+{
+	CachedItemDataTable = InItemDataTable;
+}
+
+UDataTable* UDialogueQuestSubsystem::ResolveItemDataTable() const
+{
+	if (IsValid(CachedItemDataTable))
+	{
+		return CachedItemDataTable;
+	}
+
+	CachedItemDataTable = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_ItemData.DT_ItemData"));
+	return CachedItemDataTable;
+}
+
+bool UDialogueQuestSubsystem::ResolveItemData(const FName ItemID, FItemData& OutItemData) const
+{
+	OutItemData = FItemData();
+	if (ItemID.IsNone())
+	{
+		return false;
+	}
+
+	UDataTable* DataTable = ResolveItemDataTable();
+	if (!IsValid(DataTable))
+	{
+		return false;
+	}
+
+	const FItemData* Row = DataTable->FindRow<FItemData>(ItemID, TEXT("DialogueQuestSubsystem::ResolveItemData"), false);
+	if (!Row)
+	{
+		return false;
+	}
+
+	OutItemData = *Row;
+	if (OutItemData.ID.IsNone())
+	{
+		OutItemData.ID = ItemID;
+	}
+	return OutItemData.IsValidItem();
+}
+
+bool UDialogueQuestSubsystem::GrantItemWithOverflowFallback(
+	AActor* TargetActor,
+	const FName ItemID,
+	const int32 Count,
+	const FText& FallbackName,
+	int32& OutUndeliveredCount)
+{
+	OutUndeliveredCount = FMath::Max(0, Count);
+	if (!IsValid(TargetActor) || ItemID.IsNone() || Count <= 0)
+	{
+		return false;
+	}
+
+	UInventoryComponent* Inventory = TargetActor->FindComponentByClass<UInventoryComponent>();
+	if (!IsValid(Inventory))
+	{
+		return false;
+	}
+
+	FItemData ItemData;
+	if (!ResolveItemData(ItemID, ItemData))
+	{
+		ItemData.ItemType = EItemType::QuestItem;
+		ItemData.ID = ItemID;
+		ItemData.ItemText.Name = FallbackName.IsEmpty() ? FText::FromName(ItemID) : FallbackName;
+		ItemData.DefaultCount = 1;
+	}
+
+	const int32 Leftover = Inventory->AddItem(ItemData, Count);
+	if (Leftover <= 0)
+	{
+		OutUndeliveredCount = 0;
+		return true;
+	}
+
+	UWorld* World = TargetActor->GetWorld();
+	UDataTable* DataTable = ResolveItemDataTable();
+	if (!IsValid(World) || !OverflowPickupClass)
+	{
+		OutUndeliveredCount = Leftover;
+		UE_LOG(LogEscapeDialogue, Error,
+			TEXT("GrantItemWithOverflowFallback 失败：World 或 OverflowPickupClass 无效，无法落地生成溢出物品。ItemID=%s，Leftover=%d。"),
+			*ItemID.ToString(),
+			Leftover);
+		return false;
+	}
+
+	const FVector FrontBase = TargetActor->GetActorLocation() + TargetActor->GetActorForwardVector() * 100.0f;
+	const FVector TraceStart = FrontBase + FVector(0.0f, 0.0f, 200.0f);
+	const FVector TraceEnd = FrontBase - FVector(0.0f, 0.0f, 600.0f);
+	FHitResult GroundHit;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DialogueRewardOverflowTrace), false, TargetActor);
+	const bool bHitGround = World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, QueryParams);
+	const FVector SpawnLocation = bHitGround
+		? (GroundHit.ImpactPoint + FVector(0.0f, 0.0f, 15.0f))
+		: (TargetActor->GetActorLocation() + FVector(0.0f, 0.0f, 20.0f));
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	APickupData* OverflowPickup = World->SpawnActor<APickupData>(
+		OverflowPickupClass,
+		SpawnLocation,
+		FRotator::ZeroRotator,
+		SpawnParams);
+	if (!IsValid(OverflowPickup))
+	{
+		OutUndeliveredCount = Leftover;
+		UE_LOG(LogEscapeDialogue, Error,
+			TEXT("GrantItemWithOverflowFallback 失败：SpawnActor 返回 nullptr。ItemID=%s，Leftover=%d。"),
+			*ItemID.ToString(),
+			Leftover);
+		return false;
+	}
+
+	OverflowPickup->ConfigurePickup(DataTable, ItemID, Leftover);
+	OverflowPickup->SetLifeSpan(0.0f);
+	OutUndeliveredCount = 0;
+	return true;
+}
+
+void UDialogueQuestSubsystem::ResetSessionRuntimeState()
+{
+	if (IsConversationActive())
+	{
+		EndConversation(EInterruptReason::MapChange);
+	}
+
+	DialogueRuntimeMap.Reset();
+	QuestRuntimeMap.Reset();
+	GlobalFlagMap.Reset();
+	PendingRewardQueue.Reset();
+	ActiveSessionTranscript.Reset();
+	TrackedGameplayTag = FGameplayTag();
+	SessionTriggeredWorldEvents.Reset();
+	SessionReachedLocations.Reset();
+	SessionTalkedNPCs.Reset();
+	SessionCollectedItemCounts.Reset();
+	SessionEnemyKillCounts.Reset();
+	SessionCountedKillGuids.Reset();
+}
+
+AActor* UDialogueQuestSubsystem::ResolveDialoguePlayerActor() const
+{
+	if (AActor* Instigator = ActiveInstigatorActor.Get(); IsValid(Instigator))
+	{
+		return Instigator;
+	}
+
+	if (UWorld* World = ActiveConversationWorld.Get(); IsValid(World))
+	{
+		if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0); IsValid(PlayerPawn))
+		{
+			return PlayerPawn;
+		}
+	}
+
+	if (UWorld* World = GetWorld(); IsValid(World))
+	{
+		if (APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0); IsValid(PlayerPawn))
+		{
+			return PlayerPawn;
+		}
+	}
+
+	return nullptr;
+}
+
+void UDialogueQuestSubsystem::SyncQuestObjectivesFromWorldState(const FGameplayTag& QuestID, const bool bBroadcastIfChanged)
+{
+	FQuestRuntimeState* QuestState = QuestRuntimeMap.Find(QuestID);
+	const TObjectPtr<UQuestDefinition>* QuestDefPtr = LoadedQuestDefinitions.Find(QuestID);
+	const UQuestDefinition* QuestDef = QuestDefPtr ? QuestDefPtr->Get() : nullptr;
+	if (!QuestState || QuestState->QuestState != EQuestState::Active || !IsValid(QuestDef))
+	{
+		return;
+	}
+
+	AActor* PlayerActor = ResolveDialoguePlayerActor();
+	const UInventoryComponent* Inventory = IsValid(PlayerActor)
+		? PlayerActor->FindComponentByClass<UInventoryComponent>()
+		: nullptr;
+
+	bool bAnyChanged = false;
+	const float CurrentWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+
+	for (const FQuestObjectiveDefinition& ObjDef : QuestDef->Objectives)
+	{
+		if (!ObjDef.ObjectiveID.IsValid() || !ObjDef.TargetID.IsValid() || ObjDef.RequiredCount <= 0)
+		{
+			continue;
+		}
+
+		bool bAllExtraConditionsPassed = true;
+		for (const FDialogueCondition& Condition : ObjDef.Conditions)
+		{
+			if (!EvaluateCondition(Condition))
+			{
+				bAllExtraConditionsPassed = false;
+				break;
+			}
+		}
+		if (!bAllExtraConditionsPassed)
+		{
+			continue;
+		}
+
+		int32 RetroCount = 0;
+		switch (ObjDef.ObjectiveType)
+		{
+		case EObjectiveType::CollectItem:
+			{
+				const int32 InventoryCount = IsValid(Inventory)
+					? Inventory->GetTotalCountOfItem(ObjDef.TargetID.GetTagName())
+					: 0;
+				int32 HistoricalCount = 0;
+				for (const TPair<FGameplayTag, int32>& Pair : SessionCollectedItemCounts)
+				{
+					if (Pair.Key.MatchesTag(ObjDef.TargetID))
+					{
+						HistoricalCount += Pair.Value;
+					}
+				}
+				RetroCount = FMath::Max(InventoryCount, HistoricalCount);
+				break;
+			}
+		case EObjectiveType::KillEnemy:
+			{
+				for (const TPair<FGameplayTag, int32>& Pair : SessionEnemyKillCounts)
+				{
+					if (Pair.Key.MatchesTag(ObjDef.TargetID))
+					{
+						RetroCount += Pair.Value;
+					}
+				}
+				break;
+			}
+		case EObjectiveType::TriggerWorldEvent:
+			{
+				for (const FGameplayTag& EventTag : SessionTriggeredWorldEvents)
+				{
+					if (EventTag.MatchesTag(ObjDef.TargetID))
+					{
+						RetroCount = ObjDef.RequiredCount;
+						break;
+					}
+				}
+				if (RetroCount == 0 && GetGlobalFlagBool(ObjDef.TargetID))
+				{
+					RetroCount = ObjDef.RequiredCount;
+				}
+				break;
+			}
+		case EObjectiveType::ReachLocation:
+			{
+				for (const FGameplayTag& LocTag : SessionReachedLocations)
+				{
+					if (LocTag.MatchesTag(ObjDef.TargetID))
+					{
+						RetroCount = ObjDef.RequiredCount;
+						break;
+					}
+				}
+				break;
+			}
+		case EObjectiveType::TalkToNPC:
+			{
+				for (const FGameplayTag& NPCTag : SessionTalkedNPCs)
+				{
+					if (NPCTag.MatchesTag(ObjDef.TargetID))
+					{
+						RetroCount = ObjDef.RequiredCount;
+						break;
+					}
+				}
+				break;
+			}
+		default:
+			break;
+		}
+
+		if (RetroCount > 0)
+		{
+			FObjectiveRuntimeState& ObjState = QuestState->ObjectiveStates.FindOrAdd(ObjDef.ObjectiveID);
+			ObjState.ObjectiveID = ObjDef.ObjectiveID;
+			ObjState.TargetCount = ObjDef.RequiredCount;
+			const int32 ClampedCount = FMath::Min(FMath::Max(ObjState.CurrentCount, RetroCount), ObjDef.RequiredCount);
+			if (ClampedCount != ObjState.CurrentCount)
+			{
+				ObjState.CurrentCount = ClampedCount;
+				ObjState.bCompleted = (ObjState.CurrentCount >= ObjDef.RequiredCount);
+				ObjState.LastProgressTimeSeconds = CurrentWorldTime;
+				bAnyChanged = true;
+			}
+		}
+	}
+
+	if (bAnyChanged)
+	{
+		bool bAllRequiredCompleted = true;
+		for (const FQuestObjectiveDefinition& ObjDef : QuestDef->Objectives)
+		{
+			if (ObjDef.bOptional)
+			{
+				continue;
+			}
+			const FObjectiveRuntimeState* ObjState = QuestState->ObjectiveStates.Find(ObjDef.ObjectiveID);
+			if (!ObjState || !ObjState->bCompleted)
+			{
+				bAllRequiredCompleted = false;
+				break;
+			}
+		}
+
+		if (bAllRequiredCompleted)
+		{
+			if (QuestDef->bAutoComplete)
+			{
+				QuestState->QuestState = EQuestState::Completed;
+				ClearTrackedQuestIfTerminal(QuestID, QuestState->QuestState);
+			}
+			else
+			{
+				QuestState->QuestState = EQuestState::ReadyToTurnIn;
+			}
+		}
+
+		if (bBroadcastIfChanged && OnQuestRuntimeChanged.IsBound())
+		{
+			OnQuestRuntimeChanged.Broadcast(QuestID);
+		}
+	}
+}
+
+bool UDialogueQuestSubsystem::ApplyQuestRewardHealthRecovery(UEscapeAbilitySystemComponent* TargetASC, const float Delta)
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (QuestHealthRecoveryOverrideForTest)
+	{
+		return QuestHealthRecoveryOverrideForTest(TargetASC, Delta);
+	}
+#endif
+
+	return IsValid(TargetASC) && TargetASC->ApplyHealthRecoveryEffect(Delta);
+}
+
+bool UDialogueQuestSubsystem::ExecuteGrantQuestRewards(const FDialogueEffect& Effect)
+{
+	if (!Effect.QuestID.IsValid())
+	{
+		UE_LOG(LogEscapeDialogue, Error, TEXT("ApplyEffect GrantReward 失败：QuestID 无效。"));
+		return false;
+	}
+
+	FQuestRuntimeState* QuestState = QuestRuntimeMap.Find(Effect.QuestID);
+	if (!QuestState)
+	{
+		UE_LOG(LogEscapeDialogue, Error, TEXT("ApplyEffect GrantReward 失败：任务运行时状态不存在。QuestID=%s。"),
+			*Effect.QuestID.ToString());
+		return false;
+	}
+
+	if (QuestState->bRewardClaimed)
+	{
+		UE_LOG(LogEscapeDialogue, Warning, TEXT("ApplyEffect GrantReward 跳过：奖励已领取。QuestID=%s。"),
+			*Effect.QuestID.ToString());
+		return false;
+	}
+
+	UQuestDefinition* QuestDef = nullptr;
+	if (const TObjectPtr<UQuestDefinition>* CachedDefPtr = LoadedQuestDefinitions.Find(Effect.QuestID);
+		CachedDefPtr && IsValid(CachedDefPtr->Get()))
+	{
+		QuestDef = CachedDefPtr->Get();
+	}
+	else if (!Effect.QuestDefinition.IsNull())
+	{
+		if (UQuestDefinition* LoadedDef = Effect.QuestDefinition.LoadSynchronous();
+			IsValid(LoadedDef) && LoadedDef->QuestID == Effect.QuestID)
+		{
+			LoadedQuestDefinitions.Add(Effect.QuestID, LoadedDef);
+			QuestDef = LoadedDef;
+		}
+	}
+
+	if (!IsValid(QuestDef))
+	{
+		UE_LOG(LogEscapeDialogue, Error, TEXT("ApplyEffect GrantReward 失败：QuestDefinition 未加载。QuestID=%s。"),
+			*Effect.QuestID.ToString());
+		return false;
+	}
+
+	AActor* PlayerActor = ResolveDialoguePlayerActor();
+	if (!IsValid(PlayerActor))
+	{
+		UE_LOG(LogEscapeDialogue, Error, TEXT("ApplyEffect GrantReward 失败：无法解析目标玩家 Actor。QuestID=%s。"),
+			*Effect.QuestID.ToString());
+		return false;
+	}
+
+	// 1. 预检阶段（零副作用）：校验所有尚未完全发放的奖励条目，任意一项配置或接收组件无效则直接中止不发半份奖励。
+	UInventoryComponent* PlayerInventory = PlayerActor->FindComponentByClass<UInventoryComponent>();
+	UEscapeAbilitySystemComponent* PlayerASC = Cast<UEscapeAbilitySystemComponent>(ResolveActorAbilitySystemComponent(PlayerActor));
+
+	for (int32 Idx = 0; Idx < QuestDef->Rewards.Num(); ++Idx)
+	{
+		if (QuestState->GrantedRewardIndices.Contains(Idx))
+		{
+			continue;
+		}
+
+		const FQuestRewardDefinition& Reward = QuestDef->Rewards[Idx];
+		switch (Reward.RewardType)
+		{
+		case ERewardType::Item:
+			{
+				const int32 PendingCount = QuestState->PartialRewardItemRemainingCounts.Contains(Idx)
+					? QuestState->PartialRewardItemRemainingCounts[Idx]
+					: Reward.Count;
+				FItemData ResolvedItem;
+				if (!Reward.TargetID.IsValid() ||
+					PendingCount <= 0 ||
+					!IsValid(PlayerInventory) ||
+					!ResolveItemData(Reward.TargetID.GetTagName(), ResolvedItem))
+				{
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 预检失败（Item）：QuestID=%s，Index=%d，ItemID=%s，PendingCount=%d，Inventory=%s。"),
+						*Effect.QuestID.ToString(),
+						Idx,
+						*Reward.TargetID.ToString(),
+						PendingCount,
+						*GetNameSafe(PlayerInventory));
+					return false;
+				}
+				break;
+			}
+		case ERewardType::Attribute:
+			{
+				if (!Reward.TargetID.IsValid() ||
+					Reward.TargetID != EscapeGameplayTags::Attribute_Player_MaxHealth ||
+					Reward.AttributeDelta <= 0.0f ||
+					!IsValid(PlayerASC) ||
+					!PlayerASC->GetSet<UEscapeAttributeSet>())
+				{
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 预检失败（Attribute）：QuestID=%s，Index=%d，TargetID=%s，Delta=%.2f，ASC=%s。"),
+						*Effect.QuestID.ToString(),
+						Idx,
+						*Reward.TargetID.ToString(),
+						Reward.AttributeDelta,
+						*GetNameSafe(PlayerASC));
+					return false;
+				}
+				break;
+			}
+		case ERewardType::WorldEvent:
+			{
+				if (!Reward.TargetID.IsValid())
+				{
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 预检失败（WorldEvent）：QuestID=%s，Index=%d 缺少 TargetID。"),
+						*Effect.QuestID.ToString(),
+						Idx);
+					return false;
+				}
+				break;
+			}
+		case ERewardType::Unlock:
+			{
+				if (!Reward.UnlockID.IsValid() && !Reward.TargetID.IsValid())
+				{
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 预检失败（Unlock）：QuestID=%s，Index=%d 缺少 UnlockID/TargetID。"),
+						*Effect.QuestID.ToString(),
+						Idx);
+					return false;
+				}
+				break;
+			}
+		case ERewardType::Message:
+		default:
+			break;
+		}
+	}
+
+	// 2. 逐项提交、部分物品余量持久化与属性恢复失败原子补偿。
+	bool bAllRewardsGranted = true;
+	for (int32 Idx = 0; Idx < QuestDef->Rewards.Num(); ++Idx)
+	{
+		if (QuestState->GrantedRewardIndices.Contains(Idx))
+		{
+			continue;
+		}
+
+		const FQuestRewardDefinition& Reward = QuestDef->Rewards[Idx];
+		switch (Reward.RewardType)
+		{
+		case ERewardType::Item:
+			{
+				const int32 PendingCount = QuestState->PartialRewardItemRemainingCounts.Contains(Idx)
+					? QuestState->PartialRewardItemRemainingCounts[Idx]
+					: Reward.Count;
+				int32 UndeliveredCount = PendingCount;
+				const bool bDelivered = GrantItemWithOverflowFallback(
+					PlayerActor,
+					Reward.TargetID.GetTagName(),
+					PendingCount,
+					Reward.MessageText,
+					UndeliveredCount);
+				if (bDelivered && UndeliveredCount == 0)
+				{
+					QuestState->PartialRewardItemRemainingCounts.Remove(Idx);
+					QuestState->GrantedRewardIndices.Add(Idx);
+				}
+				else
+				{
+					// 部分入包后仅余量落地失败：持久化剩余未交付数，下次重试仅补发余量，绝不重复发已入包部分。
+					if (UndeliveredCount > 0)
+					{
+						QuestState->PartialRewardItemRemainingCounts.Add(Idx, UndeliveredCount);
+					}
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 中止（Item 溢出落地失败）：QuestID=%s，Index=%d，UndeliveredCount=%d。"),
+						*Effect.QuestID.ToString(),
+						Idx,
+						UndeliveredCount);
+					bAllRewardsGranted = false;
+				}
+				break;
+			}
+		case ERewardType::Attribute:
+			{
+				FGameplayEffectContextHandle EffectContext = PlayerASC->MakeEffectContext();
+				EffectContext.AddSourceObject(this);
+				FGameplayEffectSpecHandle SpecHandle = PlayerASC->MakeOutgoingSpec(
+					UEscapeQuestAttributeRewardEffect::StaticClass(), 1.0f, EffectContext);
+				FActiveGameplayEffectHandle MaxHealthHandle;
+				if (SpecHandle.IsValid() && SpecHandle.Data.IsValid())
+				{
+					SpecHandle.Data->SetSetByCallerMagnitude(
+						EscapeGameplayTags::Data_SetByCaller_Reward_MaxHealth,
+						Reward.AttributeDelta);
+					MaxHealthHandle = PlayerASC->ApplyGameplayEffectSpecToSelf(*SpecHandle.Data.Get());
+				}
+
+				if (!MaxHealthHandle.IsValid())
+				{
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 中止（MaxHealth GE 施加失败）：QuestID=%s，Index=%d。"),
+						*Effect.QuestID.ToString(),
+						Idx);
+					bAllRewardsGranted = false;
+					break;
+				}
+
+				const bool bHealed = ApplyQuestRewardHealthRecovery(PlayerASC, Reward.AttributeDelta);
+				if (!bHealed)
+				{
+					// 原子回滚刚施加的 MaxHealth GE，确保重试绝不重复叠加生命上限。
+					PlayerASC->RemoveActiveGameplayEffect(MaxHealthHandle);
+					UE_LOG(LogEscapeDialogue, Error,
+						TEXT("ApplyEffect GrantReward 中止（ApplyHealthRecoveryEffect 失败，已回滚 MaxHealthHandle）：QuestID=%s，Index=%d。"),
+						*Effect.QuestID.ToString(),
+						Idx);
+					bAllRewardsGranted = false;
+					break;
+				}
+
+				QuestState->GrantedRewardIndices.Add(Idx);
+				break;
+			}
+		case ERewardType::WorldEvent:
+			{
+				NotifyWorldEventTriggered(Reward.TargetID, Reward.TargetID);
+				QuestState->GrantedRewardIndices.Add(Idx);
+				break;
+			}
+		case ERewardType::Unlock:
+			{
+				const FGameplayTag FlagTag = Reward.UnlockID.IsValid() ? Reward.UnlockID : Reward.TargetID;
+				SetGlobalFlagBool(FlagTag, true, 1);
+				QuestState->GrantedRewardIndices.Add(Idx);
+				break;
+			}
+		case ERewardType::Message:
+			{
+				FRewardEffect QueuedReward;
+				QueuedReward.RewardType = ERewardType::Message;
+				QueuedReward.TargetID = Reward.TargetID;
+				QueuedReward.MessageText = Reward.MessageText;
+				QueuedReward.bAutoApply = true;
+				PendingRewardQueue.Add(MoveTemp(QueuedReward));
+				QuestState->GrantedRewardIndices.Add(Idx);
+				break;
+			}
+		default:
+			QuestState->GrantedRewardIndices.Add(Idx);
+			break;
+		}
+
+		if (!bAllRewardsGranted)
+		{
+			break;
+		}
+	}
+
+	if (!bAllRewardsGranted ||
+		QuestState->GrantedRewardIndices.Num() < QuestDef->Rewards.Num() ||
+		!QuestState->PartialRewardItemRemainingCounts.IsEmpty())
+	{
+		return false;
+	}
+
+	QuestState->bRewardClaimed = true;
+	QuestState->QuestState = EQuestState::RewardClaimed;
+	ClearTrackedQuestIfTerminal(Effect.QuestID, QuestState->QuestState);
+	if (OnQuestRuntimeChanged.IsBound())
+	{
+		OnQuestRuntimeChanged.Broadcast(Effect.QuestID);
+	}
+	return true;
 }
